@@ -1,0 +1,50 @@
+{
+	"games": [
+		{
+			"app_name": "gog-redist",
+			"runner": "gog",
+			"title": "Galaxy Common Redistributables",
+			"canRunOffline": true,
+			"install": {
+				"is_dlc": true
+			},
+			"is_installed": true,
+			"art_cover": "https://images.gog-statics.com/516af877f6a03199526d1ce5a76358b8f85f6b828764cf46c820f77ae8832fc5.jpg",
+			"art_square": "https://cdn2.steamgriddb.com/file/sgdb-cdn/grid/5fa80a0fb5ff0b2aaca6730ba213219b.png"
+		},
+		{
+			"runner": "gog",
+			"developer": "CD PROJEKT RED",
+			"app_name": "1207664643",
+			"art_cover": "https://images.gog-statics.com/d7981ca8d6e2a9a3a3b5a3a7bbd7ea4d0fb9d3b6b2f2a3d6d2a1c3e5f7a9b1c3.jpg",
+			"art_square": "https://images.gog-statics.com/bf2a2d4c6e8a0c2e4a6c8e0a2c4e6a8c0e2a4c6e8a0c2e4a6c8e0a2c4e6a8c0e.jpg",
+			"art_background": "https://images.gog-statics.com/5643a7c831df452d29005caeca24c28cdbfaa6fbea5a9556b147ee26d325fa70.webp",
+			"cloud_save_enabled": false,
+			"art_icon": "https://images.gog-statics.com/0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9.jpg",
+			"extra": {
+				"about": {
+					"description": "You are Geralt of Rivia, mercenary monster slayer.",
+					"shortDescription": ""
+				},
+				"reqs": [],
+				"genres": [
+					"Role-playing",
+					"Adventure"
+				]
+			},
+			"folder_name": "",
+			"install": {
+				"is_dlc": false
+			},
+			"is_installed": false,
+			"save_folder": "",
+			"title": "The Witcher 3: Wild Hunt",
+			"canRunOffline": true,
+			"is_mac_native": false,
+			"is_linux_native": false
+		}
+	],
+	"__timestamp": {
+		"games": "Tue Nov 24 2026 20:49:07 GMT+0000 (Coordinated Universal Time)"
+	}
+}

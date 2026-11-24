@@ -1,0 +1,41 @@
+[
+  {
+    "id": 3,
+    "slug": "hollow-knight",
+    "name": "Hollow Knight",
+    "runner": "linux",
+    "platform": "Linux",
+    "year": 2017,
+    "directory": "@HOME@/Games/hollow-knight",
+    "playtime": "1 day, 2:30:00",
+    "playtimeSeconds": 95400.0,
+    "lastplayed": "2024-05-01 20:15:30",
+    "coverPath": "@HOME@/.local/share/lutris/coverart/hollow-knight.jpg"
+  },
+  {
+    "id": 7,
+    "slug": "battle-net",
+    "name": "Battle.net",
+    "runner": "wine",
+    "platform": "Windows",
+    "year": null,
+    "directory": "@HOME@/Games/battle-net",
+    "playtime": null,
+    "playtimeSeconds": null,
+    "lastplayed": null,
+    "coverPath": null
+  },
+  {
+    "id": 9,
+    "slug": "portal-2",
+    "name": "Portal 2",
+    "runner": "steam",
+    "platform": "Linux",
+    "year": 2011,
+    "directory": null,
+    "playtime": "10:00:00",
+    "playtimeSeconds": 36000.0,
+    "lastplayed": "2022-04-15 05:20:00",
+    "coverPath": null
+  }
+]

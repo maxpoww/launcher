@@ -1,0 +1,20 @@
+{
+	"games": [
+		{
+			"runner": "sideload",
+			"app_name": "kQxZ3pA9wLmN2rT5vB8cYd",
+			"title": "Celeste (itch)",
+			"install": {
+				"executable": "@HOME@/Games/celeste/Celeste",
+				"platform": "linux",
+				"is_dlc": false
+			},
+			"folder_name": "@HOME@/Games/celeste",
+			"art_cover": "file://@HOME@/Pictures/celeste-wide.png",
+			"is_installed": true,
+			"art_square": "file://@HOME@/Pictures/celeste.png",
+			"canRunOffline": true
+		}
+	],
+	"installed": []
+}

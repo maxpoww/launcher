@@ -1,0 +1,12 @@
+[package]
+name = "waverunner-games"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# One call: `mktime`, to read the local time Lutris prints without a zone.
+libc = { workspace = true }

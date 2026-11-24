@@ -1,0 +1,25 @@
+"users"
+{
+	"76561197960266729"
+	{
+		"AccountName"		"first"
+		"PersonaName"		"First"
+		"RememberPassword"		"1"
+		"WantsOfflineMode"		"0"
+		"SkipOfflineModeWarning"		"0"
+		"AllowAutoLogin"		"0"
+		"MostRecent"		"0"
+		"Timestamp"		"1731000900"
+	}
+	"76561197960267730"
+	{
+		"AccountName"		"second"
+		"PersonaName"		"Second"
+		"RememberPassword"		"1"
+		"WantsOfflineMode"		"0"
+		"SkipOfflineModeWarning"		"0"
+		"AllowAutoLogin"		"1"
+		"MostRecent"		"1"
+		"Timestamp"		"1731000100"
+	}
+}

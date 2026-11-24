@@ -1,0 +1,35 @@
+"UserLocalConfigStore"
+{
+	"friends"
+	{
+		"PersonaName"		"First"
+		"communitypreferences"		"0802"
+	}
+	"software"
+	{
+		"valve"
+		{
+			"steam"
+			{
+				"Apps"
+				{
+					"1245620"
+					{
+						"LastPlayed"		"1600000000"
+						"Playtime"		"10"
+					}
+					"1091500"
+					{
+						"LastPlayed"		"1610000000"
+						"Playtime"		"99"
+					}
+				}
+				"LastPlayedTimesSyncTime"		"1731000100"
+			}
+		}
+	}
+	"streaming_v2"
+	{
+		"EnableStreaming"		"1"
+	}
+}

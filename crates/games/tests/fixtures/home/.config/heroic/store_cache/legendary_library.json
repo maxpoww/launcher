@@ -1,0 +1,85 @@
+{
+	"library": [
+		{
+			"app_name": "Quail",
+			"art_cover": "https://cdn1.epicgames.com/offer/quail/EGS_Subnautica_UnknownWorlds_S1_2560x1440-4a5b6c7d.jpg",
+			"art_logo": "https://cdn1.epicgames.com/offer/quail/EGS_Subnautica_UnknownWorlds_IC1_400x400-8e9f0a1b.png",
+			"art_square": "https://cdn1.epicgames.com/offer/quail/EGS_Subnautica_UnknownWorlds_S2_1200x1600-0c1d2e3f.jpg",
+			"cloud_save_enabled": true,
+			"developer": "Unknown Worlds Entertainment",
+			"extra": {
+				"about": {
+					"description": "Descend into the depths of an alien underwater world.",
+					"shortDescription": ""
+				},
+				"reqs": [],
+				"storeUrl": "https://www.epicgames.com/store/product/subnautica"
+			},
+			"dlcList": [
+				{
+					"id": "5f1c2b3a4d5e4f6a8b7c9d0e1f2a3b4c",
+					"namespace": "jaguar",
+					"title": "Subnautica Soundtrack",
+					"releaseInfo": [
+						{
+							"appId": "QuailSoundtrack",
+							"platform": [
+								"Windows"
+							]
+						}
+					]
+				}
+			],
+			"folder_name": "Subnautica",
+			"install": {
+				"executable": "Subnautica.exe",
+				"install_path": "/home/deck/Games/Heroic/Subnautica",
+				"install_size": "7.6 GiB",
+				"is_dlc": false,
+				"version": "71288",
+				"platform": "Windows"
+			},
+			"is_installed": true,
+			"namespace": "jaguar",
+			"is_mac_native": false,
+			"save_folder": "{InstallDir}/SNAppData/SavedGames",
+			"title": "Subnautica",
+			"canRunOffline": true,
+			"is_linux_native": false,
+			"runner": "legendary",
+			"store_url": "https://www.epicgames.com/store/product/subnautica"
+		},
+		{
+			"app_name": "QuailSoundtrack",
+			"art_cover": "https://cdn1.epicgames.com/offer/quail/EGS_Subnautica_UnknownWorlds_S1_2560x1440-4a5b6c7d.jpg",
+			"art_square": "https://cdn1.epicgames.com/offer/quail/EGS_Subnautica_UnknownWorlds_S2_1200x1600-0c1d2e3f.jpg",
+			"cloud_save_enabled": false,
+			"developer": "Unknown Worlds Entertainment",
+			"extra": {
+				"about": {
+					"description": "",
+					"shortDescription": ""
+				},
+				"reqs": [],
+				"storeUrl": "https://www.epicgames.com/store/product/subnautica-soundtrack"
+			},
+			"folder_name": "QuailSoundtrack",
+			"install": {
+				"install_size": "0",
+				"is_dlc": true
+			},
+			"is_installed": false,
+			"namespace": "jaguar",
+			"is_mac_native": false,
+			"save_folder": "",
+			"title": "Subnautica Soundtrack",
+			"canRunOffline": true,
+			"is_linux_native": false,
+			"runner": "legendary",
+			"store_url": "https://www.epicgames.com/store/product/subnautica-soundtrack"
+		}
+	],
+	"__timestamp": {
+		"library": "Tue Nov 24 2026 20:49:07 GMT+0000 (Coordinated Universal Time)"
+	}
+}

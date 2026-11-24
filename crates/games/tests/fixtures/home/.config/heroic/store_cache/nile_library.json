@@ -1,0 +1,36 @@
+{
+	"library": [
+		{
+			"app_name": "amzn1.adg.product.0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
+			"art_cover": "https://m.media-amazon.com/images/I/71fnvBack2xR.jpg",
+			"art_logo": "https://m.media-amazon.com/images/I/61fnvLogoQ2L.png",
+			"art_background": "https://m.media-amazon.com/images/I/81fnvBack1mT.jpg",
+			"art_square": "https://m.media-amazon.com/images/I/51fnvIconp7L.jpg",
+			"canRunOffline": true,
+			"install": {
+				"install_path": "/home/deck/Games/Heroic/Fallout New Vegas",
+				"install_size": "8.2 GiB",
+				"version": "1.4.0.525",
+				"platform": "Windows"
+			},
+			"folder_name": "Fallout New Vegas",
+			"is_installed": true,
+			"runner": "nile",
+			"title": "Fallout: New Vegas",
+			"description": "Welcome to Vegas. New Vegas.",
+			"developer": "Obsidian Entertainment",
+			"extra": {
+				"reqs": [],
+				"genres": [
+					"RPG"
+				],
+				"releaseDate": "2010-10-19T00:00:00Z"
+			},
+			"is_linux_native": false,
+			"is_mac_native": false
+		}
+	],
+	"__timestamp": {
+		"library": "Tue Nov 24 2026 20:49:07 GMT+0000 (Coordinated Universal Time)"
+	}
+}

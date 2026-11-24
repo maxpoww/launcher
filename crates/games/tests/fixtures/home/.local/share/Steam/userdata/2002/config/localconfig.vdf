@@ -1,0 +1,55 @@
+"UserLocalConfigStore"
+{
+	"friends"
+	{
+		"PersonaName"		"Second"
+		"communitypreferences"		"0802"
+	}
+	"Software"
+	{
+		"Valve"
+		{
+			"Steam"
+			{
+				"apps"
+				{
+					"7"
+					{
+						"cloud"
+						{
+							"last_sync_state"		"synchronized"
+						}
+					}
+					"620"
+					{
+						"LastPlayed"		"1650000000"
+						"Playtime2wks"		"0"
+						"Playtime"		"600"
+						"cloud"
+						{
+							"last_sync_state"		"synchronized"
+						}
+						"BadgeData"		"02000000"
+					}
+					"1245620"
+					{
+						"LastPlayed"		"1731000000"
+						"Playtime2wks"		"312"
+						"Playtime"		"4321"
+						"LaunchOptions"		"gamemoderun %command% -- \"-nolauncher\""
+					}
+					"215_2287856061"
+					{
+						"LastPlayed"		"1500000000"
+						"Playtime"		"30"
+					}
+				}
+				"LastPlayedTimesSyncTime"		"1731000100"
+			}
+		}
+	}
+	"streaming_v2"
+	{
+		"EnableStreaming"		"1"
+	}
+}

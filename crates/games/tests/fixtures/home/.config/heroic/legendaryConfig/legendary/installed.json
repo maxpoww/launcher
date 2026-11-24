@@ -1,0 +1,22 @@
+{
+	"Quail": {
+		"app_name": "Quail",
+		"base_urls": [],
+		"can_run_offline": true,
+		"egl_guid": "",
+		"executable": "Subnautica.exe",
+		"install_path": "/home/deck/Games/Heroic/Subnautica",
+		"install_size": 8160437862,
+		"install_tags": [],
+		"is_dlc": false,
+		"launch_parameters": "",
+		"manifest_path": null,
+		"needs_verification": false,
+		"platform": "Windows",
+		"prereq_info": null,
+		"requires_ot": false,
+		"save_path": null,
+		"title": "Subnautica",
+		"version": "71288"
+	}
+}
