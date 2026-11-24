@@ -61,6 +61,7 @@ mod logging;
 mod lighting;
 mod veil;
 mod look;
+mod diary;
 mod dict;
 mod display;
 mod dragging;
