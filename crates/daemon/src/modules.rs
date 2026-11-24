@@ -6,10 +6,15 @@
 //! copy at `/etc/golem/modules.json` (shipped with Golem's updates), which
 //! wins over the built-in one.
 //!
-//! The front end only, for now: an open module lists its programs with a
-//! switch each (on = in this computer), and Apply writes the wanted set to
-//! `~/.config/golem/modules.list` — the file the system side (built next)
-//! turns into a rebuild. See `~/Golem/docs/system/GolemModules.md`.
+//! An open module lists its programs with a switch each (on = in this
+//! computer). Apply sends them through the install pipeline (the app list,
+//! `crate::applier`), and says WHICH MODULES ARE ON in
+//! `~/.config/waverunner/modules.list` — one module name a line, beside the
+//! app list and read by the same root helper, which checks every line
+//! against the modules the system has. A module that is on gets what only
+//! its switch gives: its own window rules, Music Production's low-latency
+//! clock. See `~/Golem/docs/system/GolemModules.md` and
+//! `~/Golem/system/machine/apps.nix`.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -284,6 +289,83 @@ fn write_selection(set: &BTreeSet<String>) -> bool {
     }
 }
 
+/// THE MODULES THAT ARE ON, as the system is told: one module name a line,
+/// beside the app list. The root helper that installs apps reads it the
+/// same way (as the owner, every line compared with the modules it knows)
+/// and switches each one on with `<module>:chosen`: the module's own
+/// plumbing, its programs being the app list's.
+fn switched_path() -> PathBuf {
+    crate::applier::list_path().with_file_name("modules.list")
+}
+
+/// The first line of the file: the helper takes a file without it for one
+/// cut off by a full disk, and leaves the modules as they were.
+const SWITCHED_HEADER: &str = "# waverunner modules — the modules switched on, one name per line.";
+
+fn parse_switched(text: &str) -> BTreeSet<String> {
+    text.lines()
+        .map(|l| l.split('#').next().unwrap_or("").trim())
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn render_switched(set: &BTreeSet<String>) -> String {
+    let mut text = String::from(SWITCHED_HEADER);
+    text.push('\n');
+    for name in set {
+        text.push_str(name);
+        text.push('\n');
+    }
+    text
+}
+
+/// The modules that are on.
+pub(crate) fn switched() -> BTreeSet<String> {
+    parse_switched(&std::fs::read_to_string(switched_path()).unwrap_or_default())
+}
+
+/// Written in place, as the app list is (`applier::write_list`): the
+/// helper's watch fires on the close of THIS file, which a rename over it
+/// would not reliably deliver. One read while half written has no final
+/// newline, and the helper leaves the modules as they were until the next.
+fn write_switched(set: &BTreeSet<String>) -> bool {
+    let path = switched_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    match std::fs::write(&path, render_switched(set)) {
+        Ok(()) => true,
+        Err(e) => {
+            warn!("modules: could not write {}: {e}", path.display());
+            false
+        }
+    }
+}
+
+/// `module` after its Apply: on while one of its programs is here or on its
+/// way, off when the last one leaves. `None`: nothing changes.
+fn switched_after_apply(now: &BTreeSet<String>, module: &str, keeps_a_program: bool) -> Option<BTreeSet<String>> {
+    if keeps_a_program == now.contains(module) {
+        return None;
+    }
+    let mut next = now.clone();
+    if keeps_a_program {
+        next.insert(module.to_owned());
+    } else {
+        next.remove(module);
+    }
+    Some(next)
+}
+
+/// The set without the modules that have no program left on this computer
+/// (the last one dragged out of the grid), and without names the catalog
+/// no longer has. `None`: nothing changes.
+fn switched_pruned(now: &BTreeSet<String>, has_a_program: impl Fn(&Module) -> bool) -> Option<BTreeSet<String>> {
+    let next: BTreeSet<String> = now.iter().filter(|name| module(name).is_some_and(&has_a_program)).cloned().collect();
+    (next.len() != now.len()).then_some(next)
+}
+
 /// The catalog webapp a module's web program stands for: the entry at the
 /// same address (its host, a leading `www.` aside). `None`: the catalog
 /// does not carry it.
@@ -320,6 +402,10 @@ impl crate::App {
     /// is still written: it is the record of what was asked for.
     pub(crate) fn modules_apply(&mut self, module: &'static str, add: &[&'static Program], remove: &[&'static Program]) {
         apply(module, add, remove);
+        // Whether the module is on, said BEFORE its programs reach the app
+        // list: the helper reads both a moment after the first of them
+        // changes, so one Apply is one rebuild.
+        self.modules_switch_after_apply(module, add, remove);
         let catalog = crate::webapps::load_catalog();
         let mut waiting = BTreeSet::new();
         // Every package of the module in ONE message to the worker: one list
@@ -404,6 +490,37 @@ impl crate::App {
         task.set(0, total);
         info!("modules: {module}: {total} program(s) through the rebuild");
         self.module_job = Some(ModuleJob { name: module.to_owned(), task, waiting, total, failed: Vec::new(), removing });
+    }
+
+    /// A module is ON once its Apply leaves it a program on this computer,
+    /// and off again when its last one is taken away.
+    fn modules_switch_after_apply(&mut self, module: &str, add: &[&'static Program], remove: &[&'static Program]) {
+        let Some(m) = crate::modules::module(module) else {
+            return;
+        };
+        let have = self.modules_installed();
+        let leaving = |p: &Program| remove.iter().any(|r| r.name == p.name);
+        let keeps = !add.is_empty() || m.programs().any(|p| have.contains(&p.name.to_lowercase()) && !leaving(p));
+        if let Some(next) = switched_after_apply(&switched(), module, keeps) {
+            if write_switched(&next) {
+                info!("modules: {module} is {} → {}", if keeps { "on" } else { "off" }, switched_path().display());
+            }
+        }
+    }
+
+    /// A program left this computer by another road (dragged out of the
+    /// grid): a module with none left is no longer on.
+    pub(crate) fn modules_prune_switched(&mut self) {
+        let now = switched();
+        if now.is_empty() {
+            return;
+        }
+        let have = self.modules_installed();
+        if let Some(next) = switched_pruned(&now, |m| m.programs().any(|p| have.contains(&p.name.to_lowercase()))) {
+            if write_switched(&next) {
+                info!("modules: {} module(s) with no program left are off", now.len() - next.len());
+            }
+        }
     }
 
     /// [`Self::modules_apply`] for the `modules apply:<name>` /
@@ -498,6 +615,40 @@ mod tests {
             }
         }
         assert!(missing.is_empty(), "no Spanish for {} module string(s): {missing:#?}", missing.len());
+    }
+
+    /// The file the root helper reads: its header first (without it the
+    /// helper takes the file for one cut off and changes nothing), one name
+    /// a line, a final newline; and it reads back as written.
+    #[test]
+    fn the_switched_modules_file_is_whole_and_reads_back() {
+        let set: BTreeSet<String> = ["Gaming", "Music Production", "3D & Printing"].into_iter().map(str::to_owned).collect();
+        let text = render_switched(&set);
+        assert!(text.starts_with("# waverunner modules"), "the helper looks for this header: {text:?}");
+        assert!(text.ends_with('\n'));
+        assert_eq!(text.lines().count(), 4);
+        assert_eq!(parse_switched(&text), set);
+        // Every name is a module of the catalog, spelled as the system's
+        // table spells it (Golem's system/modules/lib.nix `categories`).
+        for name in &set {
+            assert!(module(name).is_some(), "{name} is a module");
+        }
+        assert_eq!(parse_switched("# only a header\n\n  \n"), BTreeSet::new());
+    }
+
+    #[test]
+    fn a_module_is_on_while_it_keeps_a_program() {
+        let none = BTreeSet::new();
+        let on = switched_after_apply(&none, "Gaming", true).expect("its first program switches it on");
+        assert!(on.contains("Gaming"));
+        assert_eq!(switched_after_apply(&on, "Gaming", true), None, "still on: nothing to write");
+        assert_eq!(switched_after_apply(&none, "Gaming", false), None, "never on, and nothing came");
+        assert_eq!(switched_after_apply(&on, "Gaming", false), Some(none.clone()), "its last program left");
+        // By another road: Gaming has no program left, Office still has one.
+        let both: BTreeSet<String> = ["Gaming", "Office", "No Such Module"].into_iter().map(str::to_owned).collect();
+        let pruned = switched_pruned(&both, |m| m.name == "Office").expect("two go");
+        assert_eq!(pruned.into_iter().collect::<Vec<_>>(), ["Office"]);
+        assert_eq!(switched_pruned(&on, |_| true), None);
     }
 
     #[test]

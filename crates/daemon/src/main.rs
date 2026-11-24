@@ -5290,6 +5290,12 @@ impl App {
         // any id no longer present (a still-pending uninstall keeps its).
         self.uninstalling
             .retain(|id, _| self.entries.iter().any(|e| &e.id == id));
+        // A module whose last program just left the index is no longer on,
+        // and the system is told (`modules::switched`). Never on a
+        // degenerate empty scan, which would switch every module off.
+        if !self.installed_app_ids.is_empty() {
+            self.modules_prune_switched();
+        }
         // Boxes left with fewer than two members after uninstalls are
         // deleted (and their grid slot forgotten) so nothing undersized
         // lingers. Guarded against a degenerate empty scan wiping every box.
