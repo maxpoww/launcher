@@ -2477,5 +2477,8 @@
  "corners round rounded square sharp radius curve shape edges borders appearance windows menus dock icons options": "angoli arrotondati tondi squadrati raggio curva forma aspetto finestre menu dock icone options",
  "Hold updates": "Sospendi gli aggiornamenti",
  "Updates are held until tomorrow.": "Gli aggiornamenti sono sospesi fino a domani.",
- "Updates are held for {days} more days.": "Gli aggiornamenti sono sospesi per altri {days} giorni."
+ "Updates are held for {days} more days.": "Gli aggiornamenti sono sospesi per altri {days} giorni.",
+ "Home network": "Rete di casa",
+ "Lets your phone and other devices reach this computer": "Il tuo telefono e gli altri dispositivi raggiungono questo computer",
+ "On any cable: lets your phone and other devices reach this computer": "Con qualsiasi cavo: il tuo telefono e gli altri dispositivi raggiungono questo computer"
 }

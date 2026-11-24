@@ -2439,5 +2439,8 @@
  "Disconnected": "Desconectado",
  "Hold updates": "Suspender as atualizações",
  "Updates are held until tomorrow.": "As atualizações estão suspensas até amanhã.",
- "Updates are held for {days} more days.": "As atualizações estão suspensas por mais {days} dias."
+ "Updates are held for {days} more days.": "As atualizações estão suspensas por mais {days} dias.",
+ "Home network": "Rede de casa",
+ "Lets your phone and other devices reach this computer": "Permite que o telemóvel e outros dispositivos cheguem a este computador",
+ "On any cable: lets your phone and other devices reach this computer": "Com qualquer cabo: permite que o telemóvel e outros dispositivos cheguem a este computador"
 }

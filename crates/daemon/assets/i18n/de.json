@@ -2477,5 +2477,8 @@
  "corners round rounded square sharp radius curve shape edges borders appearance windows menus dock icons options": "ecken rund abgerundet eckig radius kurve form aussehen fenster menüs dock symbole options",
  "Hold updates": "Updates pausieren",
  "Updates are held until tomorrow.": "Die Updates sind bis morgen pausiert.",
- "Updates are held for {days} more days.": "Die Updates sind noch {days} Tage pausiert."
+ "Updates are held for {days} more days.": "Die Updates sind noch {days} Tage pausiert.",
+ "Home network": "Heimnetz",
+ "Lets your phone and other devices reach this computer": "Dein Telefon und andere Geräte erreichen diesen Computer",
+ "On any cable: lets your phone and other devices reach this computer": "Mit jedem Kabel: Dein Telefon und andere Geräte erreichen diesen Computer"
 }

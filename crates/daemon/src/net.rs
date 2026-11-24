@@ -72,6 +72,8 @@ pub(crate) struct NetSnapshot {
     pub(crate) aps: Vec<Ap>,
     /// A connected cable: its link speed as text ("1 Gb/s"), possibly empty.
     pub(crate) wired: Option<String>,
+    /// The cable's connection is marked as home ([`NetCommand::WiredHome`]).
+    pub(crate) wired_home: bool,
     /// The network wants a sign-in page before it lets anything through.
     pub(crate) portal: bool,
     pub(crate) hotspot_on: bool,
@@ -90,6 +92,10 @@ pub(crate) struct NetDetail {
     pub(crate) dns: String,
     pub(crate) mac: String,
     pub(crate) metered: bool,
+    /// Marked as home: the system opens its sharing and game-streaming
+    /// ports on this network and on no other (Golem's
+    /// `base/home-network.nix` reads the connection's zone).
+    pub(crate) home: bool,
     pub(crate) manual: bool,
     pub(crate) private_mac: bool,
     /// Only filled by [`NetCommand::Secret`].
@@ -110,6 +116,10 @@ pub(crate) enum NetCommand {
     Forget(String),
     Auto(String, bool),
     Metered(String, bool),
+    /// Mark the network as home, or no longer.
+    Home(String, bool),
+    /// The same for the cable in use.
+    WiredHome(bool),
     Private(String, bool),
     Manual {
         ssid: String,
@@ -270,6 +280,27 @@ fn execute(cmd: NetCommand, events: &Sender<NetEvent>, profiles: &mut HashMap<St
         NetCommand::Metered(ssid, on) => {
             modify(&ssid, profiles, &["connection.metered", yn(on)]);
             send_detail(&ssid, profiles, events, false);
+        }
+        NetCommand::Home(ssid, on) => {
+            modify(&ssid, profiles, &["connection.zone", zone_word(on)]);
+            // The firewall follows NetworkManager's word that the connection
+            // in use changed: said now, without dropping the link.
+            if wifi_list().iter().any(|a| a.active && a.ssid == ssid) {
+                if let Some(dev) = wifi_device() {
+                    let _ = nmcli(&["dev", "reapply", &dev]);
+                }
+            }
+            send_detail(&ssid, profiles, events, false);
+        }
+        NetCommand::WiredHome(on) => {
+            if let Some((dev, uuid)) = wired_link() {
+                match nmcli(&["con", "mod", "uuid", &uuid, "connection.zone", zone_word(on)]) {
+                    Ok(_) => {
+                        let _ = nmcli(&["dev", "reapply", &dev]);
+                    }
+                    Err(e) => warn!("net: marking the cable's connection failed: {e}"),
+                }
+            }
         }
         NetCommand::Private(ssid, on) => {
             let mode = if on { "stable" } else { "permanent" };
@@ -463,6 +494,31 @@ fn modify(ssid: &str, profiles: &mut HashMap<String, String>, settings: &[&str])
     }
 }
 
+/// A HOME NETWORK is a connection whose own zone says so. The word is the
+/// system's (Golem's `base/home-network.nix`): the firewall opens the
+/// sharing and game-streaming ports only on an interface whose connection
+/// carries exactly this zone.
+const HOME_ZONE: &str = "home";
+
+fn zone_word(home: bool) -> &'static str {
+    if home {
+        HOME_ZONE
+    } else {
+        ""
+    }
+}
+
+fn zone_is_home(uuid: &str) -> bool {
+    nmcli(&["-g", "connection.zone", "con", "show", "uuid", uuid]).is_ok_and(|z| z.trim() == HOME_ZONE)
+}
+
+/// The cable in use: its interface and its connection's uuid.
+fn wired_link() -> Option<(String, String)> {
+    let dev = devices().ok()?.into_iter().find(|(_, t, s)| t == "ethernet" && s.starts_with("connected")).map(|(d, _, _)| d)?;
+    let uuid = nmcli(&["-g", "GENERAL.CON-UUID", "dev", "show", &dev]).ok()?.trim().to_owned();
+    (!uuid.is_empty()).then_some((dev, uuid))
+}
+
 /// Bring a changed profile up again, but only if it is the one in use.
 fn reapply(ssid: &str, profiles: &mut HashMap<String, String>) {
     let active = wifi_list().iter().any(|a| a.active && a.ssid == ssid);
@@ -486,7 +542,7 @@ fn send_detail(
         // `-g` prints one line per field, in the order asked.
         if let Ok(out) = nmcli(&[
             "-g",
-            "connection.metered,ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,802-11-wireless.cloned-mac-address",
+            "connection.metered,ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,802-11-wireless.cloned-mac-address,connection.zone",
             "con",
             "show",
             "uuid",
@@ -502,6 +558,7 @@ fn send_detail(
                 d.dns = at(4);
             }
             d.private_mac = matches!(at(5).as_str(), "stable" | "random");
+            d.home = at(6) == HOME_ZONE;
         }
         if with_secret {
             d.password = nmcli(&[
@@ -751,6 +808,7 @@ fn snapshot(profiles: &mut HashMap<String, String>) -> NetSnapshot {
         .iter()
         .find(|(_, t, s)| t == "ethernet" && s.starts_with("connected"))
         .map(|(d, _, _)| wired_speed(d));
+    snap.wired_home = snap.wired.is_some() && wired_link().is_some_and(|(_, uuid)| zone_is_home(&uuid));
     snap.wifi_on = nmcli(&["-t", "-f", "WIFI", "radio"]).is_ok_and(|s| s.trim() == "enabled");
     snap.portal =
         nmcli(&["-t", "-f", "CONNECTIVITY", "general"]).is_ok_and(|s| s.trim() == "portal");

@@ -156,6 +156,10 @@ pub(crate) enum Hit {
     NetForgetSavedNow(String),
     NetAuto,
     NetMetered,
+    /// The open network is a home network, or not.
+    NetHome,
+    /// The same for the cable in use (its switch, under the Wired row).
+    WiredHome,
     NetPrivate,
     NetIp(bool),
     NetEdit(EditKey),
@@ -1364,11 +1368,20 @@ impl App {
             trail: Trail::Glyph(G_CHECK),
             sel: false,
         });
+        // The cable's own switch, under its row: home here means any cable
+        // (a computer has one wired connection for every wall socket).
+        let wired_home = wired.as_ref().map(|_| Item::Toggle {
+            hit: Hit::WiredHome,
+            label: tr("Home network").into(),
+            hint: tr("On any cable: lets your phone and other devices reach this computer").into(),
+            on: snap.wired_home,
+        });
+        let wired: Vec<Item> = wired.into_iter().chain(wired_home).collect();
         let compact = |sub: &str, on: bool, why: &str| {
             let mut items = vec![power(sub, on)];
             items.extend(wired.clone());
             items.push(Item::Empty(why.into()));
-            View { items, compact: wired.is_none(), ..View::default() }
+            View { items, compact: wired.is_empty(), ..View::default() }
         };
         if !snap.reachable {
             return compact(
@@ -1620,6 +1633,14 @@ impl App {
                 label: tr("Connect automatically").into(),
                 hint: String::new(),
                 on: ap.autoconnect,
+            });
+            // HOME (2026-11-24): the sharing and game-streaming ports open
+            // only on a network marked so (Golem's `base/home-network.nix`).
+            items.push(Item::Toggle {
+                hit: Hit::NetHome,
+                label: tr("Home network").into(),
+                hint: tr("Lets your phone and other devices reach this computer").into(),
+                on: detail.is_some_and(|d| d.home),
             });
             items.push(Item::Toggle {
                 hit: Hit::NetMetered,
@@ -4106,8 +4127,12 @@ impl App {
                     self.gear_show_view();
                 }
             }
-            Hit::NetAuto | Hit::NetMetered | Hit::NetPrivate | Hit::NetIp(_) | Hit::NetEdit(_) => {
+            Hit::NetAuto | Hit::NetMetered | Hit::NetHome | Hit::NetPrivate | Hit::NetIp(_) | Hit::NetEdit(_) => {
                 self.net_detail_click(hit);
+            }
+            Hit::WiredHome => {
+                let on = self.gear.net_snap.wired_home;
+                self.net_send(NetCommand::WiredHome(!on));
             }
             Hit::BtShare => {
                 let on = !self.gear.net_snap.bt_share_on;
@@ -4257,6 +4282,7 @@ impl App {
                 self.net_send(NetCommand::Auto(ssid, !on));
             }
             Hit::NetMetered => self.net_send(NetCommand::Metered(ssid, !detail.metered)),
+            Hit::NetHome => self.net_send(NetCommand::Home(ssid, !detail.home)),
             Hit::NetPrivate => self.net_send(NetCommand::Private(ssid, !detail.private_mac)),
             Hit::NetIp(true) if !detail.manual => {
                 // Start from what the network handed out: the address stays

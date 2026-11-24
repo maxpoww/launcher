@@ -54,5 +54,7 @@
   "Added {apps}": "Se añadió {apps}",
   "Changes to StandardOS itself": "Cambios en el propio StandardOS",
   "Click to paste · drag it out": "Clic para pegar · arrástralo fuera",
- "Keep holding to record the screen": "Sigue pulsando para grabar la pantalla"
+ "Keep holding to record the screen": "Sigue pulsando para grabar la pantalla",
+ "Lets your phone and other devices reach this computer": "Permite que tu teléfono y otros dispositivos lleguen a este computador",
+ "On any cable: lets your phone and other devices reach this computer": "Con cualquier cable: permite que tu teléfono y otros dispositivos lleguen a este computador"
 }
