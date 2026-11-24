@@ -2474,5 +2474,8 @@
  "Menus": "Menu",
  "OPTIONS": "OPTIONS",
  "Files and desktop": "File e scrivania",
- "corners round rounded square sharp radius curve shape edges borders appearance windows menus dock icons options": "angoli arrotondati tondi squadrati raggio curva forma aspetto finestre menu dock icone options"
+ "corners round rounded square sharp radius curve shape edges borders appearance windows menus dock icons options": "angoli arrotondati tondi squadrati raggio curva forma aspetto finestre menu dock icone options",
+ "Hold updates": "Sospendi gli aggiornamenti",
+ "Updates are held until tomorrow.": "Gli aggiornamenti sono sospesi fino a domani.",
+ "Updates are held for {days} more days.": "Gli aggiornamenti sono sospesi per altri {days} giorni."
 }

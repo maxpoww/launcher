@@ -2436,5 +2436,8 @@
  "The whole screen": "O ecrã inteiro",
  "Show the preview": "Mostrar a pré-visualização",
  "No reading": "Sem leitura",
- "Disconnected": "Desconectado"
+ "Disconnected": "Desconectado",
+ "Hold updates": "Suspender as atualizações",
+ "Updates are held until tomorrow.": "As atualizações estão suspensas até amanhã.",
+ "Updates are held for {days} more days.": "As atualizações estão suspensas por mais {days} dias."
 }

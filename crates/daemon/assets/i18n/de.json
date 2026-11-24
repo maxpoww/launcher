@@ -2474,5 +2474,8 @@
  "Menus": "Menüs",
  "OPTIONS": "OPTIONS",
  "Files and desktop": "Dateien und Schreibtisch",
- "corners round rounded square sharp radius curve shape edges borders appearance windows menus dock icons options": "ecken rund abgerundet eckig radius kurve form aussehen fenster menüs dock symbole options"
+ "corners round rounded square sharp radius curve shape edges borders appearance windows menus dock icons options": "ecken rund abgerundet eckig radius kurve form aussehen fenster menüs dock symbole options",
+ "Hold updates": "Updates pausieren",
+ "Updates are held until tomorrow.": "Die Updates sind bis morgen pausiert.",
+ "Updates are held for {days} more days.": "Die Updates sind noch {days} Tage pausiert."
 }

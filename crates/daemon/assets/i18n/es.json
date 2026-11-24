@@ -2475,5 +2475,8 @@
  "Menus": "Menús",
  "OPTIONS": "OPTIONS",
  "Files and desktop": "Archivos y escritorio",
- "corners round rounded square sharp radius curve shape edges borders appearance windows menus dock icons options": "esquinas bordes redondeados redondo rectas cuadradas radio curva forma aspecto ventanas menús dock íconos options"
+ "corners round rounded square sharp radius curve shape edges borders appearance windows menus dock icons options": "esquinas bordes redondeados redondo rectas cuadradas radio curva forma aspecto ventanas menús dock íconos options",
+ "Hold updates": "Pausar las actualizaciones",
+ "Updates are held until tomorrow.": "Las actualizaciones están en pausa hasta mañana.",
+ "Updates are held for {days} more days.": "Las actualizaciones están en pausa {days} días más."
 }

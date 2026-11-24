@@ -2474,5 +2474,8 @@
  "Menus": "Menus",
  "OPTIONS": "OPTIONS",
  "Files and desktop": "Fichiers et bureau",
- "corners round rounded square sharp radius curve shape edges borders appearance windows menus dock icons options": "coins arrondis ronds carrés angles rayon courbe forme apparence fenêtres menus dock icônes options"
+ "corners round rounded square sharp radius curve shape edges borders appearance windows menus dock icons options": "coins arrondis ronds carrés angles rayon courbe forme apparence fenêtres menus dock icônes options",
+ "Hold updates": "Suspendre les mises à jour",
+ "Updates are held until tomorrow.": "Les mises à jour sont suspendues jusqu'à demain.",
+ "Updates are held for {days} more days.": "Les mises à jour sont suspendues encore {days} jours."
 }

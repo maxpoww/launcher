@@ -4718,6 +4718,9 @@ impl App {
         // And one fullscreen ON the bar's screen hides it whatever has the
         // focus (a click on the TV brought the bar back over the laptop's
         // fullscreen video).
+        // The window with the focus fills a screen, whichever: the owner is
+        // busy, and the system's own updates wait for it to end.
+        crate::busy::set(fullscreen);
         let fullscreen = (fullscreen && !self.on_another_screen(addr.as_deref()))
             || (self.output_state.outputs().nth(1).is_some() && self.bar_screen_name().is_some_and(|bar| hypr::screen_has_fullscreen(&bar)));
         // (A window fullscreen over the desktop: a moving wallpaper under it

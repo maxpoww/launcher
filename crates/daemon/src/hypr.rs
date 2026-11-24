@@ -1670,6 +1670,17 @@ pub fn screen_has_fullscreen(name: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether any screen is on (its DPMS; one that does not say counts as on).
+/// Asked fresh, for a thread of its own ([`crate::busy`]): not the event
+/// loop's snapshot of the turn.
+pub fn any_screen_on() -> bool {
+    request("j/monitors")
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|monitors| Some(monitors.as_array()?.iter().any(|m| m["dpmsStatus"].as_bool() != Some(false))))
+        .unwrap_or(true)
+}
+
 /// The monitor workspace `ws` is on (`j/workspaces`).
 pub fn workspace_monitor(ws: i64) -> Option<MonitorInfo> {
     let spaces = reply_json("j/workspaces")?;

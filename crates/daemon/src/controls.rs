@@ -1234,6 +1234,54 @@ fn update_marks_text() -> Option<String> {
     }
 }
 
+/// HOLDING THE UPDATES (2026-11-24). `update hold` (Golem's
+/// `base/update-wait.nix`): for two weeks nothing updates by itself — not
+/// Standard at night, not Seam between versions. It ends by itself, and an
+/// update that is asked for still runs. Root writes until when (unix
+/// seconds) where the desktop may read it; the owner may start the two jobs
+/// (`desktop/care.nix`). A system without them shows no switch.
+const HOLD_UNIT: &str = "golem-update-hold.service";
+const RELEASE_UNIT: &str = "golem-update-release.service";
+const HOLD_FILE: &str = "/var/lib/golem-notices/update-hold-until";
+/// A hold's length. One that ends further away than this is no hold (it was
+/// set while the clock was wrong): the system's own rule.
+const HOLD_SECS: u64 = 14 * 86_400;
+
+/// A test rig's made-up hold (in the folder its versions are in): the switch
+/// then writes and removes this file itself, the system's part played here.
+fn hold_rig_file() -> Option<std::path::PathBuf> {
+    match (std::env::var_os("GOLEM_RIG"), std::env::var_os("WAVERUNNER_VERSIONS_RIG")) {
+        (Some(_), Some(dir)) => Some(std::path::PathBuf::from(dir).join("update-hold-until")),
+        _ => None,
+    }
+}
+
+/// Whether this system can hold its updates.
+fn hold_offered() -> bool {
+    hold_rig_file().is_some() || out("systemctl", &["list-unit-files", HOLD_UNIT, "--no-legend"]).is_some_and(|s| s.contains(HOLD_UNIT))
+}
+
+/// Until when the updates are held (unix seconds), while they are.
+fn held_until(now: u64) -> Option<u64> {
+    let file = hold_rig_file().unwrap_or_else(|| HOLD_FILE.into());
+    held_until_in(&std::fs::read_to_string(file).ok()?, now)
+}
+
+fn held_until_in(text: &str, now: u64) -> Option<u64> {
+    let until: u64 = text.lines().next()?.trim().parse().ok()?;
+    (until > now && until <= now + HOLD_SECS + 3600).then_some(until)
+}
+
+/// How long the hold still lasts, in whole days to come.
+fn held_text(until: u64, now: u64) -> String {
+    let days = until.saturating_sub(now).div_ceil(86_400);
+    if days <= 1 {
+        tr("Updates are held until tomorrow.").to_owned()
+    } else {
+        crate::i18n::fill(tr("Updates are held for {days} more days."), &[("days", &days)])
+    }
+}
+
 /// GOING BACK A VERSION. The unit is Golem's own (what a desktop crash loop
 /// runs, asked for: `golem-go-back`, Golem's `desktop/crash-recovery.nix`):
 /// it holds the running revision so the daily update does not bring it
@@ -2810,6 +2858,19 @@ pub(crate) fn read(label: &'static str, ui: &UiFacts, zone: &mut ZonePick) -> Co
             let running = out("systemctl", &["is-active", "golem-autoupdate.service"]).is_some_and(|s| matches!(s.trim(), "active" | "activating"));
             let word = if running { tr("Updating…") } else { tr("Update now") };
             view.groups.push(Group { buttons: true, ..group(None, "update", 0.0, vec![choice(word, false, "now")]) });
+            // HOLD UPDATES: one switch (`held_until`). Its lines are taken
+            // from the versions' below: the page does not scroll.
+            let mut hold_lines = 0;
+            if hold_offered() {
+                let now = crate::usage::now_secs() as u64;
+                let held = held_until(now);
+                view.groups.push(Group { beside: true, ..on_off(Some("Hold updates"), "update-hold", held.is_some()) });
+                hold_lines = 1;
+                if let Some(until) = held {
+                    view.groups.push(line(held_text(until, now)));
+                    hold_lines = 2;
+                }
+            }
             // GO BACK (2026-11-16): the version before the one running, and
             // a way to it that is asked once. Only where the system can do
             // it and there is one to go back to.
@@ -2840,6 +2901,7 @@ pub(crate) fn read(label: &'static str, ui: &UiFacts, zone: &mut ZonePick) -> Co
                 // (Two lines a version then: three of them are what the page
                 // holds without running under the box's foot; it does not scroll.)
                 let shown = if changes.is_empty() { VERSIONS_SHOWN } else { VERSIONS_SHOWN - 1 };
+                let shown = shown.saturating_sub(hold_lines).max(1);
                 for (n, made, which) in versions.into_iter().take(shown) {
                     let when = crate::card::model::when_text(made, now);
                     let words = match which {
@@ -3207,6 +3269,20 @@ pub(crate) fn apply(key: &str, value: &str, zone: &mut ZonePick) -> Applied {
             let unit = if now { "golem-update-now.service" } else { "golem-autoupdate.service" };
             run("systemctl", &["start", "--no-block", unit]);
         }
+        // Hold the updates, or stop holding them: the system's two jobs,
+        // waited for, so the page reads the hold they left.
+        "update-hold" => {
+            let on = value == "on";
+            if let Some(file) = hold_rig_file() {
+                if on {
+                    let _ = std::fs::write(&file, format!("{}\n", crate::usage::now_secs() as u64 + HOLD_SECS));
+                } else {
+                    let _ = std::fs::remove_file(&file);
+                }
+            } else {
+                run("systemctl", &["start", if on { HOLD_UNIT } else { RELEASE_UNIT }]);
+            }
+        }
         // Asked once: the first click only asks, the second (within
         // `GO_BACK_ASKED_FOR`) starts the system's own way back, which
         // restarts the computer (Golem's `desktop/crash-recovery.nix`).
@@ -3530,6 +3606,23 @@ mod tests {
     }
 
     use super::*;
+
+    /// A hold is the system's word, read as it reads it: a number of
+    /// seconds still to come and no further away than a hold can be.
+    #[test]
+    fn a_hold_is_a_date_to_come_within_two_weeks() {
+        let now = 1_800_000_000;
+        assert_eq!(held_until_in(&format!("{}\n", now + 86_400), now), Some(now + 86_400));
+        assert_eq!(held_until_in(&format!("{}", now + HOLD_SECS), now), Some(now + HOLD_SECS));
+        assert_eq!(held_until_in(&format!("{}\n", now - 1), now), None, "over");
+        assert_eq!(held_until_in(&format!("{}\n", now + 30 * 86_400), now), None, "set while the clock was wrong");
+        assert_eq!(held_until_in("soon\n", now), None);
+        assert_eq!(held_until_in("", now), None);
+        // Whole days still to come; the last one says tomorrow.
+        assert!(held_text(now + HOLD_SECS, now).contains("14"));
+        assert!(held_text(now + 86_400 + 1, now).contains('2'));
+        assert!(!held_text(now + 3_600, now).contains(char::is_numeric));
+    }
 
     /// The version one goes back to is the newest kept one older than the
     /// one running; a kept link to the running system itself is not "before".

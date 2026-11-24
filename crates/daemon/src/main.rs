@@ -19,6 +19,7 @@ mod apps;
 mod battery;
 mod boxes;
 mod brain;
+mod busy;
 mod bt;
 mod bt_files;
 mod clip_source;
