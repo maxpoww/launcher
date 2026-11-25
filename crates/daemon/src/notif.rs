@@ -686,6 +686,9 @@ impl App {
         // Whether at least one arrival should pop the preview (a genuinely new
         // message, not a cross-source echo of one just shown).
         let mut fresh_pop = false;
+        // …and whether one of those is urgent (a call, an alarm): the boost's
+        // hold lets it through (`boost.rs`).
+        let mut fresh_urgent = false;
         // Whether a quiet app's arrival was filed read (its mark is saved below).
         let mut quiet_read = false;
         for ev in events {
@@ -740,6 +743,7 @@ impl App {
                             changed = true;
                             new_rows += 1;
                             fresh_pop |= !echo && !quiet;
+                            fresh_urgent |= !echo && !quiet && n.urgency >= 2;
                         }
                     } else if let Some(slot) = self.notif.history.iter_mut().find(|h| h.id == n.id)
                     {
@@ -854,8 +858,9 @@ impl App {
             // (or, under DND, blinks the bell) — and only for a fresh message, not
             // a cross-source echo of one just shown.
             if fresh_pop && !busy {
-                if self.notif.muted || self.notif_quiet_hours_now() {
-                    // DND on (or the quiet hours): no pill — just blink the bell icon.
+                if self.notif.muted || self.notif_quiet_hours_now() || (self.boost_holds_notifications() && !fresh_urgent) {
+                    // DND on (or the quiet hours, or a game's boost): no pill —
+                    // just blink the bell icon.
                     self.notif_blink();
                 } else {
                     // DND off: pop the preview pill.

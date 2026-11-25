@@ -2528,5 +2528,20 @@
  "It tries again every day. It needs only the internet.": "Lo intenta de nuevo cada día. Solo necesita internet.",
  "Every day: old versions, and the bin after a month": "Cada día: versiones viejas, y la papelera tras un mes",
  "Updates can be held again after the next update, or tomorrow.": "Podrás pausarlas otra vez después de la próxima actualización, o mañana.",
- "Updates can be held again after the next update, or in {days} days.": "Podrás pausarlas otra vez después de la próxima actualización, o en {days} días."
+ "Updates can be held again after the next update, or in {days} days.": "Podrás pausarlas otra vez después de la próxima actualización, o en {days} días.",
+ "A game that fills the screen gets the computer to itself.": "Un juego a pantalla completa tiene la computadora para él solo.",
+ "The boost": "El impulso",
+ "When a game is full screen": "Con un juego a pantalla completa",
+ "While it plays": "Mientras se juega",
+ "Give it the processor": "Darle el procesador",
+ "The power mode is Performance while it plays.": "El modo de energía es Rendimiento mientras se juega.",
+ "Hold notifications": "Retener las notificaciones",
+ "They wait in the bell. Urgent ones still show.": "Esperan en la campana. Las urgentes se muestran igual.",
+ "Pause desktop effects": "Pausar los efectos del escritorio",
+ "Blur and animations, back when it ends.": "El desenfoque y las animaciones vuelven al terminar.",
+ "Golem waits": "Golem espera",
+ "Updates wait while a game or a film fills the screen.": "Las actualizaciones esperan mientras un juego o una película llenan la pantalla.",
+ "{game} has the screen, with the boost.": "{game} tiene la pantalla, con el impulso.",
+ "{game} has the screen.": "{game} tiene la pantalla.",
+ "games gaming play player steam boost performance fast full screen fullscreen notifications hold effects blur animations golem waits": "juegos jugar steam impulso rendimiento rápido pantalla completa notificaciones retener efectos desenfoque animaciones golem espera"
 }

@@ -469,6 +469,9 @@ pub(crate) struct UiFacts {
     pub startup_apps: Vec<(String, String, usize)>,
     /// The apps that have sent notifications (key, name), for the quiet list.
     pub notif_apps: Vec<(String, String)>,
+    /// The game with the screen now, and whether it has the boost (the Games
+    /// page says it: `boost.rs`).
+    pub game: Option<(String, bool)>,
 }
 
 /// The Colours page shows its APPS LIST (the "+" beside Apps) instead.
@@ -773,6 +776,7 @@ pub(crate) fn is_control(label: &str) -> bool {
             | "Printers"
             | "Shortcuts"
             | "Screenshots"
+            | "Games"
             | "Rounded corners"
             | "Your account"
             | "Mouse and touchpad"
@@ -789,6 +793,7 @@ pub(crate) fn ui_key(key: &str) -> bool {
     // (Every key of the Colours box is the UI thread's: the palette is applied there.)
     key.starts_with("colors-")
         || crate::corners::is_key(key)
+        || crate::games_page::is_key(key)
         || key.starts_with("launcher-")
         || key.starts_with("monitors-")
         || key.starts_with("idle-")
@@ -3059,6 +3064,7 @@ pub(crate) fn read(label: &'static str, ui: &UiFacts, zone: &mut ZonePick) -> Co
         "Printers" => crate::printers_page::view(&mut view),
         "Shortcuts" => crate::shortcuts_page::view(&mut view),
         "Screenshots" => crate::shots_page::view(&mut view),
+        "Games" => crate::games_page::view(&mut view, ui.game.as_ref()),
         "Rounded corners" => crate::corners::view(&mut view),
         "About StandardOS" => {
             view.subtitle = os_name();

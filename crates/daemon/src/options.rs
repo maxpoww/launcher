@@ -4681,11 +4681,13 @@ impl App {
         // the compositor anything. Where it cannot be known (no engine), it is
         // reported as whatever the bar already believes, so the comparison
         // below stays quiet rather than triggering a read every tick.
-        let (addr, title, class, fullscreen, floating) = match self.brain.as_ref() {
+        // (The program behind the window rides along where it is known: the
+        // boost asks what started it — `boost.rs`.)
+        let (addr, title, class, fullscreen, floating, pid) = match self.brain.as_ref() {
             Some(ctx) if crate::brain::hypr_alive(ctx) => {
                 let w = &ctx.window;
                 if w.address.is_empty() {
-                    (None, None, None, false, false)
+                    (None, None, None, false, false, 0)
                 } else {
                     (
                         Some(w.address.clone()),
@@ -4693,6 +4695,7 @@ impl App {
                         Some(w.class.clone()),
                         w.is_fullscreen,
                         w.is_floating,
+                        w.pid,
                     )
                 }
             }
@@ -4701,9 +4704,9 @@ impl App {
                 match hypr::active_window_info() {
                     Some((a, t, fs)) => {
                         let class = hypr::active_window_where().map(|(c, _)| c);
-                        (Some(a), Some(t), class, fs, believed)
+                        (Some(a), Some(t), class, fs, believed, 0)
                     }
-                    None => (None, None, None, false, believed),
+                    None => (None, None, None, false, believed, 0),
                 }
             }
         };
@@ -4719,8 +4722,11 @@ impl App {
         // focus (a click on the TV brought the bar back over the laptop's
         // fullscreen video).
         // The window with the focus fills a screen, whichever: the owner is
-        // busy, and the system's own updates wait for it to end.
-        crate::busy::set(fullscreen);
+        // busy, and the system's own updates wait for it to end — unless the
+        // owner said Golem need not wait (Controls → Games).
+        crate::busy::set(fullscreen && crate::games_page::GameChoice::now().wait);
+        // …and a game that fills it may get the boost (`boost.rs`).
+        self.boost_see(title.as_deref(), class.as_deref(), pid, fullscreen);
         let fullscreen = (fullscreen && !self.on_another_screen(addr.as_deref()))
             || (self.output_state.outputs().nth(1).is_some() && self.bar_screen_name().is_some_and(|bar| hypr::screen_has_fullscreen(&bar)));
         // (A window fullscreen over the desktop: a moving wallpaper under it

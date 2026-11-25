@@ -19,6 +19,7 @@ mod apps;
 mod battery;
 mod boxes;
 mod brain;
+mod boost;
 mod busy;
 mod bt;
 mod bt_files;
@@ -45,6 +46,7 @@ mod desktop_ink;
 mod scanners;
 mod printers_page;
 mod shortcuts_page;
+mod games_page;
 mod shots_page;
 mod corners;
 mod title_bars;
@@ -825,6 +827,7 @@ fn main() -> anyhow::Result<()> {
         resize_drag: false,
         resize_watch_running: false,
         stage: stage::Stage::new(),
+        boost: boost::Boost::default(),
         deck_layer,
         deck_renderer: None,
         deck_size: (0, 0),
@@ -1601,6 +1604,7 @@ fn main() -> anyhow::Result<()> {
     // If a previous daemon died while STAGE mode was up, its gap rules and its
     // maximized window outlived it. Put them back before the user sees them.
     stage::recover_if_stranded();
+    boost::recover_if_stranded();
     // The same for Escape: a daemon that died while a dictation was being
     // written out left the key bound to its cancel (card/dictate.rs).
     app.dictate_esc(false);
@@ -1875,6 +1879,8 @@ pub struct App {
     /// STAGE mode (Super+Enter): one task alone on screen over the task deck.
     /// Inert until entered — see `stage`.
     stage: stage::Stage,
+    /// The boost a game gets while it has the screen (`boost.rs`).
+    boost: boost::Boost,
     /// The deck's own bottom-edge layer surface + renderer, built on its first
     /// configure like the topbar's. Present but empty (and click-through)
     /// whenever stage mode is off.

@@ -2489,5 +2489,20 @@
  "It tries again every day. It needs only the internet.": "Volta a tentar todos os dias. Só precisa de internet.",
  "Every day: old versions, and the bin after a month": "Todos os dias: versões antigas, Reciclagem após um mês",
  "Updates can be held again after the next update, or tomorrow.": "Poderá suspendê-las de novo depois da próxima atualização, ou amanhã.",
- "Updates can be held again after the next update, or in {days} days.": "Poderá suspendê-las de novo depois da próxima atualização, ou dentro de {days} dias."
+ "Updates can be held again after the next update, or in {days} days.": "Poderá suspendê-las de novo depois da próxima atualização, ou dentro de {days} dias.",
+ "A game that fills the screen gets the computer to itself.": "Um jogo em ecrã inteiro tem o computador só para si.",
+ "The boost": "O turbo",
+ "When a game is full screen": "Com um jogo em ecrã inteiro",
+ "While it plays": "Enquanto se joga",
+ "Give it the processor": "Dar-lhe o processador",
+ "The power mode is Performance while it plays.": "O modo de energia é Desempenho enquanto se joga.",
+ "Hold notifications": "Reter as notificações",
+ "They wait in the bell. Urgent ones still show.": "Esperam no sino. As urgentes aparecem na mesma.",
+ "Pause desktop effects": "Pausar os efeitos do ambiente de trabalho",
+ "Blur and animations, back when it ends.": "O desfoque e as animações voltam no fim.",
+ "Golem waits": "O Golem espera",
+ "Updates wait while a game or a film fills the screen.": "As atualizações esperam enquanto um jogo ou um filme ocupa o ecrã.",
+ "{game} has the screen, with the boost.": "{game} está no ecrã, com o turbo.",
+ "{game} has the screen.": "{game} está no ecrã.",
+ "games gaming play player steam boost performance fast full screen fullscreen notifications hold effects blur animations golem waits": "jogos jogar steam turbo desempenho rápido ecrã inteiro notificações reter efeitos desfoque animações golem espera"
 }

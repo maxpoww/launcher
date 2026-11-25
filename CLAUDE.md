@@ -551,6 +551,25 @@ The big daemon files are cohesive but long — go straight to the function:
   `GOLEM_FACTS_ROOT` (a made-up `/`: `nix/var/nix/profiles`, `run/…`, `etc/systemd/…`, `var/lib/golem-notices`), and
   for anyone `GOLEM_DIARY_DIR`, `GOLEM_SAY_DIR`; the hold is the versions rig's file (`WAVERUNNER_VERSIONS_RIG`).
   ⚠ confirm an APP's undo only in a rig whose `XDG_CONFIG_HOME` is its own (it writes the list the root helper reads).
+- `boost.rs` + `games_page.rs` (+ `options_engine::game_on_screen`, `mind/game.rs`) — THE BOOST and Controls → GAMES
+  (2026-11-25, the build plan's B1; ACTIONS A09 "game mode"; the concept page §18 has the whole Games page). A game that
+  fills the screen — its class a game's own (`steam_app_*`, gamescope, an emulator), or a STORE above its program in
+  `/proc` (Steam's reaper, pressure-vessel, Heroic's legendary/gogdl, Lutris, umu: `ancestors_of`), never the store's own
+  window — held `HOLD_ON` (2 s) gets the boost; it ends when no game has had the screen for `HOLD_OFF` (5 s). Judged
+  in `options.rs` where `busy::set` is (`boost_see`, once per (pid, class, fullscreen)); a pure `step` decides
+  (tested). WHAT, each a switch: the Performance power mode (`power_mode::boost`; `follow` leaves it alone while it
+  lasts and the source's mode comes back after — the owner's pick if they made one meanwhile; NEVER in a rig), the
+  notifications held (`notif.rs`: blinks the bell as DND does, an urgent one still pops), the compositor's blur and
+  animations off (`hypr::snapshot_animations`/`silence_animations`/`restore_animations`; not while Stage is up, not
+  under reduce motion). A leaf that FOLLOWED its parent (no speed, no curve of its own) is put back with what it
+  followed (`hypr::effective_leaf`: speed 0 is refused, it stayed off). CRASH-SAFE: `$XDG_RUNTIME_DIR/standard/boost.json`
+  written before anything changes, `boost::recover_if_stranded` at start. OFF UNTIL CHOSEN (`games.boost`): A09 is
+  offered first, and its question is NOT BUILT (over a game it would interrupt it — Max decides where to ask). "Golem
+  waits" (`games.wait`) gates `busy.rs`. Every `games-*` key is the UI thread's (`App::games_pick`); the page says the
+  game on the screen (`UiFacts::game`) and is read again when the boost changes. Not here yet: the stores, the
+  overlay and the frame-rate limit (spike 9), other apps at low priority (spike 10), GameMode's own list. Rig:
+  `display show games`, `display pick 0 0` (boost on), `debug-desktop "boost fake <title>|off|state"`; a real one:
+  `foot --app-id steam_app_70` full screen in the nested compositor, or anything started under a `reaper` symlink.
 - DRAGS AND FOCUS (Max, 2026-10-10, macOS's way): on Golem a drag does NOT focus or raise the
   windows it passes over (Golem's hyprland.lua: `misc.always_follow_on_dnd = false`), so a file is
   carried across one window onto another under it. HOLDING is how a window is asked forward: over

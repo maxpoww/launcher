@@ -2527,5 +2527,20 @@
  "It tries again every day. It needs only the internet.": "Il réessaie chaque jour. Il ne lui faut qu'Internet.",
  "Every day: old versions, and the bin after a month": "Chaque jour : vieilles versions, corbeille après un mois",
  "Updates can be held again after the next update, or tomorrow.": "Vous pourrez les suspendre à nouveau après la prochaine mise à jour, ou demain.",
- "Updates can be held again after the next update, or in {days} days.": "Vous pourrez les suspendre à nouveau après la prochaine mise à jour, ou dans {days} jours."
+ "Updates can be held again after the next update, or in {days} days.": "Vous pourrez les suspendre à nouveau après la prochaine mise à jour, ou dans {days} jours.",
+ "A game that fills the screen gets the computer to itself.": "Un jeu en plein écran a l'ordinateur pour lui seul.",
+ "The boost": "Le coup de pouce",
+ "When a game is full screen": "Quand un jeu est en plein écran",
+ "While it plays": "Pendant la partie",
+ "Give it the processor": "Lui donner le processeur",
+ "The power mode is Performance while it plays.": "Le mode d'énergie est Performance pendant la partie.",
+ "Hold notifications": "Retenir les notifications",
+ "They wait in the bell. Urgent ones still show.": "Elles attendent dans la cloche. Les urgentes s'affichent quand même.",
+ "Pause desktop effects": "Suspendre les effets du bureau",
+ "Blur and animations, back when it ends.": "Le flou et les animations reviennent à la fin.",
+ "Golem waits": "Golem attend",
+ "Updates wait while a game or a film fills the screen.": "Les mises à jour attendent quand un jeu ou un film remplit l'écran.",
+ "{game} has the screen, with the boost.": "{game} a l'écran, avec le coup de pouce.",
+ "{game} has the screen.": "{game} a l'écran.",
+ "games gaming play player steam boost performance fast full screen fullscreen notifications hold effects blur animations golem waits": "jeux jouer steam coup de pouce performance rapide plein écran notifications retenir effets flou animations golem attend"
 }

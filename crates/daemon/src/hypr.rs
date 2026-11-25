@@ -2628,6 +2628,11 @@ pub fn restore_animations(snapshot: &[AnimLeaf]) {
         if !leaf.enabled {
             continue; // it was already off; leave it that way
         }
+        // A leaf that FOLLOWED its parent reports no speed and no curve of
+        // its own; sent back as such it stayed off (speed 0 is refused — seen
+        // in a rig whose config sets only `global`, 2026-11-25). It is given
+        // what it followed instead.
+        let leaf = &effective_leaf(snapshot, leaf);
         let mut spec = format!(
             "leaf = \"{}\", enabled = true, speed = {}",
             leaf.name, leaf.speed
@@ -2643,6 +2648,78 @@ pub fn restore_animations(snapshot: &[AnimLeaf]) {
             spec.push_str(&format!(", style = \"{}\"", leaf.style));
         }
         eval(&format!("hl.animation({{ {spec} }})"));
+    }
+}
+
+/// The leaf an animation leaf follows when it has no settings of its own.
+fn parent_leaf(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "global" => return None,
+        "windowsIn" | "windowsOut" | "windowsMove" => "windows",
+        "fadeIn" | "fadeOut" | "fadeSwitch" | "fadeShadow" | "fadeDim" | "fadeLayers" | "fadePopups" => "fade",
+        "workspacesIn" | "workspacesOut" | "specialWorkspace" => "workspaces",
+        _ => "global",
+    })
+}
+
+/// A leaf as it really behaved: its own speed and curve, or — where it
+/// followed its parent (no speed, no curve of its own) — the parent's, up the
+/// tree. Its name and whether it was on stay its own.
+fn effective_leaf(snapshot: &[AnimLeaf], leaf: &AnimLeaf) -> AnimLeaf {
+    let follows = |l: &AnimLeaf| l.speed <= 0.0 || l.bezier.is_empty();
+    let mut from = leaf.clone();
+    let mut hops = 0;
+    while follows(&from) && hops < 4 {
+        let Some(parent) = parent_leaf(&from.name).and_then(|p| snapshot.iter().find(|l| l.name == p)) else {
+            break;
+        };
+        from = parent.clone();
+        hops += 1;
+    }
+    if follows(&from) {
+        // Nothing to follow in the snapshot: Hyprland's own default.
+        from.speed = 1.0;
+        from.bezier = "default".to_owned();
+    }
+    AnimLeaf {
+        name: leaf.name.clone(),
+        enabled: leaf.enabled,
+        speed: from.speed,
+        bezier: from.bezier,
+        style: if leaf.style.is_empty() { from.style } else { leaf.style.clone() },
+    }
+}
+
+#[cfg(test)]
+mod leaf_tests {
+    use super::*;
+
+    fn leaf(name: &str, enabled: bool, speed: f64, bezier: &str, style: &str) -> AnimLeaf {
+        AnimLeaf { name: name.to_owned(), enabled, speed, bezier: bezier.to_owned(), style: style.to_owned() }
+    }
+
+    /// A leaf that followed its parent is put back with what it followed (a
+    /// speed of 0 is refused, and it stayed off); one of its own, as it was.
+    #[test]
+    fn a_leaf_that_followed_its_parent_is_given_the_parents_settings() {
+        let snap = [
+            leaf("global", true, 8.0, "default", ""),
+            leaf("windows", true, 4.79, "spring:easy", ""),
+            leaf("windowsIn", true, 0.0, "", "popin 1%"),
+            leaf("fade", true, 0.0, "", ""),
+            leaf("fadeIn", true, 0.0, "", ""),
+            leaf("border", true, 5.39, "easeOutQuint", ""),
+        ];
+        let got = |n: &str| {
+            let l = snap.iter().find(|l| l.name == n).expect("in the snapshot");
+            let e = effective_leaf(&snap, l);
+            (e.name, e.speed, e.bezier, e.style)
+        };
+        assert_eq!(got("border"), ("border".into(), 5.39, "easeOutQuint".into(), String::new()), "its own: as it was");
+        assert_eq!(got("windowsIn"), ("windowsIn".into(), 4.79, "spring:easy".into(), "popin 1%".into()), "its parent's speed and curve, its own style");
+        assert_eq!(got("fadeIn"), ("fadeIn".into(), 8.0, "default".into(), String::new()), "up two: fade followed global");
+        let lone = [leaf("fade", true, 0.0, "", "")];
+        assert_eq!(effective_leaf(&lone, &lone[0]).speed, 1.0, "nothing to follow: Hyprland's default");
     }
 }
 

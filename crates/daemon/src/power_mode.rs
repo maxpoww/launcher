@@ -14,7 +14,7 @@
 //! nothing about the source; it is asked on the bus (`power_profiles.rs`), off
 //! the loop. Without it nothing happens.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use tracing::{debug, info};
 
@@ -27,6 +27,9 @@ const BATTERY: u8 = 2;
 
 /// The source as last told by the brain.
 static SOURCE: AtomicU8 = AtomicU8::new(UNKNOWN);
+/// A game has the boost (`boost.rs`): a change of source is noted, and the
+/// mode it asks for waits for the game to end.
+static BOOSTED: AtomicBool = AtomicBool::new(false);
 
 /// What a source asks for when the owner has picked nothing for it.
 fn by_default(on_charger: bool) -> &'static str {
@@ -55,7 +58,7 @@ pub(crate) fn follow(on_charger: bool) {
         return;
     }
     let now = if on_charger { CHARGER } else { BATTERY };
-    if SOURCE.swap(now, Ordering::Relaxed) == now {
+    if SOURCE.swap(now, Ordering::Relaxed) == now || BOOSTED.load(Ordering::Relaxed) {
         return;
     }
     let spawned = std::thread::Builder::new().name("power-mode".into()).spawn(move || {
@@ -73,6 +76,52 @@ pub(crate) fn follow(on_charger: bool) {
         }
         let source = if on_charger { "the charger" } else { "the battery" };
         info!("power mode: {mode}, on {source}");
+        if !power_profiles::set(&mode) {
+            debug!("power mode: {mode} was refused");
+        }
+    });
+    if let Err(e) = spawned {
+        debug!("power mode: no thread ({e})");
+    }
+}
+
+/// THE BOOST (`boost.rs`): the Performance mode while a game has the screen;
+/// after it, the mode this source has — the owner's pick for it (made
+/// meanwhile too), else its default. On a thread of its own.
+pub(crate) fn boost(on: bool) {
+    BOOSTED.store(on, Ordering::Relaxed);
+    // A nested test dock does not change the computer's power mode.
+    if crate::palette::rig() {
+        info!("power mode: a rig — the boost would {}", if on { "ask for Performance" } else { "give the source's mode back" });
+        return;
+    }
+    let source = SOURCE.load(Ordering::Relaxed);
+    let spawned = std::thread::Builder::new().name("power-boost".into()).spawn(move || {
+        let Some(names) = power_profiles::names() else {
+            debug!("power mode: no daemon to ask");
+            return;
+        };
+        let mode = if on {
+            if !names.iter().any(|n| n == "performance") {
+                return;
+            }
+            "performance".to_owned()
+        } else {
+            if source == UNKNOWN {
+                return;
+            }
+            let on_charger = source == CHARGER;
+            let settings = GolemSettings::load();
+            let picked = if on_charger { &settings.power_charger } else { &settings.power_battery };
+            let Some(mode) = wanted(on_charger, picked.as_deref(), &names) else {
+                return;
+            };
+            mode
+        };
+        if power_profiles::active().is_some_and(|now| now == mode) {
+            return;
+        }
+        info!("power mode: {mode} ({})", if on { "a game has the screen" } else { "the game let go of it" });
         if !power_profiles::set(&mode) {
             debug!("power mode: {mode} was refused");
         }

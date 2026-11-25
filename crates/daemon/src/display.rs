@@ -569,6 +569,9 @@ pub(crate) struct GolemSettings {
     /// The Screenshots page's choices ([`crate::shots_page`]).
     #[serde(default, skip_serializing_if = "crate::shots_page::ShotChoice::is_default")]
     pub screenshots: crate::shots_page::ShotChoice,
+    /// The Games page's choices ([`crate::games_page`]): the boost.
+    #[serde(default, skip_serializing_if = "crate::games_page::GameChoice::is_default")]
+    pub games: crate::games_page::GameChoice,
     #[serde(flatten)]
     pub other: BTreeMap<String, serde_json::Value>,
 }

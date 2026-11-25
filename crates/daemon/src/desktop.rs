@@ -6622,6 +6622,10 @@ impl App {
         if let Some(rest) = what.strip_prefix("taskbox ") {
             return self.task_pill_debug(rest.trim());
         }
+        // `boost fake <title>|off|state`: a made-up game with the screen.
+        if let Some(rest) = what.strip_prefix("boost ") {
+            return self.boost_debug(rest.trim());
+        }
         // `side throw|fan|state`: the side — windows thrown to the right edge
         // by a flick on the current-task pill — without a touchpad.
         if let Some(rest) = what.strip_prefix("side ") {

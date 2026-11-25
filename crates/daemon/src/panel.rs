@@ -56,7 +56,7 @@ type Item = (&'static str, u8, &'static str);
 /// The settings in the order they stand on the grid — kin beside kin: how
 /// Golem looks, the screen and the sound, the connections, power, the
 /// owner's security, the keys and the system. Fixed: use moves nothing.
-const SETTINGS: [Item; 43] = [
+const SETTINGS: [Item; 44] = [
     // (name, kin, search keywords: what else people call it or look for
     // it by).
     // How Golem looks.
@@ -95,6 +95,9 @@ const SETTINGS: [Item; 43] = [
     ("Power mode", 3, "battery performance energy saver fans fast slow"),
     ("Battery", 3, "power charge energy health"),
     ("Sleep", 3, "sleep suspend screen off idle lid close minutes power saving"),
+    // GAMES (2026-11-25, the build plan's B1; `games_page.rs`): the boost a
+    // game gets while it fills the screen, and whether Golem waits for it.
+    ("Games", 3, "games gaming play player steam boost performance fast full screen fullscreen notifications hold effects blur animations golem waits"),
     // The owner's security.
     ("Lock screen", 4, "lock screen password sleep idle minutes security away"),
     // THE CONTROLS GAP AUDIT (Max, 2026-11-06, "quiero todo lo necesario, en
@@ -471,6 +474,7 @@ fn symbol_of(label: &str) -> &'static str {
         "Natural scrolling" => "ctl-scroll",
         "Updates" => "ctl-updates",
         "Golem" => "ctl-golem",
+        "Games" => "ctl-games",
         "About StandardOS" => "ctl-about",
         "Documentation" => "ctl-manual",
         "Microphone" => "ctl-mic",
@@ -5456,6 +5460,7 @@ impl App {
             apps: self.colours_apps(),
             startup_apps: self.grid_apps(false),
             notif_apps: self.notif_apps(),
+            game: self.boost_playing(),
         }
     }
 
@@ -5565,6 +5570,7 @@ impl App {
         }
         match key {
             k if crate::corners::is_key(k) => self.corners_pick(k, &value),
+            k if crate::games_page::is_key(k) => self.games_pick(k, &value),
             "night" => {
                 if let Ok(k) = value.parse::<u32>() {
                     let k = k.clamp(1000, crate::screen::NEUTRAL_K);

@@ -2527,5 +2527,20 @@
  "It tries again every day. It needs only the internet.": "Ele tenta de novo todo dia. Só precisa de internet.",
  "Every day: old versions, and the bin after a month": "Todo dia: versões antigas, e a lixeira depois de um mês",
  "Updates can be held again after the next update, or tomorrow.": "Você poderá pausá-las de novo depois da próxima atualização, ou amanhã.",
- "Updates can be held again after the next update, or in {days} days.": "Você poderá pausá-las de novo depois da próxima atualização, ou em {days} dias."
+ "Updates can be held again after the next update, or in {days} days.": "Você poderá pausá-las de novo depois da próxima atualização, ou em {days} dias.",
+ "A game that fills the screen gets the computer to itself.": "Um jogo em tela cheia tem o computador só para ele.",
+ "The boost": "O turbo",
+ "When a game is full screen": "Com um jogo em tela cheia",
+ "While it plays": "Enquanto se joga",
+ "Give it the processor": "Dar o processador a ele",
+ "The power mode is Performance while it plays.": "O modo de energia é Desempenho enquanto se joga.",
+ "Hold notifications": "Segurar as notificações",
+ "They wait in the bell. Urgent ones still show.": "Elas esperam no sino. As urgentes aparecem mesmo assim.",
+ "Pause desktop effects": "Pausar os efeitos da área de trabalho",
+ "Blur and animations, back when it ends.": "O desfoque e as animações voltam no fim.",
+ "Golem waits": "O Golem espera",
+ "Updates wait while a game or a film fills the screen.": "As atualizações esperam enquanto um jogo ou um filme ocupa a tela.",
+ "{game} has the screen, with the boost.": "{game} está na tela, com o turbo.",
+ "{game} has the screen.": "{game} está na tela.",
+ "games gaming play player steam boost performance fast full screen fullscreen notifications hold effects blur animations golem waits": "jogos jogar steam turbo desempenho rápido tela cheia notificações segurar efeitos desfoque animações golem espera"
 }
