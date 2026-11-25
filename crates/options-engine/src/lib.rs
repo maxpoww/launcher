@@ -72,8 +72,8 @@ pub use collector::{Collector, CollectorFuture};
 pub use engine::Engine;
 pub use message::{ContextDelta, Update};
 pub use mind::{
-    decide, decide_with, infer_activity, Activity, Affordance, AffordanceAction, AffordanceKind,
-    Mind, OptionSet, ShellMode, ShellState, ShowsIn, Temporal, Tuning,
+    ancestors_of, decide, decide_with, game_on_screen, infer_activity, Activity, Affordance, AffordanceAction,
+    AffordanceKind, GameFacts, GameWhy, Mind, OptionSet, ShellMode, ShellState, ShowsIn, Temporal, Tuning,
 };
 pub use self_capture::{begin_self_capture, end_self_capture};
 pub use state::{

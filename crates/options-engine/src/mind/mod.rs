@@ -26,6 +26,7 @@
 mod activity;
 mod affordance;
 mod decide;
+mod game;
 mod session;
 mod settle;
 mod shell;
@@ -33,6 +34,7 @@ mod shell;
 pub use activity::{infer_activity, Activity};
 pub use affordance::{Affordance, AffordanceAction, AffordanceKind, OptionSet};
 pub use decide::{decide, decide_with, Tuning};
+pub use game::{ancestors_of, game_on_screen, GameFacts, GameWhy};
 pub use session::Temporal;
 pub use shell::{ShellMode, ShellState, ShowsIn};
 
