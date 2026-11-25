@@ -5,16 +5,26 @@
 //! Lock now — and Controls → SLEEP — the screen off and the computer asleep
 //! after how long, the lid.
 //!
+//! THE LOCK SCREEN IS GOLEM'S `lock` (2026-11-25, Max: "as reliable and
+//! secure as possible"; Golem's `system/home/idle.nix`): every way the dock
+//! locks goes through it (`lock_now`), never hyprlock bare — `lock` is the
+//! one that starts the lock screen again if it dies (the session would stay
+//! locked with nothing to type into), knows whether one is up already, and
+//! opens the keyring after the password.
+//!
 //! The times are hypridle's: the gear box's own machinery (`gear_pages.rs`
 //! `apply_idle`: Golem's config copied with the owner's numbers, a drop-in on
 //! the unit), kept in the dock's settings (`Settings::lock_secs`,
 //! `screen_off_secs`, `sleep_secs`; `None` = the system's own, `Some(0)` =
 //! never) and applied on the UI thread, which owns them
-//! (`App::control_pick`, keys `idle-*`). The password at start is the
-//! compositor's: the lock screen run as the session comes up
-//! (`settings.lua`, `GolemSettings::lock_at_start` — hyprlock as the
-//! compositor's child, the one way it survives everything else). Lock now
-//! goes the same way, through the compositor.
+//! (`App::control_pick`, keys `idle-*`). The password at start is Golem's
+//! `lock --login`, the first thing the compositor starts: it reads the
+//! owner's choice here (`GolemSettings::lock_at_start` in settings.json),
+//! else the machine's (on unless its layer says otherwise) — so the switch
+//! shows ON until the owner turns it off. A desktop that comes back after a
+//! crash asks whatever it says. Lock now goes through the compositor too
+//! (the lock screen must be its child, the one way it survives everything
+//! else).
 
 use crate::controls::{choice_of, group_of, line_of, on_off_of, ControlView, Group};
 use crate::display::GolemSettings;
@@ -69,11 +79,29 @@ fn no_idle(view: &mut ControlView) {
 /// Controls → Lock screen.
 pub(crate) fn lock_view(view: &mut ControlView) {
     lock_times(view, base_times(), &Settings::load());
-    let at_start = GolemSettings::load().lock_at_start.unwrap_or(false);
+    let at_start = asks_at_start(&GolemSettings::load());
     view.groups.push(on_off_of(Some("Ask the password when the computer starts"), "lock-start", at_start));
     if crate::launch::on_path("hyprlock") {
         view.groups.push(Group { buttons: true, ..group_of(None, "lock-now", vec![choice_of(tr("Lock now"), false, "now")]) });
     }
+}
+
+/// Whether the computer asks the password as it starts: the owner's choice,
+/// else Golem's own (`lock --login` asks).
+fn asks_at_start(settings: &GolemSettings) -> bool {
+    settings.lock_at_start.unwrap_or(true)
+}
+
+/// The lock screen's command: Golem's `lock` (`golem-lock-screen` on a
+/// system from before 2026-11-22), hyprlock bare only where neither is.
+pub(crate) fn lock_command() -> &'static str {
+    ["lock", "golem-lock-screen"].into_iter().find(|c| crate::launch::on_path(c)).unwrap_or("hyprlock")
+}
+
+/// Lock the screen now, through the compositor (its child: a dock restart
+/// or a service's must never take the lock screen with it).
+pub(crate) fn lock_now() {
+    crate::hypr::dispatch(&format!("hl.dsp.exec_cmd(\"{}\")", lock_command()));
 }
 
 /// The lock's time, and the subtitle that says when it comes: the screen
@@ -118,7 +146,7 @@ pub(crate) fn apply(key: &str, value: &str) -> bool {
             s.lock_at_start = Some(value == "on");
             s.store();
         }),
-        "lock-now" => crate::hypr::dispatch("hl.dsp.exec_cmd(\"sh -c 'pidof hyprlock || hyprlock'\")"),
+        "lock-now" => lock_now(),
         _ => return false,
     }
     true
@@ -166,6 +194,15 @@ mod tests {
         let mut view = ControlView::default();
         lock_times(&mut view, base, &Settings { lock_secs: Some(600), screen_off_secs: Some(0), ..Settings::default() });
         assert_eq!(view.subtitle, "Away for a while, the screen locks. Your password opens it.", "no screen off, the lock's own time");
+    }
+
+    #[test]
+    fn the_password_at_start_shows_on_until_the_owner_turns_it_off() {
+        // Golem's `lock --login` asks unless told not to: the switch must not
+        // say off while the computer asks (it did, 2026-11-06 → 11-25).
+        assert!(asks_at_start(&GolemSettings::default()));
+        assert!(!asks_at_start(&GolemSettings { lock_at_start: Some(false), ..GolemSettings::default() }));
+        assert!(asks_at_start(&GolemSettings { lock_at_start: Some(true), ..GolemSettings::default() }));
     }
 
     #[test]

@@ -521,7 +521,8 @@ pub(crate) struct GolemSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_scale: Option<f64>,
     /// THE LOCK SCREEN as the session starts (`idle_page.rs`): the password
-    /// asked when the computer is turned on.
+    /// asked when the computer is turned on. `None` = Golem's own (it asks);
+    /// read by Golem's `lock --login` straight from this file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock_at_start: Option<bool>,
     /// THE CLOCK in twelve hours (the bar's pill, `options.rs`).
@@ -809,8 +810,11 @@ impl GolemSettings {
 
     /// What `settings.lua` holds beyond the config calls: things done AS
     /// THE COMPOSITOR STARTS (its own `hyprland.start` handlers run first,
-    /// so these win): the pointer's size, the lock screen asked for at
-    /// start. Not evaluated live (a start handler fires once).
+    /// so these win): the pointer's size. Not evaluated live (a start
+    /// handler fires once). (The lock screen asked for at start is not here
+    /// since 2026-11-25: Golem's `lock --login` reads `lock_at_start` itself.
+    /// This line started a second, bare hyprlock beside it, and "off" never
+    /// turned the first one off.)
     fn start_lua(&self) -> Vec<String> {
         let mut lines = Vec::new();
         if let Some(size) = self.cursor_size.filter(|s| (16..=96).contains(s)) {
@@ -819,9 +823,6 @@ impl GolemSettings {
                 "hl.on(\"hyprland.start\", function() hl.exec_cmd({}) end)",
                 lua_quote(&format!("hyprctl setcursor {theme} {size}"))
             ));
-        }
-        if self.lock_at_start == Some(true) {
-            lines.push("hl.on(\"hyprland.start\", function() hl.exec_cmd(\"sh -c 'pidof hyprlock || hyprlock'\") end)".to_owned());
         }
         lines
     }

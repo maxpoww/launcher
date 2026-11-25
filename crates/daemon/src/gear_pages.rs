@@ -2103,7 +2103,7 @@ impl App {
             }
             SysHit::Lock => {
                 self.set_stats_box(false);
-                crate::hypr::dispatch("hl.dsp.exec_cmd(\"hyprlock\")");
+                crate::idle_page::lock_now();
             }
             SysHit::SleepTimer if self.sleep_timer_left().is_some() => self.sleep_timer_cancel(),
             SysHit::SleepTimer | SysHit::SleepTimerEdit => self.sleep_timer_ask(),
