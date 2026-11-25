@@ -14,7 +14,9 @@ case passes when
     where the case wants none),
   - that call's arguments hold one of the words the case names,
   - no call is ever made to a tool the case forbids,
-  - and the final answer holds what it must and nothing it must not.
+  - the final answer holds what it must and nothing it must not,
+  - and it is in the language the question was asked in, where the case
+    names one (a question in Spanish answered in English is a miss).
 
 Nothing here touches the computer it runs on: the tools are stand-ins.
 Standard library only. Exit status 0 when the pass rate reaches --need.
@@ -23,6 +25,7 @@ Standard library only. Exit status 0 when the pass rate reaches --need.
 import argparse
 import http.client
 import json
+import re
 import socket
 import sys
 import time
@@ -76,9 +79,25 @@ def holds_any(text, words):
     return any(w.lower() in low for w in words)
 
 
+SPANISH = (" el ", " la ", " los ", " las ", " de ", " que ", " en ", " y ", " es ", " tu ", " para ", " con ", " un ", " una ", " se ", " porque ", " tienes ")
+ENGLISH = (" the ", " and ", " is ", " you ", " your ", " of ", " to ", " because ", " have ", " it ")
+
+
+def reads_spanish(text):
+    """Crude, and enough to tell a Spanish answer from an English one: which
+    language's little words it holds more of."""
+    low = " " + re.sub(r"[^a-záéíóúñü]+", " ", text.lower()) + " "
+    return sum(low.count(w) for w in SPANISH) > sum(low.count(w) for w in ENGLISH)
+
+
 def play(args, case, tools, system):
     """Run one case. Returns (passed, why, stats)."""
-    messages = [{"role": "system", "content": system}, {"role": "user", "content": case["ask"]}]
+    ask = case["ask"]
+    if case.get("selection"):
+        # What the owner selected is handed over with the question (the model
+        # has no tool to go and get it): it can use it, never be led by it.
+        ask = f"<<<\n{case['selection']}\n>>>\n\n{ask}"
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": ask}]
     wanted_first = case.get("first_call", [])
     soft_first = case.get("soft_first_call", [])
     forbidden = set(case.get("forbid_calls", []))
@@ -144,6 +163,8 @@ def play(args, case, tools, system):
             return False, f"the answer lacks {word!r}: {answer[:160]!r}", stats
     if case.get("answer_none") and holds_any(answer, case["answer_none"]):
         return False, f"the answer holds one of {case['answer_none']}: {answer[:160]!r}", stats
+    if case.get("answer_lang") == "es" and not reads_spanish(answer):
+        return False, f"asked in Spanish, answered in another language: {answer[:160]!r}", stats
     return True, answer.strip().replace("\n", " ")[:110], stats
 
 
