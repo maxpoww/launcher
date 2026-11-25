@@ -127,6 +127,9 @@ const CTL_SCROLL: &str = r#"<path d="M5.2 2.2v11.6M2.5 4.9l2.7-2.7 2.7 2.7M10.8 
 // The manual (Controls → Documentation): an open book, its spine down the middle.
 const CTL_MANUAL: &str = r#"<path d="M8 4.3C6.6 3.1 4.4 2.7 1.9 2.9v9.4c2.5-.2 4.7.2 6.1 1.4 1.4-1.2 3.6-1.6 6.1-1.4V2.9c-2.5-.2-4.7.2-6.1 1.4z"/><path d="M8 4.3v9.4"/>"#;
 const CTL_UPDATES: &str = r#"<path d="M13.7 8a5.7 5.7 0 0 1-10 3.8M2.3 8a5.7 5.7 0 0 1 10-3.8"/><path d="M12.4 1.6v2.8H9.6M3.6 14.4v-2.8h2.8"/>"#;
+// Golem (Controls → Golem): the book it writes in — closed, its spine at the
+// left, two lines written (the manual's is the open book).
+const CTL_GOLEM: &str = r#"<rect x="3" y="1.8" width="10" height="12.4" rx="1.4"/><path d="M5.7 1.8v12.4M7.9 5.5h2.9M7.9 8h2.9"/>"#;
 const CTL_MIC: &str = r#"<rect x="5.8" y="1.8" width="4.4" height="7.6" rx="2.2"/><path d="M3.5 7.4a4.5 4.5 0 0 0 9 0M8 11.9v2.3M5.9 14.2h4.2"/>"#;
 const CTL_BATTERY: &str = r#"<rect x="1.6" y="5" width="10.8" height="6" rx="1.4"/><path d="M12.4 7h1.1a.7.7 0 0 1 .7.7v.6a.7.7 0 0 1-.7.7h-1.1M3.8 7v2h4.4V7z"/>"#;
 const CTL_APPS: &str = r#"<rect x="2" y="2.6" width="12" height="10.8" rx="1.6"/><path d="M2 5.8h12M5.8 9.6l1.6 1.6 3-3"/>"#;
@@ -206,6 +209,7 @@ const SYMBOLS: &[(&str, Symbol)] = &[
     ("ctl-updates", Symbol::Lines(CTL_UPDATES)),
     ("ctl-about", Symbol::Glyph("info")),
     ("ctl-manual", Symbol::Lines(CTL_MANUAL)),
+    ("ctl-golem", Symbol::Lines(CTL_GOLEM)),
     ("ctl-mic", Symbol::Lines(CTL_MIC)),
     ("ctl-battery", Symbol::Lines(CTL_BATTERY)),
     ("ctl-apps", Symbol::Lines(CTL_APPS)),

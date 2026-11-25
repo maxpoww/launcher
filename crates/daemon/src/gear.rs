@@ -127,6 +127,10 @@ pub(crate) enum PageKind {
     /// This computer (the machine's details): a page of the control panel
     /// only, hosted there (`App::gear_host`); the box has no button for it.
     About,
+    /// Golem's own page (`golem_page.rs`): what needs the owner, what it is
+    /// doing, its diary, its jobs, its laws. Of the control panel only, as
+    /// This computer is.
+    Golem,
     Other,
 }
 
@@ -192,6 +196,8 @@ pub(crate) enum Hit {
     Confirm,
     /// The machine pages' own targets (`gear_pages.rs`).
     Sys(crate::gear_pages::SysHit),
+    /// Golem's page (`golem_page.rs`).
+    Golem(crate::golem_page::GolemHit),
     /// The quick settings' (`quick.rs`).
     Quick(crate::quick::QuickHit),
 }
@@ -475,6 +481,8 @@ pub(crate) struct GearState {
     behind_out: f32,
     /// The quick settings' (`quick.rs`).
     pub(crate) quick: crate::quick::QuickState,
+    /// Golem's page (`golem_page.rs`).
+    pub(crate) golem: crate::golem_page::Golem,
     /// The strip's and the footer's buttons say their names (THE KIT).
     names: crate::kit::Names<Hit>,
 }
@@ -1004,6 +1012,10 @@ impl App {
         if let Some(h) = &self.gear.bt {
             h.send(BtCommand::Watch(page == Some(PageKind::Bt)));
         }
+        // Golem's page looks at the machine while it is up, and only then.
+        if page == Some(PageKind::Golem) {
+            self.golem_watch();
+        }
         self.sync_gear_keyboard();
         // The sleep timer stands in the box while it is open, on the banner
         // once it is shut (`timer_pill.rs`).
@@ -1291,6 +1303,7 @@ impl App {
         let mut view = match self.gear_page() {
             Some(PageKind::Net) => self.net_view(),
             Some(PageKind::Bt) => self.bt_view(),
+            Some(PageKind::Golem) => self.golem_view(),
             Some(kind) => self.pages_view(kind),
             None => View::default(),
         };
@@ -4032,6 +4045,7 @@ impl App {
                 return;
             }
             Hit::Sys(h) => self.sys_click(h),
+            Hit::Golem(h) => self.golem_click(h),
             Hit::None | Hit::Field => {}
             Hit::FieldEye => {
                 if let Some(f) = &mut self.gear.field {
@@ -4439,6 +4453,9 @@ impl App {
             "state" => {
                 let n = self.gear.net_snap.aps.len();
                 let d = self.gear.bt_snap.devices.len();
+                if self.gear_page() == Some(PageKind::Golem) {
+                    return format!("page Golem: {}", self.golem_state());
+                }
                 return format!(
                     "{n} networks, {d} devices, page {:?}, apps {}",
                     self.gear_page(),

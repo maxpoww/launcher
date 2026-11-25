@@ -1267,6 +1267,23 @@ fn held_until(now: u64) -> Option<u64> {
     held_until_in(&std::fs::read_to_string(file).ok()?, now)
 }
 
+/// Whether the updates are held now (Golem's page says so of its jobs, and
+/// offers the hold's undo only while it holds).
+pub(crate) fn updates_held() -> bool {
+    held_until(crate::usage::now_secs() as u64).is_some()
+}
+
+/// End the hold: the system's own job, as the Updates page's switch turned
+/// off, waited for off the loop.
+pub(crate) fn updates_release() {
+    let spawned = std::thread::Builder::new().name("hold-release".into()).spawn(|| {
+        let _ = apply("update-hold", "off", &mut ZonePick::default());
+    });
+    if let Err(e) = spawned {
+        tracing::warn!("controls: cannot end the hold: {e}");
+    }
+}
+
 fn held_until_in(text: &str, now: u64) -> Option<u64> {
     let until: u64 = text.lines().next()?.trim().parse().ok()?;
     (until > now && until <= now + HOLD_SECS + 3600).then_some(until)

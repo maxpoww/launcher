@@ -4,8 +4,8 @@
 //!
 //! The file is root's, one JSON object a line, and this computer's only.
 //! Root's jobs write it through one program that only adds lines; the owner
-//! reads it (a group of their own, so it is readable from the first start
-//! after the update that brought it). What is read here:
+//! reads it (let in by name on its folder, from the moment the system that
+//! brought it is switched to). What is read here:
 //!
 //! - WHAT and WHY are English messages with holes (`{0}`, `{1}` …) and their
 //!   values, exactly as the system's notices are kept. They are said in the
@@ -18,9 +18,6 @@
 //! Nothing in a line is trusted further than that: a line that is not an
 //! entry is passed over, and an app's name is taken only in the shape the
 //! app list itself takes.
-
-// (Its reader is the Golem page, the next step: nothing calls this yet.)
-#![allow(dead_code)]
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -35,6 +32,10 @@ fn dir() -> PathBuf {
 /// The most lines kept in memory: the newest. (The file turns over at 4 MB;
 /// a page shows a screenful at a time.)
 const KEEP: usize = 2000;
+/// How much of each file is read: its END. The page is read on the dock's
+/// own loop, and four megabytes parsed there is a stall the owner feels;
+/// a quarter of one holds hundreds of lines and is read in a blink.
+const TAIL: u64 = 256 * 1024;
 
 /// Who did it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,23 +161,96 @@ pub(crate) fn parse(text: &str) -> Vec<Entry> {
     text.lines().filter_map(entry_of).collect()
 }
 
-/// The diary, NEWEST FIRST: the file and the one older file kept beside it.
-/// Empty where there is none, or where it cannot be read yet.
-pub(crate) fn read() -> Vec<Entry> {
-    read_in(&dir())
+/// How the diary stands on this computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum State {
+    /// The system keeps none (an older system under a newer dock).
+    #[default]
+    Missing,
+    /// It is there and this session may not read it yet.
+    Shut,
+    There,
 }
 
-fn read_in(dir: &Path) -> Vec<Entry> {
+/// What a look at the diary's files says without reading them: how it
+/// stands, and each file's time and length (the older file first) — a
+/// change of either means there is something new to read.
+pub(crate) fn stamp() -> (State, [(u64, u64); 2]) {
+    stamp_in(&dir())
+}
+
+fn stamp_in(dir: &Path) -> (State, [(u64, u64); 2]) {
+    let mut files = [(0, 0); 2];
+    if std::fs::metadata(dir).is_err() {
+        return (State::Missing, files);
+    }
+    let mut state = State::There;
+    for (slot, name) in files.iter_mut().zip(FILES) {
+        match std::fs::metadata(dir.join(name)) {
+            Ok(m) => {
+                let secs = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+                *slot = (secs, m.len());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => state = State::Shut,
+            Err(_) => {}
+        }
+    }
+    (state, files)
+}
+
+/// The two files, the older first.
+const FILES: [&str; 2] = ["diary.1.jsonl", "diary.jsonl"];
+
+/// The END of a file as text (its last [`TAIL`] bytes, from the first whole
+/// line in them), and whether there was more before it.
+fn tail_of(path: &Path, tail: u64) -> Option<(String, bool)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let cut = len > tail;
+    if cut {
+        file.seek(SeekFrom::Start(len - tail)).ok()?;
+    }
+    let mut bytes = Vec::with_capacity(len.min(tail) as usize);
+    file.take(tail).read_to_end(&mut bytes).ok()?;
+    let mut text = String::from_utf8_lossy(&bytes).into_owned();
+    if cut {
+        // (What comes before the first line break is the end of a line.)
+        match text.find('\n') {
+            Some(i) => {
+                text.drain(..=i);
+            }
+            None => text.clear(),
+        }
+    }
+    Some((text, cut))
+}
+
+/// The diary's newest lines, NEWEST FIRST — the end of the file and of the
+/// one older file kept beside it — and whether there are older ones than
+/// these. Empty where there is none, or where it cannot be read yet.
+pub(crate) fn read() -> (Vec<Entry>, bool) {
+    read_in(&dir(), TAIL)
+}
+
+fn read_in(dir: &Path, tail: u64) -> (Vec<Entry>, bool) {
     let mut all = Vec::new();
-    for name in ["diary.1.jsonl", "diary.jsonl"] {
-        if let Ok(text) = std::fs::read_to_string(dir.join(name)) {
+    let mut more = false;
+    for name in FILES {
+        if let Some((text, cut)) = tail_of(&dir.join(name), tail) {
+            // (A cut in the newer file leaves out lines between the two.)
+            if cut {
+                all.clear();
+                more = true;
+            }
             all.extend(parse(&text));
         }
     }
     let from = all.len().saturating_sub(KEEP);
+    more |= from > 0;
     let mut newest: Vec<Entry> = all.split_off(from);
     newest.reverse();
-    newest
+    (newest, more)
 }
 
 /// The system's own words in one language: its notices' catalogue (a flat
@@ -306,9 +380,38 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("a folder");
         std::fs::write(dir.join("diary.1.jsonl"), "{\"at\":1,\"what\":\"older file\"}\n").expect("written");
         std::fs::write(dir.join("diary.jsonl"), "{\"at\":2,\"what\":\"first\"}\n{\"at\":3,\"what\":\"last\"}\n").expect("written");
-        let what: Vec<String> = read_in(&dir).into_iter().map(|e| e.what).collect();
+        let (entries, more) = read_in(&dir, TAIL);
+        let what: Vec<String> = entries.into_iter().map(|e| e.what).collect();
         assert_eq!(what, ["last", "first", "older file"]);
-        assert!(read_in(&dir.join("nowhere")).is_empty());
+        assert!(!more, "everything there is was read");
+        assert_eq!(read_in(&dir.join("nowhere"), TAIL), (Vec::new(), false));
+        // How it stands, without reading it: there, each file's length known.
+        let (state, files) = stamp_in(&dir);
+        assert_eq!(state, State::There);
+        assert_eq!((files[0].1, files[1].1), (29, 47));
+        assert_eq!(stamp_in(&dir.join("nowhere")).0, State::Missing);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Only a file's END is read: a long diary costs the page no more than a
+    /// short one, the line the cut falls in is left out whole, and the page
+    /// is told there is more.
+    #[test]
+    fn a_long_diary_is_read_from_its_end() {
+        let dir = std::env::temp_dir().join(format!("waverunner-diary-tail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        std::fs::write(dir.join("diary.1.jsonl"), "{\"at\":1,\"what\":\"older file\"}\n").expect("written");
+        let lines: String = (0..200).map(|i| format!("{{\"at\":{},\"what\":\"line {i}\"}}\n", 100 + i)).collect();
+        std::fs::write(dir.join("diary.jsonl"), &lines).expect("written");
+        // A tail that ends in the middle of a line: 10 whole lines and a part.
+        let ten = lines.lines().rev().take(10).map(|l| l.len() as u64 + 1).sum::<u64>();
+        let (entries, more) = read_in(&dir, ten + 7);
+        let what: Vec<&str> = entries.iter().map(|e| e.what.as_str()).collect();
+        assert_eq!(what.len(), 10, "{what:?}");
+        assert_eq!((what[0], what[9]), ("line 199", "line 190"));
+        assert!(more, "there are older lines than these");
+        // (The older file is not put after a cut: lines would be missing between.)
+        assert!(!what.contains(&"older file"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -56,7 +56,7 @@ type Item = (&'static str, u8, &'static str);
 /// The settings in the order they stand on the grid — kin beside kin: how
 /// Golem looks, the screen and the sound, the connections, power, the
 /// owner's security, the keys and the system. Fixed: use moves nothing.
-const SETTINGS: [Item; 42] = [
+const SETTINGS: [Item; 43] = [
     // (name, kin, search keywords: what else people call it or look for
     // it by).
     // How Golem looks.
@@ -105,6 +105,11 @@ const SETTINGS: [Item; 42] = [
     ("Your account", 4, "user account password name photo picture avatar fingerprint finger login sign in"),
     ("Privacy", 4, "security permissions camera location"),
     ("Updates", 4, "upgrade system software version"),
+    // GOLEM'S OWN PAGE (2026-11-25, `golem_page.rs`; Max: "How Golem is seen
+    // — never a Clippy"): beside Updates, the job of its most seen. What
+    // needs the owner, what it is doing, its diary with an undo a line, its
+    // jobs and its laws. Hosted on the gear's engine (`hosted_kind`).
+    ("Golem", 4, "golem diary log history what happened did changed undo activity jobs tasks background automatic laws rules agent"),
     // The keys and the system.
     ("Keyboard layout", 5, "input language typing keys layouts switch repeat delay caps lock compose"),
     ("Mouse and touchpad", 5, "trackpad mouse pointer cursor speed tap click right click left handed scrolling natural size"),
@@ -141,6 +146,7 @@ pub(crate) fn hosted_kind(label: &str) -> Option<PageKind> {
         "Bluetooth" => PageKind::Bt,
         "Battery" => PageKind::Battery,
         "About StandardOS" => PageKind::About,
+        "Golem" => PageKind::Golem,
         "Storage" => PageKind::Disk,
         "Processor" => PageKind::Cpu,
         "Memory" => PageKind::Ram,
@@ -464,6 +470,7 @@ fn symbol_of(label: &str) -> &'static str {
         "Time zone" => "clock",
         "Natural scrolling" => "ctl-scroll",
         "Updates" => "ctl-updates",
+        "Golem" => "ctl-golem",
         "About StandardOS" => "ctl-about",
         "Documentation" => "ctl-manual",
         "Microphone" => "ctl-mic",

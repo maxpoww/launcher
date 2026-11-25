@@ -530,6 +530,27 @@ The big daemon files are cohesive but long — go straight to the function:
   the dock holds; apps on the fast card get NVIDIA's offload variables at launch (`gpu_exec`).
   Pointer-free: `waverunner-ctl debug-gear <open net|bt|gear|disk|cpu|ram|gpu|bat>`, then
   `detail|hotspot|files|page <about|health|clean|drive|folder|card|app|system>|close|…`.
+- `golem_page.rs` + `diary.rs` — Controls → GOLEM (2026-11-25; the build plan's A0, Max: "How Golem is seen — never a
+  Clippy": not a chat, a page). A page of the gear's engine hosted by the panel (`PageKind::Golem`, the tile beside
+  Updates, symbol `ctl-golem`): NEEDS YOU (a version waiting for a restart, an update failing for a week — the system's
+  own rules, Golem's `desktop/update-notice.nix`), DOING (which of its jobs runs now), DIARY (the system's diary,
+  newest first; a line that can be undone lights under the pointer, a click asks once — `gear_arm` — and a second
+  does it), ITS JOBS (only the ones this computer has), ITS LAWS (the manual's seven). NOTHING THERE ASKS A PROGRAM:
+  `facts_in` reads links and small files (systemd keeps `/run/systemd/units/invocation:<unit>` while a unit is up, a
+  unit file a job; the profile links say what is ready), once a second while the page is up (`golem_watch`, a timer
+  that drops itself) and never otherwise. THE DIARY (`diary.rs`): Golem's `/var/lib/golem-diary/diary.jsonl` (root's,
+  the owner let in by name), only its END read (`TAIL`, 256 KB: it is read on the loop), re-read when `stamp()` (time +
+  length of the two files) moved; its sentences are English messages with holes, said in the shell's language from
+  the SYSTEM's catalogues (`/etc/golem/say`, `Words`), never the dock's. AN UNDO is a KIND of a closed list
+  (`Undo`), never a command, done the owner's own way: an app off the list as a module's Apply does
+  (`golem_remove`), back through `start_managed_install`, the hold ended by the system's job
+  (`controls::updates_release`); offered on the NEWEST line about a thing and only while it would do something
+  (`lines_of`). A ROW HOLDS ABOUT 58 LETTERS, a note 76, and the engine cuts the rest: keep every sentence of the
+  page, in every language, under that (the diary's are held to 56 on Golem's side). Rig: `display show golem`,
+  `debug-gear dump|state|click <n>|confirm|scroll <px>`; the fixtures are env taken only under `GOLEM_RIG`:
+  `GOLEM_FACTS_ROOT` (a made-up `/`: `nix/var/nix/profiles`, `run/…`, `etc/systemd/…`, `var/lib/golem-notices`), and
+  for anyone `GOLEM_DIARY_DIR`, `GOLEM_SAY_DIR`; the hold is the versions rig's file (`WAVERUNNER_VERSIONS_RIG`).
+  ⚠ confirm an APP's undo only in a rig whose `XDG_CONFIG_HOME` is its own (it writes the list the root helper reads).
 - DRAGS AND FOCUS (Max, 2026-10-10, macOS's way): on Golem a drag does NOT focus or raise the
   windows it passes over (Golem's hyprland.lua: `misc.always_follow_on_dnd = false`), so a file is
   carried across one window onto another under it. HOLDING is how a window is asked forward: over
