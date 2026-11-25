@@ -2864,12 +2864,13 @@ pub(crate) fn read(label: &'static str, ui: &UiFacts, zone: &mut ZonePick) -> Co
             if hold_offered() {
                 let now = crate::usage::now_secs() as u64;
                 let held = held_until(now);
-                view.groups.push(Group { beside: true, ..on_off(Some("Hold updates"), "update-hold", held.is_some()) });
-                hold_lines = 1;
-                if let Some(until) = held {
-                    view.groups.push(line(held_text(until, now)));
-                    hold_lines = 2;
+                // A switch row; while it holds, how long still, under it.
+                let mut hold = on_off(Some("Hold updates"), "update-hold", held.is_some());
+                if let (Some(until), Some(on)) = (held, hold.choices.first_mut()) {
+                    on.hint = Some(held_text(until, now));
                 }
+                view.groups.push(hold);
+                hold_lines = if held.is_some() { 2 } else { 1 };
             }
             // GO BACK (2026-11-16): the version before the one running, and
             // a way to it that is asked once. Only where the system can do
