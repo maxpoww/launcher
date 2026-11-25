@@ -1289,6 +1289,33 @@ fn held_until_in(text: &str, now: u64) -> Option<u64> {
     (until > now && until <= now + HOLD_SECS + 3600).then_some(until)
 }
 
+/// A HOLD DOES NOT FOLLOW A HOLD (the system's own rule, Golem's
+/// `base/update-wait-commands.nix`): there is one window of two weeks; once
+/// it is over, a new one opens after a nightly update had its turn, or two
+/// weeks later. When a new hold may start, where it may not yet — so the
+/// page says it instead of offering a switch the system would refuse.
+/// `None`: one can be asked for now (or the window still runs, and the hold
+/// is taken up again to the same day).
+fn hold_opens(now: u64) -> Option<u64> {
+    let dir = match hold_rig_file() {
+        Some(file) => file.parent().map(std::path::Path::to_path_buf)?,
+        None => std::path::PathBuf::from("/var/lib/golem-notices"),
+    };
+    let number = |name: &str| {
+        let text = std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+        text.lines().next().and_then(|l| l.trim().parse::<u64>().ok()).unwrap_or(0)
+    };
+    hold_opens_in(number("update-hold-until.window"), number("update-ok"), now)
+}
+
+fn hold_opens_in(window: u64, ran: u64, now: u64) -> Option<u64> {
+    // (No window yet; one that still runs; one written while the clock was wrong.)
+    if window == 0 || window > now {
+        return None;
+    }
+    (ran <= window && now < window + HOLD_SECS).then_some(window + HOLD_SECS)
+}
+
 /// How long the hold still lasts, in whole days to come.
 fn held_text(until: u64, now: u64) -> String {
     let days = until.saturating_sub(now).div_ceil(86_400);
@@ -2881,13 +2908,28 @@ pub(crate) fn read(label: &'static str, ui: &UiFacts, zone: &mut ZonePick) -> Co
             if hold_offered() {
                 let now = crate::usage::now_secs() as u64;
                 let held = held_until(now);
-                // A switch row; while it holds, how long still, under it.
-                let mut hold = on_off(Some("Hold updates"), "update-hold", held.is_some());
-                if let (Some(until), Some(on)) = (held, hold.choices.first_mut()) {
-                    on.hint = Some(held_text(until, now));
+                match (held, hold_opens(now)) {
+                    // A hold does not follow a hold: said, where a switch
+                    // would be one the system refuses.
+                    (None, Some(from)) => {
+                        let days = from.saturating_sub(now).div_ceil(86_400);
+                        view.groups.push(line(if days <= 1 {
+                            tr("Updates can be held again after the next update, or tomorrow.").to_owned()
+                        } else {
+                            fill(tr("Updates can be held again after the next update, or in {days} days."), &[("days", &days)])
+                        }));
+                        hold_lines = 1;
+                    }
+                    _ => {
+                        // A switch row; while it holds, how long still, under it.
+                        let mut hold = on_off(Some("Hold updates"), "update-hold", held.is_some());
+                        if let (Some(until), Some(on)) = (held, hold.choices.first_mut()) {
+                            on.hint = Some(held_text(until, now));
+                        }
+                        view.groups.push(hold);
+                        hold_lines = if held.is_some() { 2 } else { 1 };
+                    }
                 }
-                view.groups.push(hold);
-                hold_lines = if held.is_some() { 2 } else { 1 };
             }
             // GO BACK (2026-11-16): the version before the one running, and
             // a way to it that is asked once. Only where the system can do
@@ -3292,10 +3334,17 @@ pub(crate) fn apply(key: &str, value: &str, zone: &mut ZonePick) -> Applied {
         "update-hold" => {
             let on = value == "on";
             if let Some(file) = hold_rig_file() {
-                if on {
-                    let _ = std::fs::write(&file, format!("{}\n", crate::usage::now_secs() as u64 + HOLD_SECS));
-                } else {
+                // (The system's part, played: one window, as its rule has it.)
+                let now = crate::usage::now_secs() as u64;
+                let window_file = file.with_file_name("update-hold-until.window");
+                let window = std::fs::read_to_string(&window_file).ok().and_then(|t| t.trim().parse::<u64>().ok()).unwrap_or(0);
+                if !on {
                     let _ = std::fs::remove_file(&file);
+                } else if window > now && window <= now + HOLD_SECS + 3600 {
+                    let _ = std::fs::write(&file, format!("{window}\n"));
+                } else if hold_opens(now).is_none() {
+                    let _ = std::fs::write(&file, format!("{}\n", now + HOLD_SECS));
+                    let _ = std::fs::write(&window_file, format!("{}\n", now + HOLD_SECS));
                 }
             } else {
                 run("systemctl", &["start", if on { HOLD_UNIT } else { RELEASE_UNIT }]);
@@ -3636,6 +3685,15 @@ mod tests {
         assert_eq!(held_until_in(&format!("{}\n", now + 30 * 86_400), now), None, "set while the clock was wrong");
         assert_eq!(held_until_in("soon\n", now), None);
         assert_eq!(held_until_in("", now), None);
+        // A HOLD DOES NOT FOLLOW A HOLD: when the next one may start.
+        let day = 86_400;
+        assert_eq!(hold_opens_in(0, 0, now), None, "never held: now");
+        assert_eq!(hold_opens_in(now + 3 * day, 0, now), None, "the window still runs: taken up again, to the same day");
+        assert_eq!(hold_opens_in(now - day, 0, now), Some(now - day + HOLD_SECS), "over a day ago, no nightly run since: in 13 days");
+        assert_eq!(hold_opens_in(now - day, now - 2 * day, now), Some(now - day + HOLD_SECS), "a run from before it ended does not count");
+        assert_eq!(hold_opens_in(now - day, now - 3600, now), None, "a nightly run had its turn");
+        assert_eq!(hold_opens_in(now - HOLD_SECS, 0, now), None, "two weeks later, on a computer with no nightly run");
+        assert_eq!(hold_opens_in(now + 400 * day, 0, now), None, "a window from a clock that was wrong holds nothing back");
         // Whole days still to come; the last one says tomorrow.
         assert!(held_text(now + HOLD_SECS, now).contains("14"));
         assert!(held_text(now + 86_400 + 1, now).contains('2'));

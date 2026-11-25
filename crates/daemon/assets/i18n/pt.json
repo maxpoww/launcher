@@ -2525,5 +2525,7 @@
  "Golem": "Golem",
  "golem diary log history what happened did changed undo activity jobs tasks background automatic laws rules agent": "golem diário registro histórico o que aconteceu fez mudou desfazer atividade tarefas segundo plano automático leis regras agente",
  "It tries again every day. It needs only the internet.": "Ele tenta de novo todo dia. Só precisa de internet.",
- "Every day: old versions, and the bin after a month": "Todo dia: versões antigas, e a lixeira depois de um mês"
+ "Every day: old versions, and the bin after a month": "Todo dia: versões antigas, e a lixeira depois de um mês",
+ "Updates can be held again after the next update, or tomorrow.": "Você poderá pausá-las de novo depois da próxima atualização, ou amanhã.",
+ "Updates can be held again after the next update, or in {days} days.": "Você poderá pausá-las de novo depois da próxima atualização, ou em {days} dias."
 }
