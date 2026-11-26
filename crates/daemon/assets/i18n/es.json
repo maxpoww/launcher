@@ -2593,5 +2593,6 @@
  "Reading your games…": "Leyendo tus juegos…",
  "No games on this computer yet.": "Todavía no hay juegos en este computador.",
  "Games installed with Steam, Heroic or Lutris show here, and game apps too.": "Aquí aparecen los juegos instalados con Steam, Heroic o Lutris, y también las apps de juegos.",
- "{shelf} · {n}": "{shelf} · {n}"
+ "{shelf} · {n}": "{shelf} · {n}",
+ "Esc to leave": "Esc para salir"
 }

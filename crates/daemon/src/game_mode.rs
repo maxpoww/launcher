@@ -1029,8 +1029,8 @@ fn draw(gm: &GameMode, geo: &Geo, p: Paint) -> (PanelDraw, Vec<(Rect, usize, usi
         d.rects.push(rect(r, r.h / 2.0, p.plate));
         d.labels.push(label(words, (r.x + r.w / 2.0, r.y + 10.0 * s), r.w - 24.0 * s, 16.0 * s, colour, true));
     }
-    // The keys, at the foot.
-    let hint = tr("Enter to play · arrows to choose · Esc to leave");
+    // The keys, at the foot (with no game there is nothing to play or choose).
+    let hint = if gm.shelves.is_empty() { tr("Esc to leave") } else { tr("Enter to play · arrows to choose · Esc to leave") };
     d.labels.push(label(hint, (left, sc.y + sc.h - 46.0 * s), wide, 14.0 * s, p.dim, false));
     if gm.shelves.is_empty() {
         let (first, second) = if !gm.loaded {
