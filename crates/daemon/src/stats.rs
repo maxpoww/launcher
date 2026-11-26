@@ -838,9 +838,10 @@ impl App {
         true
     }
 
-    /// Open or close the panel. The page is left alone: the wheel and the debug
-    /// verb are not buttons, so the panel comes back showing whatever was last
-    /// chosen (page 1 until something is).
+    /// Open or close the panel. The page is left alone: the debug verb is not a
+    /// button, so the panel comes back showing whatever was last chosen (page 1
+    /// until something is). The wheel opens on the page under the hand
+    /// (`stats_wheel_page`).
     pub(crate) fn set_stats_box(&mut self, open: bool) {
         if self.stats.open == open {
             return;
@@ -867,8 +868,8 @@ impl App {
         self.sync_options_input();
     }
 
-    /// The wheel over the gear or its readout: down opens the panel, up closes
-    /// it. Direction honours `input.natural_scroll` like every other scroll on
+    /// The wheel over the gear or its readout: down opens the panel on the page
+    /// of the icon under the hand, up closes it. Direction honours `input.natural_scroll` like every other scroll on
     /// this bar, so all of them agree about which way is down.
     pub(crate) fn stats_axis(&mut self, value: f32) {
         // A scroll's END arrives as an axis event carrying ZERO, and a kinetic
@@ -903,9 +904,26 @@ impl App {
         }
         self.stats.scroll_accum += -delta;
         if self.stats.scroll_accum >= NOTCH {
-            self.set_stats_box(true);
+            // The box opens on the page of what the hand is on (Max,
+            // 2026-11-26: "quiero que el scroll abra la caja del icono en el
+            // que estoy hovering"): the gear's own over the gear, a reading's
+            // over its slot — the page a click there opens.
+            match self.stats_wheel_page() {
+                Some(page) => self.stats_open_page(page),
+                None => self.set_stats_box(true),
+            }
         } else if self.stats.scroll_accum < -NOTCH {
             self.stats.scroll_accum = 0.0;
+        }
+    }
+
+    /// The page the wheel opens the box on: the gear's over the gear, a
+    /// reading's over its slot of the strip (the click's own `stats_page_at`).
+    fn stats_wheel_page(&self) -> Option<usize> {
+        match self.options_hover {
+            Some(PillId::Settings) => Some(1),
+            Some(PillId::SettingsStats) => self.options_ptr.and_then(|(x, y)| self.stats_page_at(x, y)),
+            _ => None,
         }
     }
 

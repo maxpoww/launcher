@@ -509,7 +509,8 @@ The big daemon files are cohesive but long — go straight to the function:
   signal ("HOLA · 78%", `net::pill_facts` asked off the loop), "Disconnected" / "Off" / "On" / the device's name / "No
   reading" — the slots after it pushed along), at `OPEN_RATE`/`CLOSE_RATE` (120/80 ms); leaving the symbol, either
   way, closes it (`update_stats_symbol`, re-checked as the slots move under a still pointer). The symbol never moves
-  as its slot opens. The open box's band keeps today's figures beside the tinted symbols (`band_w`, `stats_centres`).
+  as its slot opens. THE WHEEL opens the box on the page of what the hand is on — the gear's over the gear, a reading's
+  over its slot (`stats_wheel_page` → the click's `stats_page_at`; Max, 2026-11-26). The open box's band keeps today's figures beside the tinted symbols (`band_w`, `stats_centres`).
   Rig: a nested compositor + `vptr.py` (real pointer moves), see scratchpad `gprig/`.
 - `quick.rs` — THE QUICK SETTINGS on the gear box's first page: Sound and screen (the volume — its symbol
   mutes, `Item::Level` — with its output › its page, the brightness with Auto, the microphone) and the
