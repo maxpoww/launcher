@@ -302,6 +302,8 @@ fn gate_args(question: &str, selection: Option<&str>) -> Vec<String> {
         args.push("--selection".to_owned());
         args.push(s.to_owned());
     }
+    // (After `--`: a question that begins with a dash is still the question.)
+    args.push("--".to_owned());
     args.push(question.to_owned());
     args
 }
@@ -669,9 +671,9 @@ mod tests {
 
     #[test]
     fn the_selection_goes_as_an_argument_never_as_the_question() {
-        assert_eq!(gate_args("What is this?", None), ["ask", "--json", "What is this?"]);
-        assert_eq!(gate_args("Translate this", Some("Hola")), ["ask", "--json", "--selection", "Hola", "Translate this"]);
-        assert_eq!(gate_args("q", Some("")), ["ask", "--json", "q"]);
+        assert_eq!(gate_args("What is this?", None), ["ask", "--json", "--", "What is this?"]);
+        assert_eq!(gate_args("Translate this", Some("Hola")), ["ask", "--json", "--selection", "Hola", "--", "Translate this"]);
+        assert_eq!(gate_args("--json?", Some("")), ["ask", "--json", "--", "--json?"]);
         let long = "x".repeat(SELECTION_MOST + 50);
         assert_eq!(selection_of(&format!("  {long}  ")).chars().count(), SELECTION_MOST);
     }
@@ -758,7 +760,7 @@ printf '{"kind":"text","text":"%s|"}\n' "$@"; echo '{"kind":"text","text":"26.05
         {
             let a = ASK.lock().expect("ask");
             assert_eq!(a.phase, Phase::Done);
-            assert_eq!(a.answer, "ask|--json|--selection|sel|What version?|26.05");
+            assert_eq!(a.answer, "ask|--json|--selection|sel|--|What version?|26.05");
         }
         assert!(CHILD.lock().expect("child").is_none(), "the gate was reaped");
 
