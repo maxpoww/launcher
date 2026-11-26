@@ -1530,6 +1530,8 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                                 if app.evict_minimized(&addr) {
                                     app.refilter();
                                 }
+                                // GAME MODE: the last window of its workspace gone brings the library back.
+                                app.game_window_closed(&addr);
                             }
                         }
                         // `openwindow>>ADDRESS,WS,CLASS,TITLE` — while Golem
@@ -1549,7 +1551,18 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                                 let addr =
                                     format!("0x{}", addr.trim().trim_start_matches("0x"));
                                 app.heal_floating_map(&addr);
+                                // GAME MODE: a window on its workspace is the game.
+                                let mut fields = line.split(">>").nth(1).unwrap_or("").split(',').skip(1);
+                                let (ws, class) = (fields.next().unwrap_or("").trim(), fields.next().unwrap_or("").trim());
+                                app.game_window_opened(&addr, ws, class);
                             }
+                        }
+                        // `activespecial>>NAME,MONITOR` — a special workspace
+                        // shown (or, the name empty, put away): Game Mode's
+                        // put away by something else ends it.
+                        if name == "activespecial" {
+                            let shown = line.split(">>").nth(1).and_then(|d| d.split(',').next()).unwrap_or("").trim();
+                            app.game_special_changed(shown);
                         }
                         // (No `changefloatingmode` hook here on purpose: this
                         // fork never emits one — measured on the event socket
@@ -3567,6 +3580,49 @@ fn cascade_at(m: &MonitorInfo, size: (i64, i64), i: usize) -> (i64, i64) {
     // (A move is in the layout's coordinates: from the screen's own corner,
     // which is not the origin on a second screen.)
     ((m.x + x).round() as i64, (m.y + y).round() as i64)
+}
+
+/// GAME MODE's look at its special workspace (`game_mode.rs`): whether it is
+/// shown — `Some(true)` on the focused screen, `Some(false)` on another,
+/// `None` nowhere — and the windows on it (address, class), shown or not.
+pub(crate) fn special_state(workspace: &str) -> (Option<bool>, Vec<(String, String)>) {
+    let shown = reply_json("j/monitors").and_then(|mons| {
+        mons.as_array()?
+            .iter()
+            .filter(|m| m["specialWorkspace"]["name"].as_str() == Some(workspace))
+            .map(|m| m["focused"].as_bool() == Some(true))
+            .reduce(|a, b| a || b)
+    });
+    let windows = reply_json("j/clients")
+        .and_then(|clients| {
+            Some(
+                clients
+                    .as_array()?
+                    .iter()
+                    .filter(|c| c["workspace"]["name"].as_str() == Some(workspace) && c["mapped"].as_bool() != Some(false))
+                    .filter_map(|c| Some((c["address"].as_str()?.to_owned(), c["class"].as_str().unwrap_or("").to_owned())))
+                    .collect(),
+            )
+        })
+        .unwrap_or_default();
+    (shown, windows)
+}
+
+/// Make the window at `addr` full screen, whatever it is now: `toggle` only
+/// when the compositor says it is not (a game that went full screen by
+/// itself stays so).
+pub(crate) fn fullscreen_on(addr: &str) {
+    let already = reply_json("j/clients").and_then(|clients| {
+        clients
+            .as_array()?
+            .iter()
+            .find(|c| c["address"].as_str() == Some(addr))
+            .map(|c| c["fullscreen"].as_i64().unwrap_or(0) >= 2)
+    });
+    if already == Some(true) {
+        return;
+    }
+    dispatch(&format!("hl.dsp.window.fullscreen({{ action = \"toggle\", window = \"address:{addr}\" }})"));
 }
 
 #[cfg(test)]

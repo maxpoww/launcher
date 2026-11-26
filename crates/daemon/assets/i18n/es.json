@@ -2543,5 +2543,20 @@
  "Updates wait while a game or a film fills the screen.": "Las actualizaciones esperan mientras un juego o una película llenan la pantalla.",
  "{game} has the screen, with the boost.": "{game} tiene la pantalla, con el impulso.",
  "{game} has the screen.": "{game} tiene la pantalla.",
- "games gaming play player steam boost performance fast full screen fullscreen notifications hold effects blur animations golem waits": "juegos jugar steam impulso rendimiento rápido pantalla completa notificaciones retener efectos desenfoque animaciones golem espera"
+ "games gaming play player steam boost performance fast full screen fullscreen notifications hold effects blur animations golem waits": "juegos jugar steam impulso rendimiento rápido pantalla completa notificaciones retener efectos desenfoque animaciones golem espera",
+ "Game Mode": "Modo juego",
+ "Open Game Mode": "Abrir el modo juego",
+ "Continue": "Continuar",
+ "All games": "Todos los juegos",
+ "Added to Heroic": "Añadidos a Heroic",
+ "Game apps": "Apps de juegos",
+ "{store} is not on this computer.": "{store} no está en este computador.",
+ "{game} did not start.": "{game} no se inició.",
+ "{game} did not open a window.": "{game} no abrió ninguna ventana.",
+ "Starting {game}…": "Iniciando {game}…",
+ "Enter to play · arrows to choose · Esc to leave": "Intro para jugar · flechas para elegir · Esc para salir",
+ "Reading your games…": "Leyendo tus juegos…",
+ "No games on this computer yet.": "Todavía no hay juegos en este computador.",
+ "Games installed with Steam, Heroic or Lutris show here, and game apps too.": "Aquí aparecen los juegos instalados con Steam, Heroic o Lutris, y también las apps de juegos.",
+ "{shelf} · {n}": "{shelf} · {n}"
 }

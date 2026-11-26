@@ -2001,6 +2001,18 @@ impl App {
                 (r, name)
             })
             .collect();
+        // GAME MODE's library (`game_mode.rs`), its covers through the
+        // thumbnailer as the wallpapers' previews are.
+        // (Frames keep coming only while it fades in: `game_frame` marks dirty.)
+        let game_frame = self.game_frame(dt);
+        let game_images: Vec<(content::Rect, u32, f32)> = game_frame
+            .as_ref()
+            .map(|(d, _)| d.images.clone())
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(r, file)| self.picture_layer(&file).map(|(layer, shape)| (r, layer, shape)))
+            .collect();
+        let game_draw = game_frame.as_ref().map(|(draw, a)| content::GameDraw { draw, images: &game_images, a: *a });
         let quick_draw = quick.as_ref().map(|(rect, a, scale, draw)| content::QuickDraw {
             rect: *rect,
             a: *a,
@@ -2057,6 +2069,7 @@ impl App {
                 search_pill,
                 fast: fast_draw,
                 quick: quick_draw,
+                game: game_draw,
                 controls: &self.search.controls,
                 control_lift: &self.search.control_lift,
                 act_cells: &act_cells,

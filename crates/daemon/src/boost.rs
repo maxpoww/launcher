@@ -318,6 +318,11 @@ impl App {
 
     /// A choice of the Games page (every key is this thread's).
     pub(crate) fn games_pick(&mut self, key: &str, value: &str) {
+        // GAME MODE's button (`game_mode.rs`): the panel goes, the library comes.
+        if key == "games-open" {
+            self.game_mode_open();
+            return;
+        }
         let before = GameChoice::now();
         GameChoice::change(|c| {
             c.set(key, value);

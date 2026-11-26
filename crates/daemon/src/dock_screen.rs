@@ -243,7 +243,7 @@ fn follows(command: &Command) -> bool {
             | Command::Modules(_)
             | Command::FastLaunch
             | Command::FastControls
-    )
+    ) || matches!(command, Command::GameMode(w) if w.is_empty() || w == "open" || w == "toggle")
 }
 
 fn edge_pixels(w: u32, h: u32, side: Side, lit: bool) -> Vec<u8> {

@@ -46,6 +46,7 @@ mod desktop_ink;
 mod scanners;
 mod printers_page;
 mod shortcuts_page;
+mod game_mode;
 mod games_page;
 mod shots_page;
 mod corners;
@@ -828,6 +829,7 @@ fn main() -> anyhow::Result<()> {
         resize_watch_running: false,
         stage: stage::Stage::new(),
         boost: boost::Boost::default(),
+        game: game_mode::GameMode::default(),
         deck_layer,
         deck_renderer: None,
         deck_size: (0, 0),
@@ -1605,6 +1607,8 @@ fn main() -> anyhow::Result<()> {
     // maximized window outlived it. Put them back before the user sees them.
     stage::recover_if_stranded();
     boost::recover_if_stranded();
+    // …and GAME MODE's workspace (`game_mode.rs`): put away when empty.
+    app.game_mode_recover();
     // The same for Escape: a daemon that died while a dictation was being
     // written out left the key bound to its cancel (card/dictate.rs).
     app.dictate_esc(false);
@@ -1881,6 +1885,8 @@ pub struct App {
     stage: stage::Stage,
     /// The boost a game gets while it has the screen (`boost.rs`).
     boost: boost::Boost,
+    /// GAME MODE: the library on its own workspace (`game_mode.rs`).
+    game: game_mode::GameMode,
     /// The deck's own bottom-edge layer surface + renderer, built on its first
     /// configure like the topbar's. Present but empty (and click-through)
     /// whenever stage mode is off.
@@ -3465,6 +3471,13 @@ impl App {
     /// Entry point for IPC commands (called from ipc.rs) and for
     /// internally generated commands (Escape, focus loss, scroll).
     pub fn handle_command(&mut self, command: Command) {
+        // GAME MODE's library has the screen: the dock's own ways in wait
+        // (Super+F11 or Escape leave it first; `game_mode.rs`).
+        if self.game_mode_up()
+            && matches!(command, Command::Toggle | Command::Expand | Command::Show | Command::FastLaunch | Command::FastControls | Command::ControlPanel | Command::Modules(_) | Command::Terminal(_))
+        {
+            return;
+        }
         // THE DOCK'S KEY CLOSES WHAT IS OPEN (Max, 2026-10-13: "la idea
         // sería que super cierre todo lo que esté abierto en nuestro shell
         // … cierro fastlaunch con super y aprieto de vuelta para abrir").
@@ -4091,6 +4104,12 @@ impl App {
             // it from the dock showing, and the banner's terminal pill did
             // nothing over a hidden one. The first toggle may only close what
             // was open instead.)
+            // GAME MODE (`game_mode.rs`): Super+F11 and its pointer-free verbs.
+            Command::GameMode(words) => {
+                let said = self.game_mode_command(&words);
+                info!("{said}");
+                return;
+            }
             Command::Terminal(what) => {
                 for _ in 0..2 {
                     if self.ui.target() != Target::Open {
@@ -7000,7 +7019,7 @@ impl App {
         // FAST LAUNCH holds the keyboard whatever the dock does under it (a
         // dock auto-hiding mid-launch released it: the typing went to the
         // window behind).
-        let interactive = self.ui.wants_keyboard() || self.fast.open;
+        let interactive = self.ui.wants_keyboard() || self.fast.open || self.game_mode_up();
         if interactive != self.interactive {
             if interactive {
                 // Grabbing the keyboard for type-to-search steals it from
@@ -7095,6 +7114,20 @@ impl App {
     /// the reveal strip. Run every frame while animating *and* on target
     /// change, since the visible extent moves between those.
     fn sync_input_region(&mut self) {
+        // GAME MODE's library: the whole surface (it covers the screen).
+        if self.game_mode_up() {
+            let full = self.buffer_size.1;
+            if self.input_extent != Some(full) || self.input_inset != Some(0) {
+                match surface::set_input_extent(&self.compositor, &self.layer, self.buffer_size, full, 0) {
+                    Ok(()) => {
+                        self.input_extent = Some(full);
+                        self.input_inset = Some(0);
+                    }
+                    Err(e) => warn!("failed to set input region: {e:#}"),
+                }
+            }
+            return;
+        }
         let mut extent = self
             .ui
             .extent_of(self.ui.target())
@@ -7531,6 +7564,11 @@ impl App {
         // THE CAPTURE TOOL holds the keyboard while something is chosen.
         if self.capture_takes_key(keysym) {
             self.capture_key(keysym);
+            return;
+        }
+        // GAME MODE's library holds it while it is on the screen.
+        if self.game_mode_up() {
+            self.game_key(keysym);
             return;
         }
         // A file window with the keyboard is a window like any other: its
@@ -8779,6 +8817,14 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
         // (A press Quick Look took keeps its release, though Quick Look is
         // going: let go on the box, it was a click off its card — the × closed
         // Quick Look and the release closed the box too.)
+        // GAME MODE's library takes the dock surface's pointer while it is up.
+        if app.pointer_surface == options::PointerSurface::Dock && app.game_mode_up() {
+            if let wl_pointer::Event::Enter { serial, .. } = &event {
+                app.enter_serial = *serial;
+            }
+            app.game_pointer(&event);
+            return;
+        }
         if app.pointer_surface == options::PointerSurface::Dock && (app.box_peeking() || app.search.peek_press) {
             if let wl_pointer::Event::Button { state, .. } = &event {
                 app.search.peek_press = *state == WEnum::Value(wl_pointer::ButtonState::Pressed);

@@ -991,6 +991,45 @@ impl std::fmt::Debug for QuickDraw<'_> {
     }
 }
 
+/// GAME MODE's library (`game_mode.rs`): what it draws over the whole
+/// screen, its pictures (where, the texture layer, the shape) and how there
+/// it is (0..1). While it is up the frame is the library alone.
+#[derive(Clone, Copy)]
+pub struct GameDraw<'a> {
+    pub draw: &'a crate::panel::PanelDraw,
+    pub images: &'a [(Rect, u32, f32)],
+    pub a: f32,
+}
+
+impl std::fmt::Debug for GameDraw<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "GameDraw {{ a: {} }}", self.a)
+    }
+}
+
+/// The frame of GAME MODE's library: its ground, words and plates faded in
+/// by `a`, its pictures once it is more there than not.
+fn game_scene(g: GameDraw) -> Scene {
+    let mut scene = Scene { alpha: 1.0, ..Scene::default() };
+    let a = g.a.clamp(0.0, 1.0);
+    for r in &g.draw.rects {
+        let mut r = *r;
+        r.color[3] *= a;
+        scene.rects.push(r);
+    }
+    for l in &g.draw.labels {
+        let mut l = l.clone();
+        if let Some(c) = &mut l.color {
+            c[3] *= a;
+        }
+        scene.labels.push(l);
+    }
+    if a > 0.5 {
+        picture_tiles_as(&mut scene, g.images, g.draw.picture_radius, None, |r| r);
+    }
+    scene
+}
+
 /// One of the quick controls' pills on the fast card (see
 /// `App::fast_pills`): where, whether it is the one in front, its name as
 /// what was typed and the rest with their shaped widths, its type size, and
@@ -2495,6 +2534,8 @@ pub struct FrameInput<'a> {
     /// FAST LAUNCH's bubble and icons, while it is up or fading.
     pub fast: Option<FastDraw<'a>>,
     pub quick: Option<QuickDraw<'a>>,
+    /// GAME MODE's library, while it is up: the frame is the library alone.
+    pub game: Option<GameDraw<'a>>,
     /// AGUA stretch factor (1.0 at rest): dock icons slosh vertically
     /// about their baseline with the card's motion — on the dock
     /// reveal, and at the top of the card as an open lands.
@@ -2885,6 +2926,7 @@ pub fn scene(
         term,
         fast,
         quick,
+        game,
         stretch,
         dock_tooltip,
         alpha,
@@ -5496,6 +5538,10 @@ pub fn scene(
     // the strength it was given).
     crate::options::shell_halos(&mut scene);
 
+    // GAME MODE's library takes the whole frame (`game_mode.rs`).
+    if let Some(g) = game {
+        return game_scene(g);
+    }
     scene
 }
 

@@ -238,6 +238,8 @@ impl UiState {
             | Command::MinDel(_)
             | Command::WindowPlaced(_)
             | Command::FastLaunch | Command::FastControls | Command::TitleBars | Command::Power(_) | Command::Record(_) | Command::Capture(_) | Command::Terminal(_) => false,
+            // GAME MODE draws over the dock; the dock's rest state is its own.
+            Command::GameMode(_) => false,
         }
     }
 

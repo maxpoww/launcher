@@ -340,7 +340,9 @@ fn thumbnail_square(path: &str) -> Option<Vec<u8>> {
     let kind = file_asset_name(path);
     debug!("thumb: {path} classified {kind}");
     let name = path.rsplit('/').next().unwrap_or(path);
-    let image = kind == "asset-image" || crate::thumb_more::mime_of(name).is_some_and(|m| m.starts_with("image/"));
+    let image = kind == "asset-image"
+        || crate::thumb_more::mime_of(name).is_some_and(|m| m.starts_with("image/"))
+        || (!name.contains('.') && looks_like_a_picture(path));
     // A picture read here: quick unless big (a wallpaper is 20 megapixels
     // and more), and a big one's preview is kept.
     if image {
@@ -362,6 +364,24 @@ fn thumbnail_square(path: &str) -> Option<Vec<u8>> {
         .or_else(|| (!image && !matches!(kind, "asset-video" | "asset-audio")).then(|| crate::thumb_more::text_page(path)).flatten())?;
     keep_preview(path, &made, true);
     Some(made)
+}
+
+/// A file with no extension that BEGINS as a picture does (PNG, JPEG, GIF,
+/// WebP): the stores' picture caches name theirs by a hash (Heroic's
+/// `images-cache`, GAME MODE's covers). Only the first bytes are read.
+fn looks_like_a_picture(path: &str) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 12];
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    if file.read_exact(&mut head).is_err() {
+        return false;
+    }
+    head.starts_with(b"\x89PNG")
+        || head.starts_with(&[0xFF, 0xD8, 0xFF])
+        || head.starts_with(b"GIF8")
+        || (head.starts_with(b"RIFF") && &head[8..12] == b"WEBP")
 }
 
 /// The tools named before the thumbnailers were read: a video's frame

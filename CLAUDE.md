@@ -570,6 +570,33 @@ The big daemon files are cohesive but long — go straight to the function:
   overlay and the frame-rate limit (spike 9), other apps at low priority (spike 10), GameMode's own list. Rig:
   `display show games`, `display pick 0 0` (boost on), `debug-desktop "boost fake <title>|off|state"`; a real one:
   `foot --app-id steam_app_70` full screen in the nested compositor, or anything started under a `reaper` symlink.
+- `game_mode.rs` (+ `crates/games`: `desktop.rs`, `shelf.rs`) — GAME MODE (2026-11-26, the build plan's B2a; Max: Standard's
+  OWN interface, not Big Picture, inside the session on `special:gamemode`, no logout). Super+F11 (Golem's `binds/shell.lua`
+  → `game-mode toggle`) or Controls → Games → Open Game Mode (`games-open`, a button group last on the page). THE LIBRARY:
+  `waverunner_games::scan` (Steam, Heroic's Epic/GOG/Amazon, the Lutris list, the Game-category `.desktop` apps — a store's
+  shortcut gives way to the store's entry, the store's own program is no game) off the loop at each opening (`desktop_off_loop`),
+  the starts from here folded in (`$XDG_STATE_HOME/waverunner/game-mode/played.json`, `merge_played`), shown as `shelves`
+  (Continue = the 12 played last, All, a shelf a store when there are two or more). DRAWN on the dock's own surface: while the
+  library is up the FRAME IS THE LIBRARY ALONE (`content::GameDraw`/`game_scene`, a fresh `Scene`), the covers through the Files
+  thumbnailer (`picture_layer`; `thumbs::looks_like_a_picture` reads extension-less files by their first bytes — Heroic's
+  `images-cache`), plates `UNLIT`, rect colours LINEAR (`kit::linear`) and words sRGB; whole tiles scroll (`Cursor::follow`), no
+  easing but the fade in. It holds the keyboard (`sync_surface_state`) and the whole surface's pointer (`sync_input_region`, the
+  early branch), the bar stands aside as for a fullscreen window (`set_options_fullscreen`), the dock's own ways in are refused
+  (`handle_command`'s guard). KEYS: arrows / W A S D, Home/End, Enter or Space plays, Escape/Backspace (or the mouse's back
+  button) leaves; hover moves the keys' ring, a click plays, the wheel walks. PLAYING (`game_play`): the store's own command
+  (`command_line`: Steam with `-silent`), detached (`launch::launch`); a store not on PATH is said in the head's pill. "Starting
+  …" until a window opens ON `special:gamemode` (`game_window_opened` from `openwindow`; a waited game's known class elsewhere is
+  moved there): made full screen (`hypr::fullscreen_on`, toggle only when not already; a store's own window — `STORE_CLASSES` —
+  left alone), the library lets go. The last window gone (`game_window_closed`): the library is back — Hyprland PUTS AN EMPTIED
+  SPECIAL WORKSPACE AWAY by itself, so `game_special_changed` (`activespecial`) shows it again; hidden with a game on it, or another
+  special shown, ends Game Mode (the game runs on, hidden; Super+F11 brings it back as Playing). `START_WAIT` 90 s with no window:
+  said, the library stays. CRASH-SAFE: `game_mode_recover` at start puts an empty Game Mode workspace away, adopts one with a game.
+  Not built: a controller, the quick menu over a game (B2b), the TV ways in (B2c), several screens at once (it opens where the
+  dock follows the call). Pointer-free: `game-mode open|close|toggle|state|key <left|right|up|down|home|end|enter|escape>|play
+  <n>|reload` (`state` to the log: phase, shelves, the keys' game and its command, the tiles). RIG (scratchpad `gm/rig.sh
+  up|dock|down`): a nested Hyprland, the dock on a private bus with `GOLEM_RIG=1 GAME_MODE_HOME=<made-up home>` (taken only under
+  `GOLEM_RIG`; `gm/tools/mkhome.py` makes one from the crate's fixture with real PNGs) and stand-in `steam`/`heroic`/`lutris` on PATH
+  that log their arguments and open a foot window of the game's class.
 - DRAGS AND FOCUS (Max, 2026-10-10, macOS's way): on Golem a drag does NOT focus or raise the
   windows it passes over (Golem's hyprland.lua: `misc.always_follow_on_dnd = false`), so a file is
   carried across one window onto another under it. HOLDING is how a window is asked forward: over

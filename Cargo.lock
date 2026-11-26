@@ -2752,6 +2752,7 @@ dependencies = [
  "tracing-subscriber",
  "unicode-width",
  "waverunner-core",
+ "waverunner-games",
  "waverunner-proto",
  "wayland-backend",
  "wayland-client",

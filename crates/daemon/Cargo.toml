@@ -24,6 +24,8 @@ tracing-subscriber = { workspace = true }
 unicode-width = "0.1"
 
 waverunner-core = { workspace = true }
+# GAME MODE: the games on this computer, read from each store's own files.
+waverunner-games = { workspace = true }
 waverunner-proto = { workspace = true }
 # The Brain: the daemon subscribes to the OPTIONS Context Core's context
 # snapshots (see brain.rs — the S2 "Spine" wiring).
