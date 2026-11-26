@@ -15,7 +15,9 @@
 //! THE LIBRARY: `waverunner_games::scan` (Steam's library folders, Heroic's
 //! lists for Epic/GOG/Amazon, the list Lutris printed, the Game-category
 //! `.desktop` apps) read off the loop at each opening, the times a game was
-//! started from here folded in (`played.json`, [`played_path`]), and shown
+//! started from here folded in (`played.json`, [`played_path`]) — Lutris's
+//! list asked of Lutris once an opening, after the library is up, and read
+//! again when it changed ([`refresh_lutris`]) — and shown
 //! as shelves — Continue, All, one a store (`waverunner_games::shelves`).
 //! Covers are the stores' own caches through the Files thumbnailer
 //! (`App::picture_layer`): NOTHING is downloaded. A game with no picture is
@@ -309,6 +311,8 @@ pub(crate) struct GameMode {
     loaded: bool,
     /// A read is on its way.
     loading: bool,
+    /// Lutris was asked for its list since this opening ([`refresh_lutris`]).
+    lutris_asked: bool,
     cursor: Cursor,
     /// How there it is (0..1), toward 1 while up.
     shown: f32,
@@ -396,6 +400,55 @@ pub(crate) fn roots() -> Roots {
         roots.icon_data = data;
     }
     roots
+}
+
+/// How long Lutris may take to list its games.
+const LUTRIS_WAIT: Duration = Duration::from_secs(20);
+
+/// Lutris keeps its games in a database the library does not open: what
+/// `lutris --list-games --installed --json` prints is kept at `path` (the
+/// library's `Roots::lutris_json`) and read with the rest. Asked here, off
+/// the loop, its output into a file (a pipe left unread would stall it),
+/// ended after [`LUTRIS_WAIT`]. True when what is kept changed.
+fn refresh_lutris(path: &std::path::Path) -> bool {
+    let Some(dir) = path.parent() else {
+        return false;
+    };
+    let _ = std::fs::create_dir_all(dir);
+    let fresh = path.with_extension("new");
+    let Ok(out) = std::fs::File::create(&fresh) else {
+        return false;
+    };
+    let argv = waverunner_games::lutris_list_command();
+    let child = std::process::Command::new(&argv[0])
+        .args(&argv[1..])
+        .stdin(std::process::Stdio::null())
+        .stdout(out)
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    let Ok(mut child) = child else {
+        let _ = std::fs::remove_file(&fresh);
+        return false;
+    };
+    let started = Instant::now();
+    let ok = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.success(),
+            Ok(None) if started.elapsed() < LUTRIS_WAIT => std::thread::sleep(Duration::from_millis(100)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                warn!("game mode: Lutris did not list its games within {} s", LUTRIS_WAIT.as_secs());
+                break false;
+            }
+        }
+    };
+    let text = std::fs::read_to_string(&fresh).unwrap_or_default();
+    if !ok || text.trim().is_empty() || std::fs::read_to_string(path).ok().as_deref() == Some(text.as_str()) {
+        let _ = std::fs::remove_file(&fresh);
+        return false;
+    }
+    std::fs::rename(&fresh, path).is_ok()
 }
 
 /// The library as Game Mode shows it: read, the times of here folded in.
@@ -511,6 +564,7 @@ impl App {
         };
         self.game.shown = 0.0;
         self.game.note = None;
+        self.game.lutris_asked = false;
         self.game_mode_load();
         self.game_mode_settle();
     }
@@ -566,6 +620,19 @@ impl App {
             }
             if app.game.on() {
                 app.schedule_frame();
+            }
+            // Lutris's list, asked once an opening AFTER the library is up
+            // (Lutris takes a second or more to answer): read again if it
+            // changed.
+            if app.game.on() && !app.game.lutris_asked && crate::launch::on_path("lutris") {
+                app.game.lutris_asked = true;
+                if let Some(path) = roots().lutris_json {
+                    app.desktop_off_loop(move || refresh_lutris(&path), |app: &mut App, changed: bool| {
+                        if changed && app.game.on() {
+                            app.game_mode_load();
+                        }
+                    });
+                }
             }
         });
     }
