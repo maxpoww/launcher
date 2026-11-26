@@ -152,7 +152,11 @@ fn healthy(socket: &Path, within: Duration) -> bool {
     let began = Instant::now();
     while began.elapsed() < within {
         if let Ok(r) = http::request(socket, "GET", "/health", None, Duration::from_secs(5)) {
-            if r.status == 200 {
+            let ok = r.status == 200;
+            // (Its few words read, so the server does not write into a
+            // closed socket.)
+            let _ = std::io::copy(&mut std::io::Read::take(r.body, 4096), &mut std::io::sink());
+            if ok {
                 return true;
             }
         }
@@ -171,8 +175,7 @@ fn reach_model(out: &Out, root: &Path) -> std::result::Result<(PathBuf, String),
         return Err(Failure(Why::NotDownloaded, Why::NotDownloaded.words().into()));
     }
     let socket = state::at(root, &facts.socket.to_string_lossy());
-    let answers = http::request(&socket, "GET", "/health", None, Duration::from_secs(5)).is_ok_and(|r| r.status == 200);
-    if !answers {
+    if !healthy(&socket, Duration::from_millis(1)) {
         out.waiting();
         if !state::unit_up(root, &facts.units.model) {
             systemctl("start", &facts.units.model).map_err(|e| Failure(Why::Unreachable, format!("{} ({e:#})", Why::Unreachable.words())))?;
