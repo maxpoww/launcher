@@ -277,7 +277,7 @@ impl App {
                 &kit.shell,
                 qh,
                 self.config.options.height,
-                self.config.options.height + crate::OPTIONS_OVERHANG + crate::OPTIONS_DROPDOWN_H,
+                self.options_surface_h(),
                 self.config.options.render_scale.max(1),
                 out,
             )),

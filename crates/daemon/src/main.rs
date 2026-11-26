@@ -1709,11 +1709,11 @@ pub struct App {
     options_layer: Option<LayerSurface>,
     options_renderer: Option<Renderer>,
     options_size: (u32, u32),
-    /// The last exclusive-zone height committed for the topbar (`None` until
-    /// [`Self::sync_options_zone`] first runs). The zone is set once at surface
-    /// creation from the configured height; this tracks the re-reservation at
-    /// the live small-screen scale so output events only commit on change.
-    options_zone: Option<i32>,
+    /// The last exclusive-zone height and surface height committed for the
+    /// topbar (`None` until [`Self::sync_options_zone`] first runs). Both are
+    /// set at surface creation from the configured height; this tracks them
+    /// at the live scale so output and zoom events only commit on change.
+    options_zone: Option<(i32, u32)>,
     /// The output the shell's scale-owner surface (topbar, else dock) actually
     /// maps to, learned from `wl_surface` enter — the authoritative source for
     /// the small-screen scale on multi-output setups (enumeration order says
@@ -3256,6 +3256,16 @@ impl App {
         self.config.options.height as f32 * self.options_scale()
     }
 
+    /// The topbar SURFACE's height at the live scale: the bar, the overhang,
+    /// and the room under it for the boxes — which grows with the scale, as
+    /// the boxes do (each is `BOX_DRAWER_H` times the scale). Fixed at the
+    /// scale-1 height, the surface cut every box's bottom (its buttons, its
+    /// corners) at any bar zoom over 1 (Max, 2026-11-26: "the boxes dont show
+    /// entire"). Never less than that height: a small screen keeps it.
+    pub(crate) fn options_surface_h(&self) -> u32 {
+        options::surface_h_for(self.config.options.height, self.options_scale())
+    }
+
     /// Re-apply the topbar's reserved (exclusive) zone at the live scale.
     ///
     /// The surface is created before outputs are enumerated, so the initial
@@ -3269,15 +3279,20 @@ impl App {
             return;
         }
         let zone = self.options_bar_h().round() as i32;
-        if self.options_zone == Some(zone) {
+        let tall = self.options_surface_h();
+        if self.options_zone == Some((zone, tall)) {
             return;
         }
         if let Some(layer) = self.options_layer.as_ref() {
             layer.set_exclusive_zone(zone);
+            // The surface grows with the scale, as every box on it does
+            // (`options_surface_h`): resized only here, when the scale moved,
+            // never while something animates.
+            layer.set_size(0, tall);
             layer.commit();
         }
         let was_synced = self.options_zone.is_some();
-        self.options_zone = Some(zone);
+        self.options_zone = Some((zone, tall));
         // A LIVE scale change (hotplug, resolution switch — not the initial
         // sync) invalidates the eased geometry of any open box: box_h and the
         // wrapped rows were seeded at the old scale, and a mis-scaled panel is

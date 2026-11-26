@@ -59,6 +59,14 @@ pub(crate) const LINE_PX: f32 = 20.0;
 /// linearly to `OPTIONS_MIN_SCALE` on short ones. `None` (output size not yet
 /// known) means full size. [`crate::App::options_scale`] is this, fed the live
 /// output height — kept pure here so the mapping is unit-testable.
+/// The OPTIONS surface's height at `scale`: the bar and the dropdown's room
+/// grow with it, as the boxes do (`BOX_DRAWER_H` times the scale); never
+/// shorter than at scale 1.
+pub(crate) fn surface_h_for(bar_h: u32, scale: f32) -> u32 {
+    let s = scale.max(1.0);
+    (bar_h as f32 * s).ceil() as u32 + crate::OPTIONS_OVERHANG + (crate::OPTIONS_DROPDOWN_H as f32 * s).ceil() as u32
+}
+
 pub(crate) fn pill_scale_for(logical_h: Option<f32>) -> f32 {
     const OPTIONS_FULL_H: f32 = 900.0;
     const OPTIONS_MIN_SCALE: f32 = 0.82;
@@ -1226,11 +1234,13 @@ pub(crate) const BOX_ALPHA: f32 = 0.80;
 /// height"*); they used to fit each to its own content, so three boxes that are
 /// the same object in three places opened to three different sizes.
 ///
-/// It is also the tallest that FITS: the OPTIONS surface is fixed at
-/// `options.height + OPTIONS_OVERHANG + OPTIONS_DROPDOWN_H`, and a box past that
-/// edge is not drawn taller — it is cut off, which is how the settings panel
-/// lost its bottom corners. Raise [`crate::OPTIONS_DROPDOWN_H`] first if this
-/// ever needs to grow.
+/// It is also the tallest that FITS: the OPTIONS surface is
+/// `options.height + OPTIONS_OVERHANG + OPTIONS_DROPDOWN_H`, the bar and the
+/// dropdown times the scale (`surface_h_for`), and a box past that edge is not
+/// drawn taller — it is cut off, which is how the settings panel lost its
+/// bottom corners (once at scale 1, and again at any bar zoom over 1 while the
+/// surface did not grow with the scale). Raise [`crate::OPTIONS_DROPDOWN_H`]
+/// first if this ever needs to grow.
 pub(crate) const BOX_DRAWER_H: f32 = 505.0;
 
 /// Zebra striping for a box's history list — alternate rows get a lightness
@@ -8054,6 +8064,24 @@ pub(crate) fn toned_fill(back: [f32; 4]) -> [f32; 4] {
 mod tests {
     use super::*;
     use options_engine::AffordanceAction;
+
+    /// Every box grows to `BOX_DRAWER_H` times the scale from the pill's top;
+    /// the surface must hold it whole — buttons and corners — at every bar
+    /// zoom (0.7–2.0) on every screen (Max, 2026-11-26: at the bar zoom 1.2
+    /// every box lost its bottom), and stay as it was at scale 1.
+    #[test]
+    fn every_box_fits_the_surface_at_every_zoom() {
+        let bar = waverunner_core::Config::default().options.height;
+        assert_eq!(surface_h_for(bar, 1.0), bar + crate::OPTIONS_OVERHANG + crate::OPTIONS_DROPDOWN_H);
+        for screen in [Some(700.0), Some(768.0), Some(900.0), Some(1600.0), None] {
+            for z in 7..=20 {
+                let s = pill_scale_for(screen) * z as f32 / 10.0;
+                let bottom = PILL_MARGIN_Y + BOX_DRAWER_H * s;
+                let tall = surface_h_for(bar, s) as f32;
+                assert!(bottom <= tall, "scale {s}: the box ends at {bottom}, the surface at {tall}");
+            }
+        }
+    }
 
     fn pill_at(id: PillId, x: f32, w: f32) -> Pill {
         Pill {
