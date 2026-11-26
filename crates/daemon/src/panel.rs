@@ -56,7 +56,7 @@ type Item = (&'static str, u8, &'static str);
 /// The settings in the order they stand on the grid — kin beside kin: how
 /// Golem looks, the screen and the sound, the connections, power, the
 /// owner's security, the keys and the system. Fixed: use moves nothing.
-const SETTINGS: [Item; 44] = [
+const SETTINGS: [Item; 45] = [
     // (name, kin, search keywords: what else people call it or look for
     // it by).
     // How Golem looks.
@@ -113,6 +113,10 @@ const SETTINGS: [Item; 44] = [
     // needs the owner, what it is doing, its diary with an undo a line, its
     // jobs and its laws. Hosted on the gear's engine (`hosted_kind`).
     ("Golem", 4, "golem diary log history what happened did changed undo activity jobs tasks background automatic laws rules agent"),
+    // AI (2026-11-26, the build plan's A1; `ai_page.rs`): beside Golem — the
+    // switch (off until the owner turns it on), the model's state, its
+    // download. Super+G opens the same label as the ask card.
+    ("AI", 4, "ai artificial intelligence ask question answer model local llm chat help golem"),
     // The keys and the system.
     ("Keyboard layout", 5, "input language typing keys layouts switch repeat delay caps lock compose"),
     ("Mouse and touchpad", 5, "trackpad mouse pointer cursor speed tap click right click left handed scrolling natural size"),
@@ -475,6 +479,7 @@ fn symbol_of(label: &str) -> &'static str {
         "Updates" => "ctl-updates",
         "Golem" => "ctl-golem",
         "Games" => "ctl-games",
+        "AI" => "ctl-ai",
         "About StandardOS" => "ctl-about",
         "Documentation" => "ctl-manual",
         "Microphone" => "ctl-mic",
@@ -1925,6 +1930,12 @@ impl Panel {
         }
         crate::controls::field_typed("colors-apps-find", "", false);
         crate::account_page::forget_typed();
+        // (The ask card's field has the keys from its first moment.)
+        if self.open_control_label() == Some(crate::ai_page::LABEL) && crate::ai_page::ask_mode() {
+            if let Ok(mut t) = crate::controls::TYPING.lock() {
+                *t = Some((crate::ai_page::ASK_KEY, String::new()));
+            }
+        }
         self.open_control_label()
     }
 
@@ -3001,6 +3012,26 @@ impl Panel {
         y + 27.0 * self.scale
     }
 
+    /// PROSE from `y`: each paragraph wrapped to the box at its left, in
+    /// nearly full ink; an empty line is half a line of air.
+    fn prose(&self, out: &mut OpenContent, y: f32, text: &str) -> f32 {
+        let s = self.scale;
+        let (left, right) = (2.0 * MARGIN * s, self.key.0 - 2.0 * MARGIN * s);
+        let (px, step) = (13.5, 19.0 * s);
+        let mut y = y;
+        for para in text.split('\n') {
+            if para.trim().is_empty() {
+                y += step / 2.0;
+                continue;
+            }
+            for line in wrap_words(para, right - left, |t| crate::options::est_text_w(t, px * s)) {
+                out.texts.push(Text { text: line, x: left, y, px, alpha: 0.9, centered: false });
+                y += step;
+            }
+        }
+        y + (GROUP_GAP - 8.0) * s
+    }
+
     /// Whether a grid of cards laid with more than `rows` rows runs the box
     /// past the room it has — the box's own height where it is made to hug
     /// its content (`tile_room_h`), else the field's — with the closing hint
@@ -3125,6 +3156,11 @@ impl Panel {
                 if gi + 1 == view.groups.len() {
                     y += (GROUP_GAP - 8.0) * s;
                 }
+                continue;
+            }
+            // PROSE: paragraphs to read (Ask Golem's answer).
+            if g.prose {
+                y = self.prose(&mut out, y, g.caption.as_deref().unwrap_or_default());
                 continue;
             }
             if let Some(c) = &g.caption {
@@ -5064,8 +5100,16 @@ impl App {
             self.panel.set_display(view);
         }
         if let Some(label) = self.panel.control_due() {
+            // (Controls → AI is the page, never the ask card left behind.)
+            let ai = label == crate::ai_page::LABEL;
+            if ai && self.quick.open_control_label() != Some(label) {
+                crate::ai_page::end();
+            }
             let ui = self.ui_facts();
             self.controls_send(ControlCommand::Read(label, ui));
+            if ai {
+                self.ai_watch();
+            }
         }
         self.colours_preview_guard();
         self.panel.wall_tile = self.wallpaper_tile_w();
@@ -5375,7 +5419,7 @@ impl App {
     pub(crate) fn colours_typing(&self) -> bool {
         // (Your account's password fields too: left out, every key typed
         // into them went to the box's search instead — 2026-11-09.)
-        let on = |p: &Panel| matches!(p.open_control_label(), Some("Colours" | "Printers" | "Your account"));
+        let on = |p: &Panel| matches!(p.open_control_label(), Some("Colours" | "Printers" | "Your account" | "AI"));
         crate::controls::TYPING.lock().is_ok_and(|t| t.is_some()) && (on(&self.panel) || on(&self.quick))
     }
 
@@ -5385,6 +5429,11 @@ impl App {
         let Some((key, mut text)) = crate::controls::TYPING.lock().ok().and_then(|t| t.clone()) else {
             return;
         };
+        // (The ask card's question: `ai_page.rs`.)
+        if key == crate::ai_page::ASK_KEY {
+            self.ask_type(keysym, utf8, text);
+            return;
+        }
         let mut done = false;
         let mut leave = false;
         match keysym {
@@ -6004,6 +6053,9 @@ impl App {
         if let Some(label) = self.quick.control_due() {
             let ui = self.ui_facts();
             self.controls_send(ControlCommand::Read(label, ui));
+            if label == crate::ai_page::LABEL {
+                self.ai_watch();
+            }
         }
         let pointer = self.pointer_pos;
         self.quick.step(dt, pointer);
@@ -6676,6 +6728,7 @@ mod tests {
             labelled: false,
             screens: Vec::new(),
             eq: None,
+            prose: false,
         }
     }
 

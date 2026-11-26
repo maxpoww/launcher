@@ -259,6 +259,10 @@ pub enum Command {
     /// Super+H: the quick controls — fast launch for the control panel's
     /// settings; Enter opens the one in front in a box mid-screen.
     FastControls,
+    /// Super+G: ASK GOLEM — a box mid-screen with a field; the question goes
+    /// to `golem-gate` and its answer streams in under it (`ai_page.rs`).
+    /// Up already: it closes.
+    Ask,
     /// From the waveview plugin, as its title bars start: tell it the
     /// owner's choice of bars (Controls → Tiles, `title_bars.rs`).
     TitleBars,
@@ -343,6 +347,7 @@ impl fmt::Display for Command {
             Command::WindowPlaced(a) => write!(f, "window-placed {a}"),
             Command::FastLaunch => f.write_str("fast-launch"),
             Command::FastControls => f.write_str("fast-controls"),
+            Command::Ask => f.write_str("ask"),
             Command::TitleBars => f.write_str("title-bars"),
             Command::Power(w) if w.is_empty() => f.write_str("power"),
             Command::Power(w) => write!(f, "power {w}"),
@@ -447,6 +452,7 @@ impl FromStr for Command {
             "control-panel" | "settings" => Ok(Command::ControlPanel),
             "fast-launch" => Ok(Command::FastLaunch),
             "fast-controls" => Ok(Command::FastControls),
+            "ask" => Ok(Command::Ask),
             "title-bars" => Ok(Command::TitleBars),
             "overview-on" => Ok(Command::OverviewOn),
             "overview-off" => Ok(Command::OverviewOff),
@@ -531,6 +537,7 @@ pub const USAGE_VERBS: &[&str] = &[
     "min-del <addr>",
     "window-placed <addr>",
     "fast-launch",
+    "ask",
     "title-bars",
 ];
 
@@ -653,6 +660,7 @@ mod tests {
                 | Command::WindowPlaced(_)
                 | Command::FastLaunch
                 | Command::FastControls
+                | Command::Ask
                 | Command::TitleBars
                 | Command::Power(_)
                 | Command::Record(_)
@@ -722,6 +730,7 @@ mod tests {
             Command::MinDel("0x5c351e2e7660".into()),
             Command::WindowPlaced("0x5c351e2e7660".into()),
             Command::FastLaunch,
+            Command::Ask,
             Command::TitleBars,
             Command::Power(String::new()),
             Command::Record(String::new()),

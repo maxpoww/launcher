@@ -243,6 +243,7 @@ fn follows(command: &Command) -> bool {
             | Command::Modules(_)
             | Command::FastLaunch
             | Command::FastControls
+            | Command::Ask
     )
 }
 

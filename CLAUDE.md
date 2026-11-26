@@ -570,6 +570,29 @@ The big daemon files are cohesive but long — go straight to the function:
   overlay and the frame-rate limit (spike 9), other apps at low priority (spike 10), GameMode's own list. Rig:
   `display show games`, `display pick 0 0` (boost on), `debug-desktop "boost fake <title>|off|state"`; a real one:
   `foot --app-id steam_app_70` full screen in the nested compositor, or anything started under a `reaper` symlink.
+- `ai_page.rs` — Controls → AI and ASK GOLEM (2026-11-26, the build plan's A1, "Answer"; read-only questions about
+  this computer and StandardOS). The dock holds no model and no loop: both are `golem-gate`'s (crates/gate, runs as the
+  owner), asked in its own words — `golem-gate status --json` (one line, `Status`: installed, the owner's switch, the
+  model's state not_downloaded/downloading/ready/running, name, size, progress), `on|off` (off also stops the model),
+  `fetch` (the download, asked like an install), `ask --json [--selection TEXT] QUESTION` (JSON lines, `AskEvent`:
+  waiting, tool <name>, text <piece>, done, error <code>). ONE LABEL, TWO FACES: the tile "AI" beside Golem is the
+  PAGE (`settings_view_of`: the switch — off until the owner turns it on —, Model, the state in words, Download when
+  not on the computer, the honest line "Answers are made on this computer. Nothing leaves it."; no gate or
+  `installed: false` = "AI is not installed", the system option `standard.ai.enable` adds it), read on the settings'
+  worker and again every `WATCH_EVERY` (1.5 s) while open (`App::ai_watch`, a timer that drops itself); picks
+  `ai-switch`/`ai-fetch`/`ai-sel` are the worker's (`ai_page::apply`). Super+G → `waverunner-ctl ask` (`Command::Ask`,
+  `App::toggle_ask`; again closes it) opens the SAME label in the quick controls' box with `ASK_MODE` set: the ASK
+  CARD (`ask_view_of`) — a field that has the keys at once (`ASK_KEY`, typed through `colours_type` → `ask_type`:
+  Enter asks, Escape closes the box), the primary selection (`wl-paste --primary`, at most 4000 letters) said on a
+  line with "Leave it out" and handed over with `--selection` (never pulled by the model), where the question is
+  (Thinking… / Waking the model… / Reading the manual… — `tool_words` / the error's words by code, `error_words`),
+  and the ANSWER as `Group::prose` (paragraphs at the left, wrapped to the box, `Panel::prose`). The gate runs on a
+  thread of its own (`run_gate`), its `Child` kept in `CHILD` and ended BY ITS OWN HANDLE when the card closes
+  (`quick_gone` → `ai_page::end`) or a new question comes; each event changes `ASK` and asks the worker to read the
+  label again (`read_again`, at most every 60 ms). Controls → AI opened while the card is not up is always the page
+  (`end()` before its read). Pointer-free: `ask`, then `display type <question>` and `display type enter|escape`;
+  the page: `display show ai`, `display pick <g> <n>` (0 the switch; 0 is on).
+  Not seen in a rig yet (2026-11-26): the card's size as an answer grows, the field's width (520).
 - DRAGS AND FOCUS (Max, 2026-10-10, macOS's way): on Golem a drag does NOT focus or raise the
   windows it passes over (Golem's hyprland.lua: `misc.always_follow_on_dnd = false`), so a file is
   carried across one window onto another under it. HOLDING is how a window is asked forward: over

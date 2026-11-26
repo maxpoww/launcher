@@ -121,6 +121,9 @@ pub(crate) struct Group {
     /// THE EQUALIZER'S CURVE (Controls → Equalizer, `eq_page.rs`): drawn
     /// and moved by the panel; the group's choices are its bands.
     pub eq: Option<Box<crate::eq::Curve>>,
+    /// PROSE (Ask Golem's answer, `ai_page.rs`): the caption as paragraphs to
+    /// read — at the left, wrapped to the box, in full ink.
+    pub prose: bool,
 }
 
 /// One screen in the Monitors page's drawing (`monitors_page.rs`): its box
@@ -777,6 +780,7 @@ pub(crate) fn is_control(label: &str) -> bool {
             | "Shortcuts"
             | "Screenshots"
             | "Games"
+            | "AI"
             | "Rounded corners"
             | "Your account"
             | "Mouse and touchpad"
@@ -908,7 +912,7 @@ fn group(caption: Option<&'static str>, key: &'static str, width: f32, choices: 
     // are for the English, and another language's words run longer.
     let longest = choices.iter().map(|c| c.text.chars().count()).max().unwrap_or(0) as f32;
     let width = width.max(longest * LETTER + 2.0 * PILL_AIR).min(WIDEST_PILL);
-    Group { caption: caption.map(|c| tr(c).to_owned()), key, width, choices, tiles: false, slider: false, beside: false, cells: 0, field: false, main: false, buttons: false, row: false, split: false, mark: None, centred: false, grid_rows: None, spacer: false, hug: false, labelled: false, screens: Vec::new(), eq: None }
+    Group { caption: caption.map(|c| tr(c).to_owned()), key, width, choices, tiles: false, slider: false, beside: false, cells: 0, field: false, main: false, buttons: false, row: false, split: false, mark: None, centred: false, grid_rows: None, spacer: false, hug: false, labelled: false, screens: Vec::new(), eq: None, prose: false }
 }
 
 /// [`group`], for the pages built in their own modules.
@@ -933,7 +937,7 @@ const WIDEST_PILL: f32 = 260.0;
 
 /// A line of text.
 fn line(text: String) -> Group {
-    Group { caption: Some(text), key: "", width: 0.0, choices: Vec::new(), tiles: false, slider: false, beside: false, cells: 0, field: false, main: false, buttons: false, row: false, split: false, mark: None, centred: false, grid_rows: None, spacer: false, hug: false, labelled: false, screens: Vec::new(), eq: None }
+    Group { caption: Some(text), key: "", width: 0.0, choices: Vec::new(), tiles: false, slider: false, beside: false, cells: 0, field: false, main: false, buttons: false, row: false, split: false, mark: None, centred: false, grid_rows: None, spacer: false, hug: false, labelled: false, screens: Vec::new(), eq: None, prose: false }
 }
 
 /// A slider's stops, and where the palette AS MADE sits on it.
@@ -3065,6 +3069,7 @@ pub(crate) fn read(label: &'static str, ui: &UiFacts, zone: &mut ZonePick) -> Co
         "Shortcuts" => crate::shortcuts_page::view(&mut view),
         "Screenshots" => crate::shots_page::view(&mut view),
         "Games" => crate::games_page::view(&mut view, ui.game.as_ref()),
+        "AI" => crate::ai_page::view(&mut view),
         "Rounded corners" => crate::corners::view(&mut view),
         "About StandardOS" => {
             view.subtitle = os_name();
@@ -3269,6 +3274,8 @@ fn zone_dir_among(env: Option<&str>, candidates: &[&str]) -> Option<String> {
 pub(crate) fn apply(key: &str, value: &str, zone: &mut ZonePick) -> Applied {
     let on = value == "on";
     match key {
+        // Controls → AI and the ask card (`ai_page.rs`): the gate does them.
+        k if crate::ai_page::is_key(k) => crate::ai_page::apply(k, value),
         "wifi" => {
             run("nmcli", &["radio", "wifi", value]);
         }
