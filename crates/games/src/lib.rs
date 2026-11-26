@@ -12,9 +12,11 @@
 //! a note about what it could not, and one broken store never hides the
 //! others.
 
+mod desktop;
 mod heroic;
 mod lutris;
 mod sha256;
+mod shelf;
 mod steam;
 mod time;
 mod vdf;
@@ -39,6 +41,9 @@ pub enum Store {
     Lutris,
     /// No store: a game or program its owner added to Heroic by hand.
     Sideload,
+    /// No store either: a game APP, a `.desktop` entry of the Game
+    /// category (an emulator, a game a package installed).
+    App,
 }
 
 /// A game's pictures, each a file that was on disk when the library was
@@ -115,6 +120,12 @@ pub enum Launch {
         id: i64,
         slug: String,
     },
+    /// A game app: its `.desktop` entry's `Exec=`, field codes taken out.
+    App {
+        exec: String,
+        /// `Terminal=true`: it wants a terminal round it.
+        terminal: bool,
+    },
 }
 
 const STEAM_FLATPAK: &str = "com.valvesoftware.Steam";
@@ -160,6 +171,8 @@ impl Launch {
             Launch::Lutris { id, .. } => {
                 command("lutris", None, vec![format!("lutris:rungameid/{id}")])
             }
+            // A command line, as its entry wrote it: a shell reads it.
+            Launch::App { exec, .. } => vec!["sh".to_owned(), "-c".to_owned(), exec.clone()],
         }
     }
 }
@@ -258,6 +271,13 @@ pub struct Roots {
     pub lutris_media: Vec<PathBuf>,
     /// The folders where Lutris puts each game's icon (`lutris_<slug>.png`).
     pub lutris_icons: Vec<PathBuf>,
+    /// The folders of `.desktop` entries whose Game-category apps join the
+    /// library, the first winning for an id (`$XDG_DATA_HOME/applications`
+    /// first, then each of `$XDG_DATA_DIRS`').
+    pub applications: Vec<PathBuf>,
+    /// Where an app's named icon is looked for: data folders, each one's
+    /// `icons/hicolor/<size>/apps` and `pixmaps`.
+    pub icon_data: Vec<PathBuf>,
 }
 
 impl Roots {
@@ -286,6 +306,8 @@ impl Roots {
             lutris_json: Some(home.join(".cache/waverunner/lutris-games.json")),
             lutris_media: vec![home.join(".local/share/lutris"), home.join(".cache/lutris")],
             lutris_icons: vec![home.join(".local/share/icons/hicolor/128x128/apps")],
+            applications: vec![home.join(".local/share/applications")],
+            icon_data: vec![home.join(".local/share")],
         }
     }
 }
@@ -315,10 +337,15 @@ pub(crate) struct Found {
 /// It reads a few hundred small files and a few large ones; call it off
 /// the event loop.
 pub fn scan(roots: &Roots) -> Library {
-    let readers: [(&str, &dyn Fn() -> Found); 3] = [
+    // (The stores first: a store's shortcut to one of its games carries
+    // that game's key, and the first entry of a key is the one kept.)
+    let readers: [(&str, &dyn Fn() -> Found); 4] = [
         ("Steam", &|| steam::scan(&roots.steam)),
         ("Heroic", &|| heroic::scan(&roots.heroic)),
         ("Lutris", &|| lutris::scan(roots)),
+        ("Apps", &|| {
+            desktop::scan(&roots.applications, &roots.icon_data)
+        }),
     ];
     let mut library = Library::default();
     for (store, read) in readers {
@@ -340,6 +367,14 @@ fn guarded(store: &str, read: &dyn Fn() -> Found) -> Found {
             "{store}: its reader stopped on a bug; its games are left out"
         )],
     })
+}
+
+pub use shelf::{merge_played, shelves, Shelf, ShelfKind, CONTINUE_MAX};
+
+/// Put `games` in the library's order (see [`Library::games`]) with one
+/// entry a key: after a caller changed what they say (a time it played them).
+pub fn order(games: &mut Vec<Game>) {
+    settle(games);
 }
 
 /// One entry a game, in the library's order. A game seen twice (the same

@@ -416,7 +416,7 @@ fn games_found_in_a_flatpaks_folder_start_through_flatpak() {
     for game in &library.games {
         let flatpak = match &game.launch {
             Launch::Steam { flatpak, .. } | Launch::Heroic { flatpak, .. } => *flatpak,
-            Launch::Lutris { .. } => false,
+            Launch::Lutris { .. } | Launch::App { .. } => false,
         };
         assert!(flatpak, "{}", game.key);
     }
@@ -708,4 +708,57 @@ fn a_home_with_no_store_in_it_is_an_empty_library() {
         "{:?}",
         library.notes
     );
+}
+
+#[test]
+fn game_apps_join_and_a_stores_shortcut_gives_way_to_the_store() {
+    let home = Home::fixture("apps");
+    let apps = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/apps");
+    let roots = Roots {
+        applications: vec![apps.join("applications"), apps.join("second")],
+        icon_data: vec![apps.join("data")],
+        ..Roots::for_home(&home.path)
+    };
+    let library = scan(&roots);
+    let with_apps = keys(&library);
+    let without = scan(&Roots::for_home(&home.path));
+    // The stores' games, then the apps: Portal 2's shortcut is Steam's own
+    // entry (one, the store's); a shortcut to a game Steam does not list
+    // stands for it; Steam itself, a hidden one and an editor are no games;
+    // an id of the first folder hides the second's.
+    assert_eq!(with_apps.len(), without.games.len() + 3, "{with_apps:?}");
+    assert_eq!(
+        game(&library, "steam:620").launch,
+        game(&without, "steam:620").launch
+    );
+    let tux = game(&library, "app:supertux2");
+    assert_eq!(tux.title, "SuperTux");
+    assert_eq!(tux.store, Store::App);
+    assert_eq!(
+        tux.launch,
+        Launch::App {
+            exec: "supertux2".to_owned(),
+            terminal: false
+        }
+    );
+    assert_eq!(tux.window_class.as_deref(), Some("supertux2"));
+    assert_eq!(
+        tux.art.icon.as_deref(),
+        Some(
+            apps.join("data/icons/hicolor/128x128/apps/supertux.png")
+                .as_path()
+        )
+    );
+    assert_eq!(
+        game(&library, "app:0ad").art.icon.as_deref(),
+        Some(apps.join("data/pixmaps/0ad.png").as_path())
+    );
+    let far = game(&library, "steam:99999");
+    assert_eq!(
+        (far.title.as_str(), far.store),
+        ("Faraway Game", Store::Steam)
+    );
+    assert!(!with_apps
+        .iter()
+        .any(|k| k.contains("steam.desktop") || k.contains("zero") || k.contains("TextEditor")));
 }

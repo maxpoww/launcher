@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SuperTux
+Comment=Classic 2D jump'n run sidescroller game
+Exec=supertux2 %f
+Icon=supertux
+Categories=Game;ArcadeGame;
+StartupWMClass=supertux2
