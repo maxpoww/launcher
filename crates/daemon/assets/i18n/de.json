@@ -2542,5 +2542,9 @@
  "Updates wait while a game or a film fills the screen.": "Updates warten, solange ein Spiel oder ein Film den Bildschirm füllt.",
  "{game} has the screen, with the boost.": "{game} hat den Bildschirm, mit dem Schub.",
  "{game} has the screen.": "{game} hat den Bildschirm.",
- "games gaming play player steam boost performance fast full screen fullscreen notifications hold effects blur animations golem waits": "spiele spielen steam schub leistung schnell vollbild mitteilungen zurückhalten effekte unschärfe animationen golem wartet"
+ "games gaming play player steam boost performance fast full screen fullscreen notifications hold effects blur animations golem waits": "spiele spielen steam schub leistung schnell vollbild mitteilungen zurückhalten effekte unschärfe animationen golem wartet",
+ "Unlock with your phone (KDE Connect)": "Mit dem Telefon entsperren (KDE Connect)",
+ "Only once your password was typed since the computer started.": "Erst nachdem dein Passwort seit dem Start des Computers eingegeben wurde.",
+ "Unlock this computer": "Diesen Computer entsperren",
+ "A phone": "Ein Telefon"
 }

@@ -53,6 +53,7 @@ mod title_bars;
 mod input_page;
 mod access_page;
 mod idle_page;
+mod phone_unlock;
 mod startup_page;
 mod account_page;
 mod vpn_page;

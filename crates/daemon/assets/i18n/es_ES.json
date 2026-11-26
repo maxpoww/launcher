@@ -60,5 +60,9 @@
  "Updating this computer": "Actualizando este computador",
  "Keep this computer up to date": "Mantener este computador al día",
  "It looks after this computer and writes down what it does.": "Cuida este computador y anota lo que hace.",
- "A game that fills the screen gets the computer to itself.": "Un juego a pantalla completa tiene el computador para él solo."
+ "A game that fills the screen gets the computer to itself.": "Un juego a pantalla completa tiene el computador para él solo.",
+  "Unlock with your phone (KDE Connect)": "Desbloquear con tu teléfono (KDE Connect)",
+  "Only once your password was typed since the computer started.": "Solo después de escribir tu contraseña desde que el ordenador arrancó.",
+  "Unlock this computer": "Desbloquear este ordenador",
+  "A phone": "Un teléfono"
 }

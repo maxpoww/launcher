@@ -84,6 +84,32 @@ pub(crate) fn lock_view(view: &mut ControlView) {
     if crate::launch::on_path("hyprlock") {
         view.groups.push(Group { buttons: true, ..group_of(None, "lock-now", vec![choice_of(tr("Lock now"), false, "now")]) });
     }
+    phones_view(view);
+}
+
+/// The switches' keys, a paired phone each (a group's key is fixed: the
+/// phones are taken in the order `phone_unlock::phones` gives, by id).
+const PHONE_KEYS: [&str; 4] = ["lock-phone-0", "lock-phone-1", "lock-phone-2", "lock-phone-3"];
+
+/// UNLOCK WITH YOUR PHONE (`phone_unlock.rs`): a switch a paired phone, off
+/// until the owner turns it on. Nothing shows without KDE Connect or a phone.
+fn phones_view(view: &mut ControlView) {
+    if !crate::launch::on_path("kdeconnect-cli") {
+        return;
+    }
+    let phones = crate::phone_unlock::phones();
+    if phones.is_empty() {
+        return;
+    }
+    view.groups.push(line_of(tr("Unlock with your phone (KDE Connect)").to_owned()));
+    for ((id, name), key) in phones.iter().zip(PHONE_KEYS) {
+        let mut group = on_off_of(None, key, crate::phone_unlock::is_on(id));
+        group.caption = Some(name.clone());
+        if let Some(on) = group.choices.first_mut() {
+            on.hint = Some(tr("Only once your password was typed since the computer started.").to_owned());
+        }
+        view.groups.push(group);
+    }
 }
 
 /// Whether the computer asks the password as it starts: the owner's choice,
@@ -147,6 +173,14 @@ pub(crate) fn apply(key: &str, value: &str) -> bool {
             s.store();
         }),
         "lock-now" => lock_now(),
+        key if PHONE_KEYS.contains(&key) => {
+            let slot = PHONE_KEYS.iter().position(|k| *k == key).unwrap_or(usize::MAX);
+            if let Some((id, _)) = crate::phone_unlock::phones().get(slot) {
+                if let Err(e) = crate::phone_unlock::set(id, value == "on", tr("Unlock this computer")) {
+                    tracing::warn!("lock screen: the phone's unlock could not be set: {e}");
+                }
+            }
+        }
         _ => return false,
     }
     true
