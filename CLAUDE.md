@@ -575,7 +575,9 @@ The big daemon files are cohesive but long — go straight to the function:
   → `game-mode toggle`) or Controls → Games → Open Game Mode (`games-open`, a button group last on the page). THE LIBRARY:
   `waverunner_games::scan` (Steam, Heroic's Epic/GOG/Amazon, the Lutris list, the Game-category `.desktop` apps — a store's
   shortcut gives way to the store's entry, the store's own program is no game) off the loop at each opening (`desktop_off_loop`),
-  the starts from here folded in (`$XDG_STATE_HOME/waverunner/game-mode/played.json`, `merge_played`), shown as `shelves`
+  the starts from here folded in (`$XDG_STATE_HOME/waverunner/game-mode/played.json`, `merge_played`) — Lutris asked for its list
+  once an opening AFTER the library is up (`refresh_lutris`: `lutris --list-games --installed --json` into the library's Lutris
+  file, 20 s at most, read again only when it changed) —, shown as `shelves`
   (Continue = the 12 played last, All, a shelf a store when there are two or more). DRAWN on the dock's own surface: while the
   library is up the FRAME IS THE LIBRARY ALONE (`content::GameDraw`/`game_scene`, a fresh `Scene`), the covers through the Files
   thumbnailer (`picture_layer`; `thumbs::looks_like_a_picture` reads extension-less files by their first bytes — Heroic's
