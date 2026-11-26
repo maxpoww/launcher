@@ -64,5 +64,19 @@
   "Unlock with your phone (KDE Connect)": "Desbloquear con tu teléfono (KDE Connect)",
   "Only once your password was typed since the computer started.": "Solo después de escribir tu contraseña desde que el ordenador arrancó.",
   "Unlock this computer": "Desbloquear este ordenador",
-  "A phone": "Un teléfono"
+  "A phone": "Un teléfono",
+  "Ask questions about this computer and StandardOS.": "Pregunta sobre este computador y StandardOS.",
+  "Answers are made on this computer. Nothing leaves it.": "Las respuestas se hacen en este computador. Nada sale de él.",
+  "AI is not installed on this computer.": "La IA no está instalada en este computador.",
+  "Off until you turn it on. Super+G asks.": "Apagada hasta que la enciendas. Super+G pregunta.",
+  "The model is not on this computer yet.": "El modelo aún no está en este computador.",
+  "The model is not on this computer yet ({size}).": "El modelo aún no está en este computador ({size}).",
+  "Ready. Press Super+G to ask.": "Lista. Pulsa Super+G para preguntar.",
+  "Looking at this computer…": "Mirando este computador…",
+  "AI is off. Turn it on in Controls → AI.": "La IA está apagada. Enciéndela en Controles → IA.",
+  "The model is not downloaded yet. Download it in Controls → AI.": "El modelo aún no se ha descargado. Descárgalo en Controles → IA.",
+  "The model did not answer. Try again in a moment.": "El modelo no ha respondido. Vuelve a probar en un momento.",
+  "Ask Golem…": "Pregúntale a Golem…",
+  "Leave it out": "Dejarlo fuera",
+  "Ask about this computer or StandardOS. Enter asks, Esc closes.": "Pregunta sobre este computador o StandardOS. Enter pregunta, Esc cierra."
 }

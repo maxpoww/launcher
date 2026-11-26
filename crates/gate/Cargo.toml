@@ -1,0 +1,17 @@
+[package]
+name = "golem-gate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Ask Golem's gate: the loop between the local model and Golem's read-only tools"
+
+[[bin]]
+name = "golem-gate"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# localtime_r (the diary's times in the owner's zone) and statvfs (free disk).
+libc = { workspace = true }

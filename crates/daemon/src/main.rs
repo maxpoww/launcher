@@ -47,6 +47,7 @@ mod scanners;
 mod printers_page;
 mod shortcuts_page;
 mod games_page;
+mod ai_page;
 mod shots_page;
 mod corners;
 mod title_bars;
@@ -3856,6 +3857,10 @@ impl App {
             }
             Command::FastControls => {
                 self.toggle_fast_controls();
+                return;
+            }
+            Command::Ask => {
+                self.toggle_ask();
                 return;
             }
             // The plugin's title bars just started (a load, a reload):

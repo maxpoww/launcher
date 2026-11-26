@@ -8,6 +8,7 @@ members = [
     "crates/options-engine",
     "crates/options-notify",
     "crates/games",
+    "crates/gate",
 ]
 # Vendored crates carry their own lints and tests; they are not ours to check.
 exclude = ["third_party"]

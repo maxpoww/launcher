@@ -58,5 +58,12 @@ What it decided:
 - **Granite 4.2 3B is not offered yet**: quick, but it answers Spanish
   questions in English and stops short of the bar (80 %).
 
+Through the gate (2026-11-26): `golem-gate eval --socket llama.sock` plays the
+same cases through the gate's own loop, request and stream reading (the
+answer streamed, tools offered from this folder's `tools.json`, this
+system prompt), the tools still the cases' stand-ins: Qwen3.5-4B, thinking
+off, the Vulkan build on the Iris Xe, **25 of 25**, 199 s for the 25
+(about 8 s an answer).
+
 Still to measure: the same on a dedicated graphics card, and on the lab's
 small computers (the plan asks for the Acer).

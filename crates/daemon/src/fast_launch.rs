@@ -631,6 +631,10 @@ impl App {
         // (A colour slider still in hand as its box goes: written now.)
         crate::palette::drag_end();
         if let Some(label) = self.fast.boxed.take() {
+            // (The ask card ends the gate it started.)
+            if label == crate::ai_page::LABEL {
+                crate::ai_page::end();
+            }
             self.quick_left(label);
             // (A palette being made goes with its box, however it went: the
             // keyboard to a window, the screen locked, another box called.)

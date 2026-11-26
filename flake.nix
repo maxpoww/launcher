@@ -289,6 +289,18 @@
           doCheck = false;
         };
 
+        # ASK GOLEM's gate (crates/gate): the loop between the local model and
+        # Golem's read-only tools, run by the Ask card, Controls → AI and the
+        # `ai` command. Standard library + serde only: no runtime libs.
+        golem-gate = pkgs.rustPlatform.buildRustPackage {
+          pname = "golem-gate";
+          version = "0.1.0";
+          src = ./.;
+          cargoLock.lockFile = ./Cargo.lock;
+          cargoBuildFlags = [ "-p" "golem-gate" ];
+          doCheck = false;
+        };
+
         # The OPTIONS notification daemon (org.freedesktop.Notifications server).
         # Pure Rust (zbus/tokio) — no wgpu/wayland runtime libs needed.
         options-notify = pkgs.rustPlatform.buildRustPackage {
