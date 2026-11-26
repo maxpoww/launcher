@@ -336,9 +336,16 @@ fn run_program(program: &str, gen: u64, question: &str, selection: Option<&str>)
         }
     };
     let out = child.stdout.take();
-    // (Kept where a close can end it.)
+    // (Kept where a close can end it — unless a newer question or a close
+    // came while it was starting: then it is ended here, by its handle.)
     if let Ok(mut c) = CHILD.lock() {
-        *c = Some((gen, child));
+        if ASK.lock().is_ok_and(|a| mine(&a)) {
+            *c = Some((gen, child));
+        } else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return;
+        }
     }
     let mut last = Instant::now() - REDRAW_EVERY;
     if let Some(out) = out {
