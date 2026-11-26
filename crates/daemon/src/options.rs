@@ -4782,7 +4782,8 @@ impl App {
             self.sync_options_input();
             self.draw_options();
         }
-        self.set_options_fullscreen(fullscreen);
+        // (GAME MODE's library covers the screen as a fullscreen window does.)
+        self.set_options_fullscreen(fullscreen || self.game.on());
         self.refresh_window_pin();
     }
 
@@ -4849,7 +4850,7 @@ impl App {
     /// React to the focused window entering/leaving fullscreen: conceal the
     /// bar while fullscreen (it reveals on a deliberate top-edge hold), show it
     /// again otherwise.
-    fn set_options_fullscreen(&mut self, fs: bool) {
+    pub(crate) fn set_options_fullscreen(&mut self, fs: bool) {
         let changed = fs != self.options_fullscreen;
         if changed {
             self.options_fullscreen = fs;

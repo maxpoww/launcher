@@ -2577,5 +2577,20 @@
  "Ask about this computer or StandardOS. Enter asks, Esc closes.": "Posez une question sur cet ordinateur ou StandardOS. Entrée demande, Échap ferme.",
  "Thinking…": "Réflexion…",
  "Waking the model…": "Réveil du modèle…",
- "ai artificial intelligence ask question answer model local llm chat help golem": "ia intelligence artificielle demander question réponse modèle local llm chat aide golem"
+ "ai artificial intelligence ask question answer model local llm chat help golem": "ia intelligence artificielle demander question réponse modèle local llm chat aide golem",
+ "Game Mode": "Mode jeu",
+ "Open Game Mode": "Ouvrir le mode jeu",
+ "Continue": "Reprendre",
+ "All games": "Tous les jeux",
+ "Added to Heroic": "Ajoutés à Heroic",
+ "Game apps": "Applis de jeux",
+ "{store} is not on this computer.": "{store} n’est pas sur cet ordinateur.",
+ "{game} did not start.": "{game} n’a pas démarré.",
+ "{game} did not open a window.": "{game} n’a ouvert aucune fenêtre.",
+ "Starting {game}…": "Lancement de {game}…",
+ "Enter to play · arrows to choose · Esc to leave": "Entrée pour jouer · flèches pour choisir · Échap pour quitter",
+ "Reading your games…": "Lecture de vos jeux…",
+ "No games on this computer yet.": "Pas encore de jeux sur cet ordinateur.",
+ "Games installed with Steam, Heroic or Lutris show here, and game apps too.": "Les jeux installés avec Steam, Heroic ou Lutris apparaissent ici, ainsi que les applis de jeux.",
+ "{shelf} · {n}": "{shelf} · {n}"
 }

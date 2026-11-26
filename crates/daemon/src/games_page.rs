@@ -20,11 +20,14 @@
 //! the defaults are not written). Every key is the UI thread's
 //! (`App::games_pick`): the boost must come off at once when it is told to.
 //!
+//! - Open Game Mode: the games' library on its own workspace (`game_mode.rs`;
+//!   Super+F11 is the key for it).
+//!
 //! Pointer-free: `waverunner-ctl display show games`, `display pick <g> <n>`
 //! (groups from 0: the boost · the caption · processor · notifications ·
-//! effects · Golem waits; the boost's 0 is "When a game is full screen", a
-//! switch's 0 is on); `debug-desktop "boost fake <title>|off|state"` plays a
-//! game for a rig.
+//! effects · Golem waits · Open Game Mode; the boost's 0 is "When a game is
+//! full screen", a switch's 0 is on); `debug-desktop "boost fake
+//! <title>|off|state"` plays a game for a rig.
 
 use serde::{Deserialize, Serialize};
 
@@ -82,6 +85,8 @@ impl GameChoice {
             "games-notifications" => self.notifications = on,
             "games-effects" => self.effects = on,
             "games-wait" => self.wait = on,
+            // (A button, not a choice: `App::games_pick` opens Game Mode.)
+            "games-open" => {}
             _ => return false,
         }
         true
@@ -118,6 +123,8 @@ fn view_of(view: &mut ControlView, c: GameChoice, playing: Option<&(String, bool
     view.groups.push(switch("Hold notifications", "games-notifications", c.notifications, tr("They wait in the bell. Urgent ones still show.")));
     view.groups.push(switch("Pause desktop effects", "games-effects", c.effects, tr("Blur and animations, back when it ends.")));
     view.groups.push(switch("Golem waits", "games-wait", c.wait, tr("Updates wait while a game or a film fills the screen.")));
+    // GAME MODE: the library of every store's games, on a workspace of its own.
+    view.groups.push(Group { buttons: true, ..group_of(None, "games-open", vec![choice_of(tr("Open Game Mode"), false, "open")]) });
     if let Some((game, boosted)) = playing {
         let said = if *boosted {
             fill(tr("{game} has the screen, with the boost."), &[("game", game)])
@@ -161,7 +168,7 @@ mod tests {
         let mut v = ControlView::default();
         view_of(&mut v, GameChoice::default(), None);
         let keys: Vec<&str> = v.groups.iter().map(|g| g.key).collect();
-        assert_eq!(keys, ["games-boost", "", "games-processor", "games-notifications", "games-effects", "games-wait"]);
+        assert_eq!(keys, ["games-boost", "", "games-processor", "games-notifications", "games-effects", "games-wait", "games-open"]);
         assert!(v.groups[0].choices[1].on, "Never is lit until the owner says otherwise");
         let mut v = ControlView::default();
         view_of(&mut v, GameChoice { boost: true, ..GameChoice::default() }, Some(&("Celeste".to_owned(), true)));

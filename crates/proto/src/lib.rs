@@ -282,6 +282,11 @@ pub enum Command {
     /// The box opened as its TERMINAL (`./`), with what follows typed after
     /// it (`terminal 2 htop` → `./2 htop`, not run): a key binding's way in.
     Terminal(String),
+    /// GAME MODE (Golem binds Super+F11 to `game-mode toggle`): the games'
+    /// library on its own workspace. `open`, `close`, `toggle` (alone: the
+    /// same), and to drive it without hands `key <left|right|up|down|home|
+    /// end|enter|escape>`, `play <n>`, `reload`, `state` (to the log).
+    GameMode(String),
 }
 
 impl fmt::Display for Command {
@@ -357,6 +362,8 @@ impl fmt::Display for Command {
             Command::Capture(w) => write!(f, "capture {w}"),
             Command::Terminal(w) if w.is_empty() => f.write_str("terminal"),
             Command::Terminal(w) => write!(f, "terminal {w}"),
+            Command::GameMode(w) if w.is_empty() => f.write_str("game-mode"),
+            Command::GameMode(w) => write!(f, "game-mode {w}"),
         }
     }
 }
@@ -414,6 +421,7 @@ impl FromStr for Command {
             ("record", Command::Record as fn(String) -> Command),
             ("capture", Command::Capture as fn(String) -> Command),
             ("terminal", Command::Terminal as fn(String) -> Command),
+            ("game-mode", Command::GameMode as fn(String) -> Command),
         ] {
             if let Some(rest) = line.strip_prefix(verb) {
                 // `verb` alone (or `verb ` + text) — anything else is a
@@ -509,6 +517,7 @@ pub const USAGE_VERBS: &[&str] = &[
     "record [toggle|start|stop|state]",
     "capture [toggle|open|close|state|pills|press|release|shot|preview click|close|state|hover|unhover|edit|what region|window|screen|kind picture|video|timer 0|3|10|pointer on|off|sound on|off|rect <x> <y> <w> <h>|take|text]",
     "terminal [words]",
+    "game-mode [open|close|toggle|state|key <left|right|up|down|home|end|enter|escape>|play <n>|reload]",
     "modules [name]",
     "overview-on",
     "overview-off",
@@ -665,7 +674,8 @@ mod tests {
                 | Command::Power(_)
                 | Command::Record(_)
                 | Command::Capture(_)
-                | Command::Terminal(_) => (),
+                | Command::Terminal(_)
+                | Command::GameMode(_) => (),
             }
         }
         vec![
@@ -680,6 +690,8 @@ mod tests {
             Command::DebugQuery("audio".into()),
             Command::Terminal(String::new()),
             Command::Terminal("2 htop".into()),
+            Command::GameMode(String::new()),
+            Command::GameMode("key enter".into()),
             Command::DebugEmoji("happy".into()),
             Command::DebugNotif,
             Command::DebugSticky,

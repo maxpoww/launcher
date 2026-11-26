@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Hidden Game
+Exec=zero
+Type=Application
+Categories=Game;
+NoDisplay=true
