@@ -152,19 +152,21 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// A word of the question meets a word of the text: the same, or one the
-/// start of the other (screenshot ↔ screenshots, updat… ↔ updates).
+/// A word of the question meets a word of the text: the same, or the one
+/// the other with an ending (screenshot ↔ screenshots, install ↔ installed)
+/// — not a word inside a longer one (screens is not screenshot).
 fn meets(asked: &str, word: &str) -> bool {
-    asked == word || (asked.len() >= 4 && word.starts_with(asked)) || (word.len() >= 4 && asked.starts_with(word))
+    let (short, long) = if asked.len() <= word.len() { (asked, word) } else { (word, asked) };
+    asked == word || (short.len() >= 4 && long.starts_with(short) && long.len() - short.len() <= 2)
 }
 
 fn score(asked: &[String], chunk: &Chunk) -> usize {
     let title = words(&chunk.title);
     let text = words(&chunk.text);
-    asked
+    let found: usize = asked
         .iter()
         .map(|a| {
-            let in_title = title.iter().filter(|w| meets(a, w)).count();
+            let in_title = title.iter().filter(|w| meets(a, w)).count().min(1);
             let in_text = text.iter().filter(|w| meets(a, w)).count().min(5);
             if in_title + in_text == 0 {
                 0
@@ -174,7 +176,13 @@ fn score(asked: &[String], chunk: &Chunk) -> usize {
                 10 + in_title * 4 + in_text
             }
         })
-        .sum()
+        .sum();
+    // A section's own head before its parts, where they score alike.
+    if found > 0 && chunk.id == chunk.section {
+        found + 3
+    } else {
+        found
+    }
 }
 
 /// A short piece of the text round the first word asked.
@@ -629,10 +637,6 @@ pub fn list_notices(root: &Path) -> Value {
     if let Some(until) = number_in(root, "/var/lib/golem-notices/update-hold-until").filter(|&u| u > now()) {
         notices.push(json!({ "notice": "Updates are held.", "until": local_time(until) }));
     }
-    if let Some(warn) = std::env::var_os("HOME").map(PathBuf::from).map(|h| h.join(".local/state/golem/disk-warn")).filter(|p| p.exists()) {
-        let _ = warn;
-        notices.push(json!({ "notice": "The disk is nearly full." }));
-    }
     if notices.is_empty() {
         return json!({ "notices": [], "note": "no notice from Standard is waiting" });
     }
@@ -697,6 +701,8 @@ pub fn search_apps(_root: &Path, home: &Path, query: &str) -> Value {
         let w = words(text);
         asked.iter().filter(|a| w.iter().any(|x| meets(a, x))).count()
     };
+    // Every word asked must be met, by the name or by what it says of itself.
+    let all = |name: &str, about: &str| hits(&format!("{name} {about}")) == asked.len();
     let mut installed: Vec<(usize, String, String)> = vec![];
     let mut seen = std::collections::HashSet::new();
     for dir in app_dirs(home) {
@@ -712,7 +718,7 @@ pub fn search_apps(_root: &Path, home: &Path, query: &str) -> Value {
             }
             let Some((name, about)) = std::fs::read_to_string(&p).ok().and_then(|t| desktop_entry(&t)) else { continue };
             let n = hits(&name) * 3 + hits(&about);
-            if n > 0 {
+            if all(&name, &about) {
                 installed.push((n, name, cut(&about, 90)));
             }
         }
@@ -725,10 +731,9 @@ pub fn search_apps(_root: &Path, home: &Path, query: &str) -> Value {
             let cols: Vec<&str> = line.split('\t').collect();
             let (Some(attr), Some(desc)) = (cols.first(), cols.last()) else { continue };
             let pname = cols.get(2).copied().unwrap_or(attr);
-            let by_name = hits(pname) + hits(attr);
+            let by_name = hits(pname).max(hits(attr));
             let n = by_name * 3 + hits(desc);
-            // By its name, or by its description holding every word asked.
-            if by_name > 0 || hits(desc) >= asked.len() {
+            if all(pname, desc) || all(attr, desc) {
                 can.push((n, pname.to_string(), cut(desc, 90)));
             }
         }
@@ -889,6 +894,15 @@ mod tests {
         assert_eq!(a["installed"][0]["name"], "Krita", "{a}");
         assert_eq!(a["installed"].as_array().unwrap().len(), 1, "{a}");
         assert_eq!(a["can_be_installed"][0]["name"], "gimp", "{a}");
+    }
+
+    #[test]
+    fn a_word_meets_its_endings_not_a_longer_word() {
+        assert!(meets("screenshot", "screenshots"));
+        assert!(meets("installed", "install"));
+        assert!(!meets("screens", "screenshot"));
+        assert!(!meets("photo", "photocraft"));
+        assert!(!meets("on", "one"));
     }
 
     #[test]

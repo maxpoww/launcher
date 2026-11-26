@@ -27,6 +27,17 @@ what to check rather than claiming it's verified.
   (`Engine::start_shell` runs the shell's); see the end of this file.
 - `crates/options-notify` — OPTIONS' own notification server (`org.freedesktop.Notifications`, zbus) that
   feeds the bell's box.
+- `crates/gate` — `golem-gate`, ASK GOLEM's gate (2026-11-26, the build plan's A1): runs as the owner, one question at
+  a time; the loop model ↔ tools (`chat.rs`, `MAX_STEPS` rounds of tools, the last round with none), the one provider
+  (the local llama-server, OpenAI-shaped, over the Unix socket Golem's `base/ai.nix` hands the owner — HTTP/1.1 and SSE
+  by hand in `http.rs`, no HTTP crate), the eight READ-ONLY tools (`tools.rs`; their spec and the system prompt ARE
+  `tools/ai-eval/tools.json` and `system-prompt.txt`, included: what is graded is what is offered; every answer cut to
+  2000 bytes; the selection goes with the question between `<<<`/`>>>`, never as a tool), the owner's switch
+  (`~/.config/golem/ai.json`), where the AI stands (`state.rs`: `/etc/golem/ai.json`, the model's `.verified` mark,
+  `/run/systemd/units/invocation:<unit>` — files only) and the ACTIVITY record (`~/.local/state/golem/ai-activity.jsonl`:
+  what was asked, which tools ran). `golem-gate eval --socket <llama.sock>` plays `tools/ai-eval/cases.jsonl` through
+  the gate's own loop (25/25 with Qwen3.5-4B, thinking off, Intel Xe, 2026-11-26). `golem-gate tool <name> [json]` runs
+  one tool as the model would get it; `GOLEM_FACTS_ROOT`, `GOLEM_MANUAL`, `GOLEM_DIARY_DIR` point it at made-up files.
 
 ## Model
 - **Dock** = pinned apps only. **Grid** (`SECTION_APPS`) = every indexed `.desktop`.
