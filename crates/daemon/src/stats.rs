@@ -1108,7 +1108,7 @@ impl App {
 
     /// Follow the pointer over the symbols (Max, 2026-11-17: "que la píldora se
     /// cierre cuando el puntero abandone el símbolo, no la píldora"): the one it
-    /// is on lights at once; rested on [`OPEN_AFTER`], its pill opens; leaving
+    /// is on, rested on [`OPEN_AFTER`], opens and lights together; leaving
     /// the symbol, whichever way, closes it — onto its own number too.
     fn update_stats_symbol(&mut self) {
         let on = if self.options_hover == Some(PillId::SettingsStats) {
@@ -1709,19 +1709,25 @@ impl App {
                 glass: 0.0,
                 border: 0.0,
             });
-            // Lit is the slot whose SYMBOL the pointer is on, at once, lighter
-            // on any ground (Max, 2026-11-17: "un efecto hover en cada hover,
-            // la píldora más clara").
-            if let Some(p) = self.stats.sym.and_then(|(i, _)| self.stats_pills(rect).get(i).copied()) {
-                if e < 0.01 {
-                    let wash = stats_lit_wash(bright);
-                    scene.rects.push(RectInst {
-                        rect: p,
-                        radius: p.h / 2.0,
-                        color: [wash[0], wash[1], wash[2], wash[3] * a * own],
-                        glass: 0.0,
-                        border: 0.0,
-                    });
+            // Lit is the slot that is OPENING, lighter on any ground (Max,
+            // 2026-11-17: "un efecto hover en cada hover, la píldora más
+            // clara"), and only as it opens: the colour comes in and goes out
+            // with the slot's own `g` (Max, 2026-11-26: "un delay en el hover
+            // effect, que la píldora cambie de color al mismo tiempo que
+            // cuando se expande") — nothing lights during the `OPEN_AFTER` rest.
+            if e < 0.01 {
+                let wash = stats_lit_wash(bright);
+                let pills = self.stats_pills(rect);
+                for (p, g) in pills.iter().zip(self.stats.g.iter()) {
+                    if *g > 0.001 {
+                        scene.rects.push(RectInst {
+                            rect: *p,
+                            radius: p.h / 2.0,
+                            color: [wash[0], wash[1], wash[2], wash[3] * a * own * g.clamp(0.0, 1.0)],
+                            glass: 0.0,
+                            border: 0.0,
+                        });
+                    }
                 }
             }
         }

@@ -504,8 +504,8 @@ The big daemon files are cohesive but long — go straight to the function:
   reading stands (`pastel`: the ink with `PASTEL` 0.28 of the state's colour, 0.46 on a light ground; sRGB, the bar's words are; `Signal`: blue connected/plugged, green on and fine, yellow worth a look, red off or at the limit —
   fixed "pure traffic light" colours, a dark and a light set; `Measure` + `decide`: worse at once, better only
   `SETTLE_POINTS` past the limit; limits in `stats_readings`). The pointer on a SYMBOL (a pill's height square round
-  it, `stats_symbol_at`) lights its slot (`stats_lit_wash`, lighter on any ground); resting there `OPEN_AFTER` (0.3 s)
-  opens it to the right (`stats.opened`, `g`: its words `WORDS_GAP` past the symbol — the number, the Wi-Fi's name and
+  it, `stats_symbol_at`) resting there `OPEN_AFTER` (0.3 s) opens its slot to the right and LIGHTS it as it opens
+  (`stats_lit_wash` × the slot's `g`, lighter on any ground; nothing lit during the rest — Max, 2026-11-26) (`stats.opened`, `g`: its words `WORDS_GAP` past the symbol — the number, the Wi-Fi's name and
   signal ("HOLA · 78%", `net::pill_facts` asked off the loop), "Disconnected" / "Off" / "On" / the device's name / "No
   reading" — the slots after it pushed along), at `OPEN_RATE`/`CLOSE_RATE` (120/80 ms); leaving the symbol, either
   way, closes it (`update_stats_symbol`, re-checked as the slots move under a still pointer). The symbol never moves
