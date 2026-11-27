@@ -2880,7 +2880,9 @@ pub(crate) fn lock_back() -> LockBack {
     };
     let veil = veil_colour(crate::lighting::veil_now(), crate::lighting::veil_white_now());
     if lock_still_ok(&file) {
-        return LockBack { path: file, live: String::new(), veil };
+        // (A big picture as the screen's size: the lock waits for it.)
+        let path = lock_sized(&file).unwrap_or(file);
+        return LockBack { path, live: String::new(), veil };
     }
     if lock_live_ok(&file) {
         // (Reduce motion: its first frame only.)
@@ -2917,28 +2919,59 @@ pub(crate) fn lock_live_ok(path: &str) -> bool {
 
 /// A moving picture's first frame, as a still the lock screen shows until it
 /// plays: made once (`ffmpeg`, a few hundred milliseconds) into the cache,
-/// named by the file's path, size and time.
+/// named by the file's path, size and time; at most the screen's size.
 fn lock_poster(file: &str) -> Option<String> {
+    lock_copy(file, "frame", &["-frames:v", "1"])
+}
+
+/// A still too big for the lock to wait for, as the screen's size: the lock
+/// screen locks once its pictures are in (Golem's `lock`, 2026-11-27), and a
+/// 12.8 MB photo held the MacBook's for 1.3 s; a JPEG of the screen's size
+/// is read in a moment. Small pictures are taken as they are.
+fn lock_sized(file: &str) -> Option<String> {
+    let len = std::fs::metadata(file).ok()?.len();
+    if !lock_too_big(len) {
+        return None;
+    }
+    lock_copy(file, "still", &[])
+}
+
+/// Over a megabyte: a photo bigger than any screen, or one hard to read.
+fn lock_too_big(len: u64) -> bool {
+    len > 1_000_000
+}
+
+/// The lock screen's copy of a picture (`ffmpeg`, once, into the cache —
+/// named by the file's path, size and time and the screen's size): a JPEG
+/// covering the biggest screen, never bigger than the picture.
+fn lock_copy(file: &str, kind: &str, extra: &[&str]) -> Option<String> {
     use std::hash::{Hash, Hasher};
     let meta = std::fs::metadata(file).ok()?;
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    (file, meta.len(), meta.modified().ok()).hash(&mut h);
+    let (w, h) = crate::display::wallpaper_size().unwrap_or((2560, 1600));
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    (file, meta.len(), meta.modified().ok(), kind, w, h).hash(&mut hash);
     let dir = std::path::PathBuf::from(std::env::var("HOME").ok()?).join(".cache/waverunner/lock-posters");
-    let out = dir.join(format!("{:016x}.png", h.finish()));
+    let out = dir.join(format!("{:016x}.jpg", hash.finish()));
     if out.is_file() {
         return Some(out.to_string_lossy().into_owned());
     }
     std::fs::create_dir_all(&dir).ok()?;
-    let part = dir.join(format!("{:016x}.part.png", h.finish()));
+    let part = dir.join(format!("{:016x}.part.jpg", hash.finish()));
+    // Cover the screen, keep the shape, never enlarge.
+    let scale = format!(
+        "scale='if(gt(iw*{h},ih*{w}),-2,min(iw,{w}))':'if(gt(iw*{h},ih*{w}),min(ih,{h}),-2)'"
+    );
     let made = std::process::Command::new("ffmpeg")
-        .args(["-nostdin", "-loglevel", "error", "-y", "-i", file, "-frames:v", "1", "-vf", "scale='min(2560,iw)':-2"])
+        .args(["-nostdin", "-loglevel", "error", "-y", "-i", file])
+        .args(extra)
+        .args(["-vf", &scale, "-q:v", "3"])
         .arg(&part)
         .stdin(std::process::Stdio::null())
         .output()
         .ok()?;
     if !made.status.success() || std::fs::rename(&part, &out).is_err() {
         let _ = std::fs::remove_file(&part);
-        warn!("lock screen: no first frame of {file:?}");
+        warn!("lock screen: no copy of {file:?} ({kind})");
         return None;
     }
     Some(out.to_string_lossy().into_owned())
@@ -5243,6 +5276,15 @@ mod tests {
         assert_eq!(json["web_bg"], "#1d2026");
         let nvim = nvim_lua(&t);
         assert!(nvim.contains("base09 = '#ffbe98',") && nvim.contains("vim.o.background = 'dark'"));
+    }
+
+    #[test]
+    fn only_a_big_picture_gets_the_lock_screen_s_own_copy() {
+        // (The MacBook's 12.8 MB photo held its lock 1.3 s; a palette card
+        // or a screen-sized JPEG is read in a moment.)
+        assert!(lock_too_big(12_872_071));
+        assert!(!lock_too_big(300_000));
+        assert!(!lock_too_big(1_000_000));
     }
 
     #[test]
