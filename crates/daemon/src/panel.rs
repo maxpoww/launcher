@@ -5561,7 +5561,7 @@ impl App {
                 info!("control panel: the shell speaks another language from now");
                 // The apps' names and the lock screen's word, in it.
                 self.indexer.request_rescan();
-                crate::palette::lock_screen_relabel();
+                crate::palette::lock_screen_refresh();
                 self.panel.relabel();
                 self.panel_parked.relabel();
                 self.quick.relabel();

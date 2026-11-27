@@ -2782,13 +2782,73 @@ fn foot_ini(t: &Theme) -> String {
 /// a missing file still locks — in Golem's own colours and English). The
 /// password field's empty word is the shell's language's.
 fn hyprlock_conf(t: &Theme) -> String {
+    hyprlock_conf_with(t, &lock_back())
+}
+
+/// THE LOCK SCREEN'S BACKGROUND (Max, 2026-11-26: "the same BG as on the
+/// desktop"): the picture the desktop shows (its tinted copy when there is
+/// one) and the veil the desktop lays over it (`lighting::veil_now`, the
+/// white wash on a bright one). Empty path = the palette's ground: Plain
+/// colour chosen in Controls → Lock screen, or a wallpaper hyprlock cannot
+/// draw (a film, a missing file) — hyprlock falls back to the colour by
+/// itself too, so a bad picture never stops a lock.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LockBack {
+    pub path: String,
+    pub veil: String,
+}
+
+impl LockBack {
+    pub(crate) fn plain() -> Self {
+        LockBack { path: String::new(), veil: veil_colour(0.0, 0.0) }
+    }
+}
+
+pub(crate) fn lock_back() -> LockBack {
+    let s = crate::display::GolemSettings::load();
+    if s.lock_background.as_deref() == Some("colour") {
+        return LockBack::plain();
+    }
+    let shown = crate::wall_tint::shown().or(s.wallpaper);
+    match shown.filter(|p| lock_picture_ok(p) && std::path::Path::new(p).is_file()) {
+        Some(path) => LockBack { path, veil: veil_colour(crate::lighting::veil_now(), crate::lighting::veil_white_now()) },
+        None => LockBack::plain(),
+    }
+}
+
+/// A wallpaper hyprlock draws: a still in a format it reads, by a path
+/// nothing in its config language would cut (`#` starts a comment there, `$`
+/// a variable).
+pub(crate) fn lock_picture_ok(path: &str) -> bool {
+    let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    path.starts_with('/')
+        && !path.contains(['#', '$', '\n', '\r'])
+        && matches!(ext.as_deref(), Some("png" | "jpg" | "jpeg" | "webp"))
+}
+
+/// The veil as hyprlock reads a colour: the hex form (`rgba(rrggbbaa)`):
+/// its comma form reads the alpha with the system's number locale, and
+/// "0.45" under es_* is 0.
+pub(crate) fn veil_colour(dark: f32, white: f32) -> String {
+    let a = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+    if dark > 0.0 {
+        format!("rgba(000000{:02x})", a(dark))
+    } else if white > 0.0 {
+        format!("rgba(ffffff{:02x})", a(white))
+    } else {
+        "rgba(00000000)".to_owned()
+    }
+}
+
+fn hyprlock_conf_with(t: &Theme, back: &LockBack) -> String {
     let rgb = |c: Rgb| format!("rgb({}, {}, {})", c[0], c[1], c[2]);
     // (One line, nothing hyprlang reads as a comment or another variable.)
     let word: String = crate::i18n::tr("Password").chars().filter(|c| !matches!(c, '#' | '$' | '\n' | '\r')).collect();
     format!(
         "# Golem's palette ({}), written by the dock.\n\
          $golem_bg = {}\n$golem_surface = {}\n$golem_ink = {}\n$golem_accent = {}\n$golem_danger = {}\n\
-         $golem_password = {}\n$golem_rounding = {}\n",
+         $golem_password = {}\n$golem_rounding = {}\n\
+         $golem_wallpaper = {}\n$golem_veil = {}\n",
         t.name,
         rgb(t.bg()),
         rgb(t.raised()),
@@ -2799,6 +2859,8 @@ fn hyprlock_conf(t: &Theme) -> String {
         // The field and its dots: hyprlock's own pill (-1), square with the
         // switch for all corners off (Controls → Rounded corners).
         if crate::corners::apps_corners().all { 0 } else { -1 },
+        back.path,
+        back.veil,
     )
 }
 
@@ -2822,8 +2884,11 @@ pub(crate) fn corners_changed() {
     }
 }
 
-/// The lock screen's word in the language just picked (its colours stay).
-pub(crate) fn lock_screen_relabel() {
+/// The lock screen's file written again: its word in the language just
+/// picked, its background (a wallpaper picked, the tinted copy made again,
+/// Controls → Lock screen's Background). Its colours are the palette's as
+/// ever.
+pub(crate) fn lock_screen_refresh() {
     let spawned = std::thread::Builder::new().name("palette-lock".into()).spawn(|| {
         let _one = WRITER.lock().unwrap_or_else(|e| e.into_inner());
         let shell = current();
@@ -4978,8 +5043,13 @@ mod tests {
         assert!(foot.contains("background=16171a"));
         assert!(gtk4_css(&t).contains("--accent-bg-color: #ffbe98;"));
         assert!(gtk4_css(&t).contains("@media (prefers-color-scheme: dark)"));
-        assert!(hyprlock_conf(&t).contains("$golem_accent = rgb(255, 190, 152)"));
-        assert!(hyprlock_conf(&t).contains("$golem_password = Password\n"));
+        let plain = LockBack::plain();
+        assert!(hyprlock_conf_with(&t, &plain).contains("$golem_accent = rgb(255, 190, 152)"));
+        assert!(hyprlock_conf_with(&t, &plain).contains("$golem_password = Password\n"));
+        // No picture: an empty path (hyprlock draws the colour) and no veil.
+        assert!(hyprlock_conf_with(&t, &plain).contains("$golem_wallpaper = \n$golem_veil = rgba(00000000)\n"));
+        let back = LockBack { path: "/home/ana/Pictures/Wallpapers/dunes.jpg".into(), veil: veil_colour(0.45, 0.0) };
+        assert!(hyprlock_conf_with(&t, &back).contains("$golem_wallpaper = /home/ana/Pictures/Wallpapers/dunes.jpg\n$golem_veil = rgba(00000073)\n"));
         let qt = qt_scheme(&t);
         assert_eq!(qt.lines().nth(1).unwrap().split(", ").count(), 22);
         let qt5 = qt5_scheme(&t);
@@ -5019,6 +5089,21 @@ mod tests {
         assert_eq!(json["web_bg"], "#1d2026");
         let nvim = nvim_lua(&t);
         assert!(nvim.contains("base09 = '#ffbe98',") && nvim.contains("vim.o.background = 'dark'"));
+    }
+
+    #[test]
+    fn the_lock_screen_wears_a_still_it_can_read_and_the_desktops_veil() {
+        assert!(lock_picture_ok("/home/ana/.cache/waverunner/palette-walls/839aa78a-3200x2000.png"));
+        assert!(lock_picture_ok("/home/ana/Pictures/Wallpapers/Dunes at 5 pm.JPG"));
+        assert!(!lock_picture_ok("/home/ana/Videos/rain.mp4"), "a moving wallpaper: the colour");
+        assert!(!lock_picture_ok("/home/ana/Pictures/#1.png"), "'#' starts a comment in hyprlock's config");
+        assert!(!lock_picture_ok("/home/ana/$HOME.png"));
+        assert!(!lock_picture_ok("relative.png"));
+        assert_eq!(veil_colour(0.45, 0.0), "rgba(00000073)");
+        assert_eq!(veil_colour(0.0, 0.2), "rgba(ffffff33)", "the light wash");
+        assert_eq!(veil_colour(0.0, 0.0), "rgba(00000000)");
+        // (Never the comma form: its alpha is read with the locale's numbers.)
+        assert!(!veil_colour(0.3, 0.0).contains(','));
     }
 }
 

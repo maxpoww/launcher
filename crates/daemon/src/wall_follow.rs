@@ -234,6 +234,7 @@ pub(crate) fn login_picture() -> Option<String> {
                 s.store();
             }
         });
+        crate::palette::lock_screen_refresh();
     }
     Some(made)
 }

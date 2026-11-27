@@ -3473,6 +3473,8 @@ pub(crate) fn apply(key: &str, value: &str, zone: &mut ZonePick) -> Applied {
                     s.wallpaper = Some(value.to_owned());
                     s.store();
                 });
+                // (The lock screen stands on the same picture.)
+                crate::palette::lock_screen_refresh();
             }
         }
         // The wallpapers' box was left: what the picture program kept of the

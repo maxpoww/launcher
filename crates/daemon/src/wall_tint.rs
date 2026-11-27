@@ -308,10 +308,20 @@ pub(crate) fn copy_size(sw: u32, sh: u32, w: u32, h: u32) -> (u32, u32) {
 static SHOWN: Mutex<Option<String>> = Mutex::new(None);
 
 fn set_shown(p: Option<String>) {
-    *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = p;
+    let changed = {
+        let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
+        let changed = *shown != p;
+        *shown = p;
+        changed
+    };
+    // (The lock screen wears what the desktop shows: its tinted copy too.)
+    if changed {
+        crate::palette::lock_screen_refresh();
+    }
 }
 
-fn shown() -> Option<String> {
+/// The tinted copy on the desktop now, if the picture shown is one.
+pub(crate) fn shown() -> Option<String> {
     SHOWN.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 

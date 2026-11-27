@@ -2555,5 +2555,8 @@
  "No games on this computer yet.": "Ainda não há jogos neste computador.",
  "Games installed with Steam, Heroic or Lutris show here, and game apps too.": "Os jogos instalados com Steam, Heroic ou Lutris aparecem aqui, e também as aplicações de jogos.",
  "{shelf} · {n}": "{shelf} · {n}",
- "Esc to leave": "Esc para sair"
+ "Esc to leave": "Esc para sair",
+ "Background": "Fundo",
+ "Your wallpaper": "O seu fundo de ecrã",
+ "Plain colour": "Cor lisa"
 }

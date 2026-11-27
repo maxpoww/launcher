@@ -525,6 +525,12 @@ pub(crate) struct GolemSettings {
     /// read by Golem's `lock --login` straight from this file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock_at_start: Option<bool>,
+    /// THE LOCK SCREEN'S BACKGROUND (Controls → Lock screen; Max,
+    /// 2026-11-26: "the same BG as on the desktop"): `"colour"` = the
+    /// palette's ground; absent or `"wallpaper"` = the desktop's wallpaper,
+    /// veiled as the desktop is (`palette::lock_back`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_background: Option<String>,
     /// THE CLOCK in twelve hours (the bar's pill, `options.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock_12h: Option<bool>,

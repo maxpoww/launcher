@@ -81,6 +81,14 @@ pub(crate) fn lock_view(view: &mut ControlView) {
     lock_times(view, base_times(), &Settings::load());
     let at_start = asks_at_start(&GolemSettings::load());
     view.groups.push(on_off_of(Some("Ask the password when the computer starts"), "lock-start", at_start));
+    // THE LOOK (Max, 2026-11-26: "the same BG as on the desktop… a controls
+    // button for lockscreen"): what the lock screen stands on.
+    let plain = GolemSettings::load().lock_background.as_deref() == Some("colour");
+    view.groups.push(group_of(
+        Some("Background"),
+        "lock-bg",
+        vec![choice_of(tr("Your wallpaper"), !plain, "wallpaper"), choice_of(tr("Plain colour"), plain, "colour")],
+    ));
     if crate::launch::on_path("hyprlock") {
         view.groups.push(Group { buttons: true, ..group_of(None, "lock-now", vec![choice_of(tr("Lock now"), false, "now")]) });
     }
@@ -173,6 +181,13 @@ pub(crate) fn apply(key: &str, value: &str) -> bool {
             s.store();
         }),
         "lock-now" => lock_now(),
+        "lock-bg" => {
+            GolemSettings::change(|s| {
+                s.lock_background = (value == "colour").then(|| "colour".to_owned());
+                s.store();
+            });
+            crate::palette::lock_screen_refresh();
+        }
         key if PHONE_KEYS.contains(&key) => {
             let slot = PHONE_KEYS.iter().position(|k| *k == key).unwrap_or(usize::MAX);
             if let Some((id, _)) = crate::phone_unlock::phones().get(slot) {
