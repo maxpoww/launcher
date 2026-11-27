@@ -1056,8 +1056,9 @@ pub(crate) enum PillId {
     /// behind it, sliding out to its RIGHT when the hand is on the close —
     /// and on nothing else: the window name's hover brings out the mode
     /// controls, not this. There is no room right of the close (the name
-    /// stands against it), so the name and everything right of it step
-    /// aside by one pill while the minimize is out (`min_room`); the close
+    /// stands against it), so the name steps aside by one pill while the
+    /// minimize is out (`min_room`), sliding OVER the state pill, which
+    /// holds its place with the rest of the row (Max, 2026-11-26); the close
     /// stays under the hand. The same act as the title bar's orange disc,
     /// for the windows that wear no title bar.
     Minimize,
@@ -2313,10 +2314,12 @@ impl App {
             // two titles instead of jumping (see [`TitleMeta`]).
             let ww = (self.options_title_content_w() + 2.0 * PILL_PAD_X).max(ph);
             let d = ph; // control-circle diameter
-            // …and steps aside to the right while the minimize is out between
-            // it and the close (`min_room`); the close keeps the resting spot.
+            // Where the name RESTS. It steps aside to the right while the
+            // minimize is out between it and the close (`min_room`, applied in
+            // `module_rect`); the close keeps its spot, and so does all that
+            // stands right of the name: the name slides OVER the state pill
+            // instead of pushing the row along.
             let wx_rest = ((w - ww) / 2.0).max(EDGE_PAD);
-            let wx = wx_rest + self.min_room();
             // The module's nested children: sunset's [turn on], and the settings
             // gear every module carries. Listed BEFORE the window pill so the
             // overlap hover resolves to them, and kept through the back-morph
@@ -2392,8 +2395,12 @@ impl App {
                 }
                 circle(&mut pills, close_x, PillId::Close, GLYPH_CLOSE, None);
                 // The state word and the mode controls keep the right side,
-                // starting where the close used to rest.
-                let mut cx = wx + ww + GROUP_GAP;
+                // starting where the close used to rest — measured from the
+                // name at REST, so they hold still while the minimize is out
+                // and the name slides over the state pill (Max, 2026-11-26:
+                // *"la pildora de current task tape la de estado de ventana
+                // cuando se desliza"*; the draw tucks it under the name).
+                let mut cx = wx_rest + ww + GROUP_GAP;
                 if self.stage.is_on() {
                     // ON THE STAGE the cluster is just [X] and [fullscreen]
                     // (Max, 2026-09-16). Float and pseudo have no meaning on a
@@ -4336,6 +4343,28 @@ impl App {
                     (rect, a, Some(clip), a * t)
                     }
                 }
+                // The state pill holds its place while the minimize is out,
+                // and the window name slides OVER it (`min_room`): it goes
+                // under the name the way a toggle tucks behind its parent —
+                // its glyph clipped at the name's right edge, its body (and
+                // the depth shadow that would draw over the name) fading as
+                // it is covered, by the toggles' own mapping. The bar's
+                // washes are translucent, so being drawn under the name
+                // alone would leave it showing through.
+                None if pill.id == PillId::WindowState && self.options_sticky.is_none() => {
+                    let edge = pills
+                        .iter()
+                        .find(|p| p.id == PillId::Window)
+                        .map_or(f32::MIN, |p| p.rect.x + p.rect.w);
+                    let open = ((pill.rect.x + pill.rect.w - edge) / pill.rect.w.max(1.0)).clamp(0.0, 1.0);
+                    let a = ((open - 0.15) / 0.6).clamp(0.0, 1.0);
+                    if a <= 0.01 {
+                        continue; // all under the name — don't draw
+                    }
+                    let clip = (edge > pill.rect.x)
+                        .then(|| Rect::new(edge, 0.0, (full_w - edge).max(0.0), bar_h));
+                    (pill.rect, a, clip, a * open)
+                }
                 _ => (pill.rect, 1.0, None, 1.0),
             };
             // Unified hover lift: a hovered pill grows a touch (drawn geometry
@@ -6073,9 +6102,11 @@ impl App {
             && self.options_active_addr.is_some()
     }
 
-    /// How far the window name (and all that stands right of it) has stepped
-    /// aside for the minimize: one pill and its gap, times the minimize's own
-    /// progress out from behind the close.
+    /// How far the window name has stepped aside for the minimize: one pill
+    /// and its gap, times the minimize's own progress out from behind the
+    /// close. Only the name moves — over the state pill, whose spot is just
+    /// that far right of it (GROUP_GAP = CTRL_GAP), so at full room the name
+    /// covers it exactly.
     fn min_room(&self) -> f32 {
         self.options_ctrl.t[CTRL_MINIMIZE] * (self.options_pill_h() + CTRL_GAP)
     }
