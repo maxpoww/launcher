@@ -526,11 +526,16 @@ pub(crate) struct GolemSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock_at_start: Option<bool>,
     /// THE LOCK SCREEN'S BACKGROUND (Controls → Lock screen; Max,
-    /// 2026-11-26: "the same BG as on the desktop"): `"colour"` = the
-    /// palette's ground; absent or `"wallpaper"` = the desktop's wallpaper,
-    /// veiled as the desktop is (`palette::lock_back`).
+    /// 2026-11-26: "the same BG as on the desktop", then "let me choose a
+    /// different BG for the lock screen"): `"colour"` = the palette's ground;
+    /// `"picture"` = `lock_picture`; absent = the desktop's wallpaper. Each
+    /// veiled as the desktop is (`palette::lock_back`); one that moves (a
+    /// GIF, a film) moves on the lock screen too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock_background: Option<String>,
+    /// The lock screen's own picture (`lock_background` = "picture").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_picture: Option<String>,
     /// THE CLOCK in twelve hours (the bar's pill, `options.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock_12h: Option<bool>,

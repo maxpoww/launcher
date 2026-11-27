@@ -2794,36 +2794,94 @@ fn hyprlock_conf(t: &Theme) -> String {
 /// itself too, so a bad picture never stops a lock.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LockBack {
+    /// The still (for a moving one: its first frame, shown until it plays).
     pub path: String,
+    /// What moves (a GIF, a film), played by Golem's hyprlock over `path`.
+    pub live: String,
     pub veil: String,
 }
 
 impl LockBack {
     pub(crate) fn plain() -> Self {
-        LockBack { path: String::new(), veil: veil_colour(0.0, 0.0) }
+        LockBack { path: String::new(), live: String::new(), veil: veil_colour(0.0, 0.0) }
     }
 }
 
 pub(crate) fn lock_back() -> LockBack {
     let s = crate::display::GolemSettings::load();
-    if s.lock_background.as_deref() == Some("colour") {
+    let chosen = match s.lock_background.as_deref() {
+        Some("colour") => return LockBack::plain(),
+        // (Its own picture, once one is picked; until then the desktop's.)
+        Some("picture") if s.lock_picture.is_some() => s.lock_picture.clone(),
+        _ => crate::wall_tint::shown().or(s.wallpaper.clone()),
+    };
+    let Some(file) = chosen.filter(|p| std::path::Path::new(p).is_file()) else {
         return LockBack::plain();
+    };
+    let veil = veil_colour(crate::lighting::veil_now(), crate::lighting::veil_white_now());
+    if lock_still_ok(&file) {
+        return LockBack { path: file, live: String::new(), veil };
     }
-    let shown = crate::wall_tint::shown().or(s.wallpaper);
-    match shown.filter(|p| lock_picture_ok(p) && std::path::Path::new(p).is_file()) {
-        Some(path) => LockBack { path, veil: veil_colour(crate::lighting::veil_now(), crate::lighting::veil_white_now()) },
-        None => LockBack::plain(),
+    if lock_live_ok(&file) {
+        // (Reduce motion: its first frame only.)
+        let still = lock_poster(&file).unwrap_or_default();
+        let live = if s.reduce_motion == Some(true) { String::new() } else { file };
+        if still.is_empty() && live.is_empty() {
+            return LockBack::plain();
+        }
+        return LockBack { path: still, live, veil };
     }
+    LockBack::plain()
 }
 
-/// A wallpaper hyprlock draws: a still in a format it reads, by a path
-/// nothing in its config language would cut (`#` starts a comment there, `$`
-/// a variable).
-pub(crate) fn lock_picture_ok(path: &str) -> bool {
-    let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
-    path.starts_with('/')
-        && !path.contains(['#', '$', '\n', '\r'])
-        && matches!(ext.as_deref(), Some("png" | "jpg" | "jpeg" | "webp"))
+/// A path nothing in hyprlock's config language would cut (`#` starts a
+/// comment there, `$` a variable).
+fn lock_path_safe(path: &str) -> bool {
+    path.starts_with('/') && !path.contains(['#', '$', '\n', '\r'])
+}
+
+fn ext_of(path: &str) -> Option<String> {
+    std::path::Path::new(path).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase)
+}
+
+/// A still hyprlock draws itself.
+pub(crate) fn lock_still_ok(path: &str) -> bool {
+    lock_path_safe(path) && matches!(ext_of(path).as_deref(), Some("png" | "jpg" | "jpeg" | "webp"))
+}
+
+/// What moves, as Golem's hyprlock plays it (through ffmpeg). (An animated
+/// WebP is not here: ffmpeg cannot read one; it stands still as a WebP.)
+pub(crate) fn lock_live_ok(path: &str) -> bool {
+    lock_path_safe(path) && matches!(ext_of(path).as_deref(), Some("gif" | "mp4" | "webm" | "mkv" | "mov" | "m4v"))
+}
+
+/// A moving picture's first frame, as a still the lock screen shows until it
+/// plays: made once (`ffmpeg`, a few hundred milliseconds) into the cache,
+/// named by the file's path, size and time.
+fn lock_poster(file: &str) -> Option<String> {
+    use std::hash::{Hash, Hasher};
+    let meta = std::fs::metadata(file).ok()?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (file, meta.len(), meta.modified().ok()).hash(&mut h);
+    let dir = std::path::PathBuf::from(std::env::var("HOME").ok()?).join(".cache/waverunner/lock-posters");
+    let out = dir.join(format!("{:016x}.png", h.finish()));
+    if out.is_file() {
+        return Some(out.to_string_lossy().into_owned());
+    }
+    std::fs::create_dir_all(&dir).ok()?;
+    let part = dir.join(format!("{:016x}.part.png", h.finish()));
+    let made = std::process::Command::new("ffmpeg")
+        .args(["-nostdin", "-loglevel", "error", "-y", "-i", file, "-frames:v", "1", "-vf", "scale='min(2560,iw)':-2"])
+        .arg(&part)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !made.status.success() || std::fs::rename(&part, &out).is_err() {
+        let _ = std::fs::remove_file(&part);
+        warn!("lock screen: no first frame of {file:?}");
+        return None;
+    }
+    Some(out.to_string_lossy().into_owned())
 }
 
 /// The veil as hyprlock reads a colour: the hex form (`rgba(rrggbbaa)`):
@@ -2848,7 +2906,7 @@ fn hyprlock_conf_with(t: &Theme, back: &LockBack) -> String {
         "# Golem's palette ({}), written by the dock.\n\
          $golem_bg = {}\n$golem_surface = {}\n$golem_ink = {}\n$golem_accent = {}\n$golem_danger = {}\n\
          $golem_password = {}\n$golem_rounding = {}\n\
-         $golem_wallpaper = {}\n$golem_veil = {}\n",
+         $golem_wallpaper = {}\n$golem_wallpaper_live = {}\n$golem_veil = {}\n",
         t.name,
         rgb(t.bg()),
         rgb(t.raised()),
@@ -2860,6 +2918,7 @@ fn hyprlock_conf_with(t: &Theme, back: &LockBack) -> String {
         // switch for all corners off (Controls → Rounded corners).
         if crate::corners::apps_corners().all { 0 } else { -1 },
         back.path,
+        back.live,
         back.veil,
     )
 }
@@ -5047,9 +5106,11 @@ mod tests {
         assert!(hyprlock_conf_with(&t, &plain).contains("$golem_accent = rgb(255, 190, 152)"));
         assert!(hyprlock_conf_with(&t, &plain).contains("$golem_password = Password\n"));
         // No picture: an empty path (hyprlock draws the colour) and no veil.
-        assert!(hyprlock_conf_with(&t, &plain).contains("$golem_wallpaper = \n$golem_veil = rgba(00000000)\n"));
-        let back = LockBack { path: "/home/ana/Pictures/Wallpapers/dunes.jpg".into(), veil: veil_colour(0.45, 0.0) };
-        assert!(hyprlock_conf_with(&t, &back).contains("$golem_wallpaper = /home/ana/Pictures/Wallpapers/dunes.jpg\n$golem_veil = rgba(00000073)\n"));
+        assert!(hyprlock_conf_with(&t, &plain).contains("$golem_wallpaper = \n$golem_wallpaper_live = \n$golem_veil = rgba(00000000)\n"));
+        let back = LockBack { path: "/home/ana/Pictures/Wallpapers/dunes.jpg".into(), live: String::new(), veil: veil_colour(0.45, 0.0) };
+        assert!(hyprlock_conf_with(&t, &back).contains("$golem_wallpaper = /home/ana/Pictures/Wallpapers/dunes.jpg\n$golem_wallpaper_live = \n$golem_veil = rgba(00000073)\n"));
+        let film = LockBack { path: "/home/ana/.cache/waverunner/lock-posters/ab.png".into(), live: "/home/ana/Pictures/Wallpapers/rain.mp4".into(), veil: veil_colour(0.0, 0.0) };
+        assert!(hyprlock_conf_with(&t, &film).contains("$golem_wallpaper_live = /home/ana/Pictures/Wallpapers/rain.mp4\n"));
         let qt = qt_scheme(&t);
         assert_eq!(qt.lines().nth(1).unwrap().split(", ").count(), 22);
         let qt5 = qt5_scheme(&t);
@@ -5093,12 +5154,14 @@ mod tests {
 
     #[test]
     fn the_lock_screen_wears_a_still_it_can_read_and_the_desktops_veil() {
-        assert!(lock_picture_ok("/home/ana/.cache/waverunner/palette-walls/839aa78a-3200x2000.png"));
-        assert!(lock_picture_ok("/home/ana/Pictures/Wallpapers/Dunes at 5 pm.JPG"));
-        assert!(!lock_picture_ok("/home/ana/Videos/rain.mp4"), "a moving wallpaper: the colour");
-        assert!(!lock_picture_ok("/home/ana/Pictures/#1.png"), "'#' starts a comment in hyprlock's config");
-        assert!(!lock_picture_ok("/home/ana/$HOME.png"));
-        assert!(!lock_picture_ok("relative.png"));
+        assert!(lock_still_ok("/home/ana/.cache/waverunner/palette-walls/839aa78a-3200x2000.png"));
+        assert!(lock_still_ok("/home/ana/Pictures/Wallpapers/Dunes at 5 pm.JPG"));
+        assert!(!lock_still_ok("/home/ana/Videos/rain.mp4"), "a film is not a still");
+        assert!(lock_live_ok("/home/ana/Videos/rain.mp4") && lock_live_ok("/home/ana/Pictures/Wallpapers/cat.GIF"));
+        assert!(!lock_live_ok("/home/ana/Pictures/Wallpapers/cat.webp"), "ffmpeg cannot play an animated WebP");
+        assert!(!lock_still_ok("/home/ana/Pictures/#1.png") && !lock_live_ok("/home/ana/#1.gif"), "'#' starts a comment in hyprlock's config");
+        assert!(!lock_still_ok("/home/ana/$HOME.png"));
+        assert!(!lock_still_ok("relative.png"));
         assert_eq!(veil_colour(0.45, 0.0), "rgba(00000073)");
         assert_eq!(veil_colour(0.0, 0.2), "rgba(ffffff33)", "the light wash");
         assert_eq!(veil_colour(0.0, 0.0), "rgba(00000000)");

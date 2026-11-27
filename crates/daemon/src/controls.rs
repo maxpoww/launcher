@@ -2546,6 +2546,22 @@ const MAX_PICTURES: usize = 3 * crate::panel::TILES_PER_PAGE;
 
 /// The wallpapers the box will show, as paths (one look at the folder:
 /// quick enough for whoever asks).
+/// What the lock screen may stand on (Controls → Lock screen → A picture):
+/// the wallpapers' folder, stills and what moves — the lock screen plays a
+/// GIF or a film itself, with or without the desktop's film player.
+pub(crate) fn lock_pictures() -> Vec<std::path::PathBuf> {
+    let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(wallpaper_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.to_str().is_some_and(|s| crate::palette::lock_still_ok(s) || crate::palette::lock_live_ok(s)))
+        .collect();
+    found.sort();
+    found.truncate(MAX_PICTURES);
+    found
+}
+
 pub(crate) fn wallpaper_files() -> Vec<String> {
     if wallpaper_tool().is_none() {
         return Vec::new();

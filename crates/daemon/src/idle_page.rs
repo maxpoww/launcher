@@ -83,16 +83,40 @@ pub(crate) fn lock_view(view: &mut ControlView) {
     view.groups.push(on_off_of(Some("Ask the password when the computer starts"), "lock-start", at_start));
     // THE LOOK (Max, 2026-11-26: "the same BG as on the desktop… a controls
     // button for lockscreen"): what the lock screen stands on.
-    let plain = GolemSettings::load().lock_background.as_deref() == Some("colour");
+    let gs = GolemSettings::load();
+    let bg = gs.lock_background.as_deref().unwrap_or("wallpaper");
     view.groups.push(group_of(
         Some("Background"),
         "lock-bg",
-        vec![choice_of(tr("Your wallpaper"), !plain, "wallpaper"), choice_of(tr("Plain colour"), plain, "colour")],
+        vec![
+            choice_of(tr("Your wallpaper"), bg == "wallpaper", "wallpaper"),
+            choice_of(tr("A picture"), bg == "picture", "picture"),
+            choice_of(tr("Plain colour"), bg == "colour", "colour"),
+        ],
     ));
     if crate::launch::on_path("hyprlock") {
         view.groups.push(Group { buttons: true, ..group_of(None, "lock-now", vec![choice_of(tr("Lock now"), false, "now")]) });
     }
     phones_view(view);
+    // ITS OWN PICTURE (Max, 2026-11-26: "let me choose a different BG for
+    // the lock screen"): the wallpapers' folder, what moves too; last on
+    // the page, in the room left.
+    if bg == "picture" {
+        let found = crate::controls::lock_pictures();
+        if found.is_empty() {
+            view.groups.push(line_of(tr("Put pictures in Pictures/Wallpapers to choose one here.").to_owned()));
+        } else {
+            let choices = found
+                .iter()
+                .map(|p| {
+                    let path = p.to_string_lossy().into_owned();
+                    let name = p.file_stem().map(|s| s.to_string_lossy().replace(['-', '_'], " ")).unwrap_or_default();
+                    choice_of(name, gs.lock_picture.as_deref() == Some(path.as_str()), path)
+                })
+                .collect();
+            view.groups.push(Group { tiles: true, ..group_of(None, "lock-pic", choices) });
+        }
+    }
 }
 
 /// The switches' keys, a paired phone each (a group's key is fixed: the
@@ -183,7 +207,15 @@ pub(crate) fn apply(key: &str, value: &str) -> bool {
         "lock-now" => lock_now(),
         "lock-bg" => {
             GolemSettings::change(|s| {
-                s.lock_background = (value == "colour").then(|| "colour".to_owned());
+                s.lock_background = matches!(value, "colour" | "picture").then(|| value.to_owned());
+                s.store();
+            });
+            crate::palette::lock_screen_refresh();
+        }
+        "lock-pic" => {
+            GolemSettings::change(|s| {
+                s.lock_background = Some("picture".to_owned());
+                s.lock_picture = Some(value.to_owned());
                 s.store();
             });
             crate::palette::lock_screen_refresh();
