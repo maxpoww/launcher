@@ -2597,5 +2597,9 @@
  "Background": "Fundo",
  "Your wallpaper": "Seu papel de parede",
  "Plain colour": "Cor sólida",
- "A picture": "Uma imagem"
+ "A picture": "Uma imagem",
+ "Caps Lock is on": "Caps Lock ativado",
+ "Or touch the fingerprint reader": "Ou toque no leitor de digital",
+ "On the lock screen": "Na tela de bloqueio",
+ "Weather": "Clima"
 }

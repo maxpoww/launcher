@@ -64,6 +64,7 @@ mod record;
 mod mounts;
 mod logging;
 mod lighting;
+mod lock_notes;
 mod veil;
 mod look;
 mod diary;

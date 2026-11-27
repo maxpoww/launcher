@@ -536,6 +536,19 @@ pub(crate) struct GolemSettings {
     /// The lock screen's own picture (`lock_background` = "picture").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock_picture: Option<String>,
+    /// WHAT THE LOCK SCREEN SHOWS beyond the Standard's fixed parts (Controls
+    /// → Lock screen, "On the lock screen"; 2026-11-27, the study "The
+    /// Standard lock screen"): what plays, with its buttons, and the
+    /// notifications that came while locked (which app, how many; never their
+    /// text) — on unless turned off —, and the weather — off unless turned on
+    /// (it asks a service on the internet). Golem's `golem-lock-feed` reads
+    /// them from the lock screen's file (`palette::hyprlock_conf`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_media: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_notes: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_weather: Option<bool>,
     /// THE CLOCK in twelve hours (the bar's pill, `options.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock_12h: Option<bool>,
@@ -863,6 +876,9 @@ impl GolemSettings {
                 warn!("golem settings: the compositor refused {line}");
             }
         }
+        // (The lock screen names the layout after its field's word while
+        // there are two or more.)
+        crate::palette::lock_screen_refresh();
     }
 
     /// Put the saved input choices on the compositor and bring the

@@ -3514,10 +3514,14 @@ pub(crate) fn apply(key: &str, value: &str, zone: &mut ZonePick) -> Applied {
         k if k.starts_with("shots-") => {
             crate::shots_page::apply(k, value);
         }
-        "clock" => GolemSettings::change(|s| {
-            s.clock_12h = Some(value == "12");
-            s.store();
-        }),
+        "clock" => {
+            GolemSettings::change(|s| {
+                s.clock_12h = Some(value == "12");
+                s.store();
+            });
+            // (The lock screen's clock reads the same way.)
+            crate::palette::lock_screen_refresh();
+        }
         "app-volume" => {
             if let Some((id, level)) = value.split_once(':') {
                 if id.parse::<u64>().is_ok() && level.parse::<u8>().is_ok_and(|l| l <= 100) {

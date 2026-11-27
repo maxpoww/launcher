@@ -94,6 +94,20 @@ pub(crate) fn lock_view(view: &mut ControlView) {
             choice_of(tr("Plain colour"), bg == "colour", "colour"),
         ],
     ));
+    // WHAT IT SHOWS beyond the Standard's fixed parts (the clock and the day,
+    // whose computer, Caps Lock and the layout, the network and the battery,
+    // sleep; 2026-11-27, the study "The Standard lock screen"): each pill its
+    // own switch, lit = shown. The weather asks a service on the internet:
+    // off until chosen.
+    view.groups.push(group_of(
+        Some("On the lock screen"),
+        "lock-show",
+        vec![
+            choice_of(tr("Music"), gs.lock_media != Some(false), "media"),
+            choice_of(tr("Notifications"), gs.lock_notes != Some(false), "notes"),
+            choice_of(tr("Weather"), gs.lock_weather == Some(true), "weather"),
+        ],
+    ));
     if crate::launch::on_path("hyprlock") {
         view.groups.push(Group { buttons: true, ..group_of(None, "lock-now", vec![choice_of(tr("Lock now"), false, "now")]) });
     }
@@ -208,6 +222,18 @@ pub(crate) fn apply(key: &str, value: &str) -> bool {
         "lock-bg" => {
             GolemSettings::change(|s| {
                 s.lock_background = matches!(value, "colour" | "picture").then(|| value.to_owned());
+                s.store();
+            });
+            crate::palette::lock_screen_refresh();
+        }
+        "lock-show" => {
+            GolemSettings::change(|s| {
+                match value {
+                    "media" => s.lock_media = Some(s.lock_media == Some(false)),
+                    "notes" => s.lock_notes = Some(s.lock_notes == Some(false)),
+                    "weather" => s.lock_weather = Some(s.lock_weather != Some(true)),
+                    _ => return,
+                }
                 s.store();
             });
             crate::palette::lock_screen_refresh();

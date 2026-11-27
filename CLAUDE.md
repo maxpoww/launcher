@@ -473,6 +473,15 @@ The big daemon files are cohesive but long — go straight to the function:
   snapping, then the still fades out (`wp_alpha_modifier_v1`). The still's size at the NEW scale
   is committed just before the change so it never shows magnified. Any failure → the change is
   made bare; the still cannot outlive 2 s. `App::dissolve(output, new_scale, then)`.
+- `lock_notes.rs` + `palette::lock_face` — THE STANDARD LOCK SCREEN's dock side (2026-11-27; the study "The Standard
+  lock screen"; the lock itself is Golem's `home/idle.nix` + `golem-lock-feed.sh`): every notification that arrives is
+  noted as `<ms>\t<app>` (`notif::app_shown`; never its text; not an echo, a quiet app's or a transient one) in
+  `$XDG_RUNTIME_DIR/golem/notified`, the newest 100, and the lock screen counts those since it locked; the lock's file
+  (`hyprlock.conf`) also carries its words in the owner's language (`$golem_caps`, `$golem_sleep`, `$golem_fp`), the
+  clock's 12/24 (`$golem_time`), the layout after the field's word while there are two or more (`$golem_layout`), the
+  switches of Controls → Lock screen → "On the lock screen" (Music · Notifications on, Weather off: `lock_media`,
+  `lock_notes`, `lock_weather` in settings.json; each pill its own switch) and the locale for the day (`$golem_locale`).
+  A keyboard, clock or language change writes it again (`lock_screen_refresh`).
 - `kit.rs` — THE KIT (Max, 2026-11-05: "quiero full consistencia"; the sheet
   https://claude.ai/artifact/QSig7uAfBuGvzASySGNNEg): one form per job for every surface but the card —
   the switch (36 × 20, the accent when on, centred, the row switches it), the row under the pointer (the

@@ -2597,5 +2597,9 @@
  "Background": "Arrière-plan",
  "Your wallpaper": "Votre fond d'écran",
  "Plain colour": "Couleur unie",
- "A picture": "Une image"
+ "A picture": "Une image",
+ "Caps Lock is on": "Verr. Maj activé",
+ "Or touch the fingerprint reader": "Ou touchez le lecteur d’empreintes",
+ "On the lock screen": "Sur l’écran de verrouillage",
+ "Weather": "Météo"
 }

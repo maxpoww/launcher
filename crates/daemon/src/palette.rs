@@ -2782,7 +2782,63 @@ fn foot_ini(t: &Theme) -> String {
 /// a missing file still locks — in Golem's own colours and English). The
 /// password field's empty word is the shell's language's.
 fn hyprlock_conf(t: &Theme) -> String {
-    hyprlock_conf_with(t, &lock_back())
+    hyprlock_conf_with(t, &lock_back(), &lock_face())
+}
+
+/// THE STANDARD LOCK SCREEN'S WORDS AND SWITCHES (2026-11-27; the study "The
+/// Standard lock screen"): what the lock screen says in the owner's language,
+/// how its clock reads, and what Golem's `golem-lock-feed` shows (it reads
+/// these lines back from the same file).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LockFace {
+    pub caps: String,
+    pub sleep: String,
+    pub finger: String,
+    /// After the field's word while the keyboard has two layouts or more.
+    pub layout: bool,
+    pub twelve: bool,
+    pub media: bool,
+    pub notes: bool,
+    pub weather: bool,
+    /// The locale the day is written in (`es_AR.UTF-8`); empty = the session's.
+    pub locale: String,
+}
+
+impl Default for LockFace {
+    fn default() -> Self {
+        Self {
+            caps: "Caps Lock is on".into(),
+            sleep: "Sleep".into(),
+            finger: "Or touch the fingerprint reader".into(),
+            layout: false,
+            twelve: false,
+            media: true,
+            notes: true,
+            weather: false,
+            locale: String::new(),
+        }
+    }
+}
+
+pub(crate) fn lock_face() -> LockFace {
+    let s = crate::display::GolemSettings::load();
+    let tr = |w: &'static str| crate::i18n::tr(w).to_owned();
+    LockFace {
+        caps: tr("Caps Lock is on"),
+        sleep: tr("Sleep"),
+        finger: tr("Or touch the fingerprint reader"),
+        layout: s.keyboard.as_ref().is_some_and(|k| k.layout.contains(',')),
+        twelve: s.clock_12h == Some(true),
+        media: s.lock_media != Some(false),
+        notes: s.lock_notes != Some(false),
+        weather: s.lock_weather == Some(true),
+        locale: s
+            .language
+            .clone()
+            .filter(|l| crate::controls::shell_only(l).is_none())
+            .or_else(|| std::env::var("LANG").ok())
+            .unwrap_or_default(),
+    }
 }
 
 /// THE LOCK SCREEN'S BACKGROUND (Max, 2026-11-26: "the same BG as on the
@@ -2898,15 +2954,30 @@ pub(crate) fn veil_colour(dark: f32, white: f32) -> String {
     }
 }
 
-fn hyprlock_conf_with(t: &Theme, back: &LockBack) -> String {
+/// One line for hyprlang: nothing it reads as a comment or a variable, no
+/// line break; and nothing Pango reads as markup.
+fn lock_words(w: &str) -> String {
+    w.chars()
+        .filter(|c| !matches!(c, '#' | '$' | '\n' | '\r'))
+        .collect::<String>()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn hyprlock_conf_with(t: &Theme, back: &LockBack, face: &LockFace) -> String {
     let rgb = |c: Rgb| format!("rgb({}, {}, {})", c[0], c[1], c[2]);
-    // (One line, nothing hyprlang reads as a comment or another variable.)
-    let word: String = crate::i18n::tr("Password").chars().filter(|c| !matches!(c, '#' | '$' | '\n' | '\r')).collect();
+    let word = lock_words(crate::i18n::tr("Password"));
+    let on = |b: bool| if b { 1 } else { 0 };
+    let locale: String = face.locale.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-' | '@')).collect();
     format!(
         "# Golem's palette ({}), written by the dock.\n\
          $golem_bg = {}\n$golem_surface = {}\n$golem_ink = {}\n$golem_accent = {}\n$golem_danger = {}\n\
          $golem_password = {}\n$golem_rounding = {}\n\
-         $golem_wallpaper = {}\n$golem_wallpaper_live = {}\n$golem_veil = {}\n",
+         $golem_wallpaper = {}\n$golem_wallpaper_live = {}\n$golem_veil = {}\n\
+         $golem_warn = {}\n$golem_time = {}\n$golem_layout = {}\n\
+         $golem_caps = {}\n$golem_sleep = {}\n$golem_fp = {}\n\
+         $golem_lock_media = {}\n$golem_lock_notes = {}\n$golem_lock_weather = {}\n$golem_locale = {}\n",
         t.name,
         rgb(t.bg()),
         rgb(t.raised()),
@@ -2920,6 +2991,17 @@ fn hyprlock_conf_with(t: &Theme, back: &LockBack) -> String {
         back.path,
         back.live,
         back.veil,
+        rgb(t.c[0x0A]),
+        if face.twelve { "$TIME12" } else { "$TIME" },
+        // (hyprlock writes the layout's name where `$LAYOUT` stands.)
+        if face.layout { "<span alpha='55%'>  ·  $LAYOUT</span>" } else { "" },
+        lock_words(&face.caps),
+        lock_words(&face.sleep),
+        lock_words(&face.finger),
+        on(face.media),
+        on(face.notes),
+        on(face.weather),
+        locale,
     )
 }
 
@@ -5103,14 +5185,14 @@ mod tests {
         assert!(gtk4_css(&t).contains("--accent-bg-color: #ffbe98;"));
         assert!(gtk4_css(&t).contains("@media (prefers-color-scheme: dark)"));
         let plain = LockBack::plain();
-        assert!(hyprlock_conf_with(&t, &plain).contains("$golem_accent = rgb(255, 190, 152)"));
-        assert!(hyprlock_conf_with(&t, &plain).contains("$golem_password = Password\n"));
+        assert!(hyprlock_conf_with(&t, &plain, &LockFace::default()).contains("$golem_accent = rgb(255, 190, 152)"));
+        assert!(hyprlock_conf_with(&t, &plain, &LockFace::default()).contains("$golem_password = Password\n"));
         // No picture: an empty path (hyprlock draws the colour) and no veil.
-        assert!(hyprlock_conf_with(&t, &plain).contains("$golem_wallpaper = \n$golem_wallpaper_live = \n$golem_veil = rgba(00000000)\n"));
+        assert!(hyprlock_conf_with(&t, &plain, &LockFace::default()).contains("$golem_wallpaper = \n$golem_wallpaper_live = \n$golem_veil = rgba(00000000)\n"));
         let back = LockBack { path: "/home/ana/Pictures/Wallpapers/dunes.jpg".into(), live: String::new(), veil: veil_colour(0.45, 0.0) };
-        assert!(hyprlock_conf_with(&t, &back).contains("$golem_wallpaper = /home/ana/Pictures/Wallpapers/dunes.jpg\n$golem_wallpaper_live = \n$golem_veil = rgba(00000073)\n"));
+        assert!(hyprlock_conf_with(&t, &back, &LockFace::default()).contains("$golem_wallpaper = /home/ana/Pictures/Wallpapers/dunes.jpg\n$golem_wallpaper_live = \n$golem_veil = rgba(00000073)\n"));
         let film = LockBack { path: "/home/ana/.cache/waverunner/lock-posters/ab.png".into(), live: "/home/ana/Pictures/Wallpapers/rain.mp4".into(), veil: veil_colour(0.0, 0.0) };
-        assert!(hyprlock_conf_with(&t, &film).contains("$golem_wallpaper_live = /home/ana/Pictures/Wallpapers/rain.mp4\n"));
+        assert!(hyprlock_conf_with(&t, &film, &LockFace::default()).contains("$golem_wallpaper_live = /home/ana/Pictures/Wallpapers/rain.mp4\n"));
         let qt = qt_scheme(&t);
         assert_eq!(qt.lines().nth(1).unwrap().split(", ").count(), 22);
         let qt5 = qt5_scheme(&t);
@@ -5150,6 +5232,34 @@ mod tests {
         assert_eq!(json["web_bg"], "#1d2026");
         let nvim = nvim_lua(&t);
         assert!(nvim.contains("base09 = '#ffbe98',") && nvim.contains("vim.o.background = 'dark'"));
+    }
+
+    #[test]
+    fn the_lock_screen_s_words_and_switches_are_lines_hyprlang_and_pango_take() {
+        let t = resolve(&golem_choice(), true);
+        let back = LockBack::plain();
+        let base = hyprlock_conf_with(&t, &back, &LockFace::default());
+        // The Standard's own: what plays and the notifications on, the weather off.
+        assert!(base.contains("$golem_lock_media = 1\n$golem_lock_notes = 1\n$golem_lock_weather = 0\n"));
+        assert!(base.contains("$golem_time = $TIME\n$golem_layout = \n"));
+        let face = LockFace {
+            caps: "Bloq Mayús <on> & #1".into(),
+            layout: true,
+            twelve: true,
+            weather: true,
+            locale: "es_AR.UTF-8; rm -rf".into(),
+            ..LockFace::default()
+        };
+        let conf = hyprlock_conf_with(&t, &back, &face);
+        assert!(conf.contains("$golem_caps = Bloq Mayús &lt;on&gt; &amp; 1\n"), "{conf}");
+        assert!(conf.contains("$golem_time = $TIME12\n"));
+        assert!(conf.contains("$golem_layout = <span alpha='55%'>  ·  $LAYOUT</span>\n"));
+        assert!(conf.contains("$golem_lock_weather = 1\n"));
+        assert!(conf.contains("$golem_locale = es_AR.UTF-8rm-rf\n"), "{conf}");
+        // Every line one variable.
+        for line in conf.lines().filter(|l| !l.starts_with('#')) {
+            assert!(line.starts_with("$golem_") && line.contains(" = "), "{line}");
+        }
     }
 
     #[test]

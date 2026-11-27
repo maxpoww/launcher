@@ -738,6 +738,12 @@ impl App {
                             if quiet {
                                 quiet_read |= self.notif.read_ms.insert(n.timestamp_ms);
                             }
+                            // The lock screen counts it (which app, never what
+                            // it says; not an echo, a quiet app's or a passing
+                            // bar).
+                            if !echo && !quiet && n.transient != Some(true) {
+                                crate::lock_notes::arrived(&app_shown(n));
+                            }
                             self.notif.history.insert(0, n.clone());
                             arrived = true;
                             changed = true;
