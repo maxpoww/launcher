@@ -2794,6 +2794,8 @@ pub(crate) struct LockFace {
     pub caps: String,
     pub sleep: String,
     pub finger: String,
+    /// The curtain's line: "Press any key to unlock".
+    pub hint: String,
     /// After the field's word while the keyboard has two layouts or more.
     pub layout: bool,
     pub twelve: bool,
@@ -2810,6 +2812,7 @@ impl Default for LockFace {
             caps: "Caps Lock is on".into(),
             sleep: "Sleep".into(),
             finger: "Or touch the fingerprint reader".into(),
+            hint: "Press any key to unlock".into(),
             layout: false,
             twelve: false,
             media: true,
@@ -2827,6 +2830,7 @@ pub(crate) fn lock_face() -> LockFace {
         caps: tr("Caps Lock is on"),
         sleep: tr("Sleep"),
         finger: tr("Or touch the fingerprint reader"),
+        hint: tr("Press any key to unlock"),
         layout: s.keyboard.as_ref().is_some_and(|k| k.layout.contains(',')),
         twelve: s.clock_12h == Some(true),
         media: s.lock_media != Some(false),
@@ -2969,6 +2973,9 @@ fn hyprlock_conf_with(t: &Theme, back: &LockBack, face: &LockFace) -> String {
     let rgb = |c: Rgb| format!("rgb({}, {}, {})", c[0], c[1], c[2]);
     let word = lock_words(crate::i18n::tr("Password"));
     let on = |b: bool| if b { 1 } else { 0 };
+    // The card: the boxes' surface, see-through (the hex form: hyprlang reads
+    // the comma form's alpha with the locale), square with every corner square.
+    let card = format!("rgba({}99)", hex(t.raised()));
     let locale: String = face.locale.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-' | '@')).collect();
     format!(
         "# Golem's palette ({}), written by the dock.\n\
@@ -2976,7 +2983,8 @@ fn hyprlock_conf_with(t: &Theme, back: &LockBack, face: &LockFace) -> String {
          $golem_password = {}\n$golem_rounding = {}\n\
          $golem_wallpaper = {}\n$golem_wallpaper_live = {}\n$golem_veil = {}\n\
          $golem_warn = {}\n$golem_time = {}\n$golem_layout = {}\n\
-         $golem_caps = {}\n$golem_sleep = {}\n$golem_fp = {}\n\
+         $golem_caps = {}\n$golem_sleep = {}\n$golem_fp = {}\n$golem_hint = {}\n\
+         $golem_card = {}\n$golem_card_rounding = {}\n\
          $golem_lock_media = {}\n$golem_lock_notes = {}\n$golem_lock_weather = {}\n$golem_locale = {}\n",
         t.name,
         rgb(t.bg()),
@@ -2998,6 +3006,9 @@ fn hyprlock_conf_with(t: &Theme, back: &LockBack, face: &LockFace) -> String {
         lock_words(&face.caps),
         lock_words(&face.sleep),
         lock_words(&face.finger),
+        lock_words(&face.hint),
+        card,
+        if crate::corners::apps_corners().all { 0 } else { 22 },
         on(face.media),
         on(face.notes),
         on(face.weather),
@@ -5242,6 +5253,10 @@ mod tests {
         // The Standard's own: what plays and the notifications on, the weather off.
         assert!(base.contains("$golem_lock_media = 1\n$golem_lock_notes = 1\n$golem_lock_weather = 0\n"));
         assert!(base.contains("$golem_time = $TIME\n$golem_layout = \n"));
+        assert!(base.contains("$golem_hint = Press any key to unlock\n"));
+        assert!(base.contains("$golem_card_rounding = 22\n") || base.contains("$golem_card_rounding = 0\n"));
+        let card = base.lines().find(|l| l.starts_with("$golem_card = ")).unwrap();
+        assert!(card.starts_with("$golem_card = rgba(") && card.ends_with("99)") && card.len() == "$golem_card = rgba(rrggbbaa)".len(), "{card}");
         let face = LockFace {
             caps: "Bloq Mayús <on> & #1".into(),
             layout: true,
