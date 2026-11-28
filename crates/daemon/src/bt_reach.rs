@@ -256,8 +256,10 @@ struct Worker {
     leaving: bool,
     /// The last reason BlueZ gave for each device's disconnect.
     reasons: HashMap<String, String>,
-    /// Disconnects to judge: (when, path).
-    drops: Vec<(Instant, String)>,
+    /// Disconnects to judge: (when, path, whether the computer was leaving
+    /// as it happened — a disconnect made on the way to sleep may only be
+    /// judged after the wake).
+    drops: Vec<(Instant, String, bool)>,
     /// Connect banners to show: (when, path, the output before).
     banners: Vec<(Instant, String, Option<Sink>)>,
     /// Leave banners to show: (when, title).
@@ -396,7 +398,7 @@ impl Worker {
         let far = Instant::now() + Duration::from_secs(3600);
         self.drops
             .iter()
-            .map(|(t, _)| *t)
+            .map(|(t, _, _)| *t)
             .chain(self.banners.iter().map(|(t, _, _)| *t))
             .chain(self.lefts.iter().map(|(t, _)| *t))
             .min()
@@ -456,6 +458,11 @@ impl Worker {
         let was = dev.clone();
         apply_device(dev, changed);
         let now = dev.clone();
+        // (A search sends a signal-strength change many times a second:
+        // nothing the lists show.)
+        if now == was {
+            return;
+        }
         self.publish();
         if now.paired && !was.paired {
             self.tidy_name(path).await;
@@ -463,12 +470,12 @@ impl Worker {
         if now.connected && !was.connected {
             self.on_connect(&now).await;
         } else if !now.connected && was.connected {
-            self.drops.push((Instant::now() + DECIDE, path.to_owned()));
+            self.drops.push((Instant::now() + DECIDE, path.to_owned(), self.leaving || !self.powered));
         }
     }
 
     async fn on_connect(&mut self, d: &Dev) {
-        self.drops.retain(|(_, p)| p != &d.path);
+        self.drops.retain(|(_, p, _)| p != &d.path);
         self.reasons.remove(&d.path);
         if d.reachable() && self.file.reach.insert(d.address.clone()) {
             self.file.save();
@@ -559,10 +566,10 @@ impl Worker {
 
     async fn on_timers(&mut self) {
         let now = Instant::now();
-        let (due, rest): (Vec<_>, Vec<_>) = self.drops.drain(..).partition(|(t, _)| *t <= now);
+        let (due, rest): (Vec<_>, Vec<_>) = self.drops.drain(..).partition(|(t, _, _)| *t <= now);
         self.drops = rest;
-        for (_, path) in due {
-            self.judge_drop(&path).await;
+        for (_, path, was_leaving) in due {
+            self.judge_drop(&path, was_leaving).await;
         }
         let (due, rest): (Vec<_>, Vec<_>) = self.banners.drain(..).partition(|(t, _, _)| *t <= now);
         self.banners = rest;
@@ -581,7 +588,7 @@ impl Worker {
         }
     }
 
-    async fn judge_drop(&mut self, path: &str) {
+    async fn judge_drop(&mut self, path: &str, was_leaving: bool) {
         let reason = self.reasons.remove(path).unwrap_or_default();
         let Some(d) = self.devs.get(path).cloned() else {
             return;
@@ -589,7 +596,7 @@ impl Worker {
         if d.connected {
             return;
         }
-        let computer_left = self.leaving || !self.powered;
+        let computer_left = was_leaving || self.leaving || !self.powered;
         let (forget, say) = judge(&reason, computer_left);
         info!("bt reach: {} left ({}){}", d.name, if reason.is_empty() { "no reason" } else { &reason }, if forget { ", not to be reached" } else { "" });
         if forget && self.file.reach.remove(&d.address) {
