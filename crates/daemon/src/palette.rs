@@ -2884,7 +2884,7 @@ pub(crate) fn lock_back() -> LockBack {
     if lock_live_ok(&file) {
         // (Reduce motion: its first frame only.)
         let still = lock_poster(&file).unwrap_or_default();
-        let live = if s.reduce_motion == Some(true) { String::new() } else { file };
+        let live = if s.reduce_motion == Some(true) { String::new() } else { lock_film(&file) };
         if still.is_empty() && live.is_empty() {
             return LockBack::plain();
         }
@@ -2936,6 +2936,150 @@ fn lock_sized(file: &str) -> Option<String> {
 /// Over a megabyte: a photo bigger than any screen, or one hard to read.
 fn lock_too_big(len: u64) -> bool {
     len > 1_000_000
+}
+
+/// THE LOCK'S COPY OF A FILM (2026-11-28, Max: "it should be instant").
+/// Golem's hyprlock plays a film at most 1280 px on its longer side, so a 4K
+/// one is decoded whole only to be made small: its first frame came 220-350
+/// ms after its start on Max's laptop (a 1080p one: ~70 ms), the lock waited
+/// that long, and the decoding cost a laptop's battery all night. A film
+/// much bigger than the lock plays it, or in a form not every graphics chip
+/// decodes (HEVC, AV1, VP9), gets a copy of the lock's size in H.264 at 30
+/// frames a second — made once, in the background at the lowest priority
+/// (a 4K film takes a while: the lock plays the film itself meanwhile), and
+/// the lock's file is written again once it is there. A small H.264 film
+/// (and a GIF) is played as it is.
+fn lock_film(file: &str) -> String {
+    if ext_of(file).as_deref() == Some("gif") {
+        return file.to_owned();
+    }
+    let (w, h) = crate::display::wallpaper_size().unwrap_or((2560, 1600));
+    let plan = lock_film_plan(w, h);
+    let Some((copy, asis)) = lock_film_names(file, plan) else {
+        return file.to_owned();
+    };
+    if copy.is_file() {
+        return copy.to_string_lossy().into_owned();
+    }
+    if asis.exists() {
+        return file.to_owned();
+    }
+    static MAKING: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+    {
+        let mut making = MAKING.lock().unwrap_or_else(|e| e.into_inner());
+        if making.contains(&copy) {
+            return file.to_owned();
+        }
+        making.push(copy.clone());
+    }
+    let (file_owned, copy_owned) = (file.to_owned(), copy.clone());
+    let spawned = std::thread::Builder::new().name("lock-film".into()).spawn(move || {
+        let made = lock_film_make(&file_owned, plan, &copy_owned, &asis);
+        MAKING.lock().unwrap_or_else(|e| e.into_inner()).retain(|c| c != &copy_owned);
+        if made {
+            lock_screen_refresh();
+        }
+    });
+    if let Err(e) = spawned {
+        warn!("lock screen: no thread for a film's copy: {e}");
+        MAKING.lock().unwrap_or_else(|e| e.into_inner()).retain(|c| c != &copy);
+    }
+    file.to_owned()
+}
+
+/// The frames the lock plays on the biggest screen: its shape, at most 1280
+/// px on the longer side, each side even (hyprlock's own plan).
+fn lock_film_plan(w: u32, h: u32) -> (u32, u32) {
+    let long = w.max(h).max(1);
+    let s = if long > 1280 { 1280.0 / f64::from(long) } else { 1.0 };
+    let even = |x: u32| ((f64::from(x) * s).round() as u32).max(2) & !1;
+    (even(w), even(h))
+}
+
+/// A film the lock should have its own copy of: one not every chip decodes,
+/// or more than three times the pixels covering the lock's frames needs.
+fn lock_film_wants_copy(codec: &str, fw: u32, fh: u32, plan: (u32, u32)) -> bool {
+    if codec != "h264" {
+        return true;
+    }
+    let (pw, ph) = (f64::from(plan.0), f64::from(plan.1));
+    let cover = (pw / f64::from(fw.max(1))).max(ph / f64::from(fh.max(1)));
+    let needed = (f64::from(fw) * cover) * (f64::from(fh) * cover);
+    f64::from(fw) * f64::from(fh) > 3.0 * needed
+}
+
+/// The copy's name, and the mark of a film taken as it is (named by the
+/// file's path, size and time and the lock's frames).
+fn lock_film_names(file: &str, plan: (u32, u32)) -> Option<(PathBuf, PathBuf)> {
+    use std::hash::{Hash, Hasher};
+    let meta = std::fs::metadata(file).ok()?;
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    (file, meta.len(), meta.modified().ok(), "film", plan).hash(&mut hash);
+    let dir = PathBuf::from(std::env::var("HOME").ok()?).join(".cache/waverunner/lock-posters");
+    let k = hash.finish();
+    Some((dir.join(format!("{k:016x}.mp4")), dir.join(format!("{k:016x}.asis"))))
+}
+
+/// Made (true), or marked as taken as it is / not made (false).
+fn lock_film_make(file: &str, plan: (u32, u32), copy: &Path, asis: &Path) -> bool {
+    let Some(dir) = copy.parent() else { return false };
+    if std::fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let probe = std::process::Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0", file])
+        .stdin(std::process::Stdio::null())
+        .output();
+    let line = probe.ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned()).unwrap_or_default();
+    let mut f = line.split(',');
+    let (codec, fw, fh) = (f.next().unwrap_or(""), f.next().and_then(|x| x.parse().ok()), f.next().and_then(|x| x.parse().ok()));
+    let (Some(fw), Some(fh)) = (fw, fh) else {
+        // (Not known: played as it is, not asked again.)
+        let _ = std::fs::write(asis, b"");
+        return false;
+    };
+    if !lock_film_wants_copy(codec, fw, fh, plan) {
+        let _ = std::fs::write(asis, b"");
+        return false;
+    }
+    let (pw, ph) = plan;
+    // Cover the lock's frames, keep the shape, never enlarge; even sides.
+    let scale = format!(
+        "scale='if(gt(iw*{ph},ih*{pw}),-2,min(iw,{pw}))':'if(gt(iw*{ph},ih*{pw}),min(ih,{ph}),-2)',fps=30"
+    );
+    let part = copy.with_extension("part.mp4");
+    let started = std::time::Instant::now();
+    let made = std::process::Command::new("nice")
+        .args(["-n", "19", "ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", file, "-map", "0:v:0", "-an", "-sn", "-vf", &scale])
+        .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-g", "30", "-movflags", "+faststart"])
+        .arg(&part)
+        .stdin(std::process::Stdio::null())
+        .output();
+    if !made.is_ok_and(|o| o.status.success()) || std::fs::rename(&part, copy).is_err() {
+        let _ = std::fs::remove_file(&part);
+        let _ = std::fs::write(asis, b"");
+        warn!("lock screen: no copy of the film {file:?}; it plays as it is");
+        return false;
+    }
+    info!("lock screen: the film {file:?} ({codec} {fw}x{fh}) has its copy for the lock in {:.1} s", started.elapsed().as_secs_f32());
+    lock_film_prune(dir, copy);
+    true
+}
+
+/// The lock's film copies kept: the four newest besides the one just made.
+fn lock_film_prune(dir: &Path, keep: &Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut films: Vec<(std::time::SystemTime, PathBuf)> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "mp4") && p != keep && !p.to_string_lossy().ends_with(".part.mp4"))
+        .filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p)))
+        .collect();
+    films.sort();
+    let n = films.len();
+    for (_, p) in films.into_iter().take(n.saturating_sub(4)) {
+        let _ = std::fs::remove_file(p);
+    }
 }
 
 /// The lock screen's copy of a picture (`ffmpeg`, once, into the cache —
@@ -5288,6 +5432,16 @@ mod tests {
     fn only_a_big_picture_gets_the_lock_screen_s_own_copy() {
         // (The MacBook's 12.8 MB photo held its lock 1.3 s; a palette card
         // or a screen-sized JPEG is read in a moment.)
+        // The lock's film frames (hyprlock's plan) and which films get a copy.
+        assert_eq!(lock_film_plan(3200, 2000), (1280, 800));
+        assert_eq!(lock_film_plan(1440, 900), (1280, 800));
+        assert_eq!(lock_film_plan(2160, 3840), (720, 1280), "a turned screen: the longer side");
+        assert_eq!(lock_film_plan(1280, 800), (1280, 800));
+        assert!(lock_film_wants_copy("h264", 3840, 2160, (1280, 800)), "a 4K film");
+        assert!(!lock_film_wants_copy("h264", 1920, 1080, (1280, 800)), "a 1080p film plays as it is");
+        assert!(lock_film_wants_copy("hevc", 1920, 1080, (1280, 800)), "not every chip decodes HEVC");
+        assert!(lock_film_wants_copy("av1", 1280, 720, (1280, 800)));
+        assert!(!lock_film_wants_copy("h264", 1280, 720, (1280, 800)));
         assert!(lock_too_big(12_872_071));
         assert!(!lock_too_big(300_000));
         assert!(!lock_too_big(1_000_000));
