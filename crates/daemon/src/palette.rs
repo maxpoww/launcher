@@ -3006,9 +3006,15 @@ fn hyprlock_conf_with(t: &Theme, back: &LockBack, face: &LockFace) -> String {
     let rgb = |c: Rgb| format!("rgb({}, {}, {})", c[0], c[1], c[2]);
     let word = lock_words(crate::i18n::tr("Password"));
     let on = |b: bool| if b { 1 } else { 0 };
-    // The card: the boxes' surface, see-through (the hex form: hyprlang reads
-    // the comma form's alpha with the locale), square with every corner square.
-    let card = format!("rgba({}99)", hex(t.raised()));
+    // THE CARD, GLASS (Max, 2026-11-27: "2, the glass"): white, nearly clear
+    // on the dark look and milky on the light, a hair of an edge; its field a
+    // faint well. (The hex form: hyprlang reads the comma form's alpha with
+    // the locale.) Square with every corner square.
+    let (card, card_edge, field_fill, field_edge) = if t.dark {
+        ("rgba(ffffff14)", "rgba(ffffff2e)", "rgba(0000002e)", "rgba(ffffff38)")
+    } else {
+        ("rgba(ffffff8c)", "rgba(00000014)", "rgba(0000000d)", "rgba(00000024)")
+    };
     let locale: String = face.locale.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-' | '@')).collect();
     format!(
         "# Golem's palette ({}), written by the dock.\n\
@@ -3017,7 +3023,8 @@ fn hyprlock_conf_with(t: &Theme, back: &LockBack, face: &LockFace) -> String {
          $golem_wallpaper = {}\n$golem_wallpaper_live = {}\n$golem_veil = {}\n\
          $golem_warn = {}\n$golem_time = {}\n$golem_layout = {}\n\
          $golem_caps = {}\n$golem_sleep = {}\n$golem_fp = {}\n$golem_hint = {}\n\
-         $golem_card = {}\n$golem_card_rounding = {}\n\
+         $golem_card = {}\n$golem_card_edge = {}\n$golem_card_rounding = {}\n\
+         $golem_field_fill = {}\n$golem_field_edge = {}\n\
          $golem_lock_media = {}\n$golem_lock_notes = {}\n$golem_lock_weather = {}\n$golem_locale = {}\n",
         t.name,
         rgb(t.bg()),
@@ -3041,7 +3048,10 @@ fn hyprlock_conf_with(t: &Theme, back: &LockBack, face: &LockFace) -> String {
         lock_words(&face.finger),
         lock_words(&face.hint),
         card,
-        if crate::corners::apps_corners().all { 0 } else { 22 },
+        card_edge,
+        if crate::corners::apps_corners().all { 0 } else { 28 },
+        field_fill,
+        field_edge,
         on(face.media),
         on(face.notes),
         on(face.weather),
@@ -5296,9 +5306,12 @@ mod tests {
         assert!(base.contains("$golem_lock_media = 1\n$golem_lock_notes = 1\n$golem_lock_weather = 0\n"));
         assert!(base.contains("$golem_time = $TIME\n$golem_layout = \n"));
         assert!(base.contains("$golem_hint = Press any key to unlock\n"));
-        assert!(base.contains("$golem_card_rounding = 22\n") || base.contains("$golem_card_rounding = 0\n"));
-        let card = base.lines().find(|l| l.starts_with("$golem_card = ")).unwrap();
-        assert!(card.starts_with("$golem_card = rgba(") && card.ends_with("99)") && card.len() == "$golem_card = rgba(rrggbbaa)".len(), "{card}");
+        assert!(base.contains("$golem_card_rounding = 28\n") || base.contains("$golem_card_rounding = 0\n"));
+        // The glass: hex colours (the comma form's alpha is read with the locale).
+        for key in ["$golem_card = ", "$golem_card_edge = ", "$golem_field_fill = ", "$golem_field_edge = "] {
+            let line = base.lines().find(|l| l.starts_with(key)).unwrap();
+            assert!(line[key.len()..].starts_with("rgba(") && line.len() == key.len() + "rgba(rrggbbaa)".len(), "{line}");
+        }
         let face = LockFace {
             caps: "Bloq Mayús <on> & #1".into(),
             layout: true,
