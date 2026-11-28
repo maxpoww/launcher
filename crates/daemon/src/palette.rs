@@ -3023,7 +3023,7 @@ fn hyprlock_conf_with(t: &Theme, back: &LockBack, face: &LockFace) -> String {
          $golem_wallpaper = {}\n$golem_wallpaper_live = {}\n$golem_veil = {}\n\
          $golem_warn = {}\n$golem_time = {}\n$golem_layout = {}\n\
          $golem_caps = {}\n$golem_sleep = {}\n$golem_fp = {}\n$golem_hint = {}\n\
-         $golem_card = {}\n$golem_card_edge = {}\n$golem_card_rounding = {}\n\
+         $golem_glass = {}\n$golem_glass_edge = {}\n$golem_glass_rounding = {}\n\
          $golem_field_fill = {}\n$golem_field_edge = {}\n\
          $golem_lock_media = {}\n$golem_lock_notes = {}\n$golem_lock_weather = {}\n$golem_locale = {}\n",
         t.name,
@@ -5306,9 +5306,9 @@ mod tests {
         assert!(base.contains("$golem_lock_media = 1\n$golem_lock_notes = 1\n$golem_lock_weather = 0\n"));
         assert!(base.contains("$golem_time = $TIME\n$golem_layout = \n"));
         assert!(base.contains("$golem_hint = Press any key to unlock\n"));
-        assert!(base.contains("$golem_card_rounding = 28\n") || base.contains("$golem_card_rounding = 0\n"));
+        assert!(base.contains("$golem_glass_rounding = 28\n") || base.contains("$golem_glass_rounding = 0\n"));
         // The glass: hex colours (the comma form's alpha is read with the locale).
-        for key in ["$golem_card = ", "$golem_card_edge = ", "$golem_field_fill = ", "$golem_field_edge = "] {
+        for key in ["$golem_glass = ", "$golem_glass_edge = ", "$golem_field_fill = ", "$golem_field_edge = "] {
             let line = base.lines().find(|l| l.starts_with(key)).unwrap();
             assert!(line[key.len()..].starts_with("rgba(") && line.len() == key.len() + "rgba(rrggbbaa)".len(), "{line}");
         }
