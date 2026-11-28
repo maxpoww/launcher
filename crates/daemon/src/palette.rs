@@ -2801,7 +2801,6 @@ pub(crate) struct LockFace {
     pub twelve: bool,
     pub media: bool,
     pub notes: bool,
-    pub weather: bool,
     /// The locale the day is written in (`es_AR.UTF-8`); empty = the session's.
     pub locale: String,
 }
@@ -2817,7 +2816,6 @@ impl Default for LockFace {
             twelve: false,
             media: true,
             notes: true,
-            weather: false,
             locale: String::new(),
         }
     }
@@ -2835,7 +2833,6 @@ pub(crate) fn lock_face() -> LockFace {
         twelve: s.clock_12h == Some(true),
         media: s.lock_media != Some(false),
         notes: s.lock_notes != Some(false),
-        weather: s.lock_weather == Some(true),
         locale: s
             .language
             .clone()
@@ -3025,7 +3022,7 @@ fn hyprlock_conf_with(t: &Theme, back: &LockBack, face: &LockFace) -> String {
          $golem_caps = {}\n$golem_sleep = {}\n$golem_fp = {}\n$golem_hint = {}\n\
          $golem_glass = {}\n$golem_glass_edge = {}\n$golem_glass_rounding = {}\n\
          $golem_field_fill = {}\n$golem_field_edge = {}\n\
-         $golem_lock_media = {}\n$golem_lock_notes = {}\n$golem_lock_weather = {}\n$golem_locale = {}\n",
+         $golem_lock_media = {}\n$golem_lock_notes = {}\n$golem_locale = {}\n",
         t.name,
         rgb(t.bg()),
         rgb(t.raised()),
@@ -3054,7 +3051,6 @@ fn hyprlock_conf_with(t: &Theme, back: &LockBack, face: &LockFace) -> String {
         field_edge,
         on(face.media),
         on(face.notes),
-        on(face.weather),
         locale,
     )
 }
@@ -5302,8 +5298,10 @@ mod tests {
         let t = resolve(&golem_choice(), true);
         let back = LockBack::plain();
         let base = hyprlock_conf_with(&t, &back, &LockFace::default());
-        // The Standard's own: what plays and the notifications on, the weather off.
-        assert!(base.contains("$golem_lock_media = 1\n$golem_lock_notes = 1\n$golem_lock_weather = 0\n"));
+        // The Standard's own: what plays and the notifications on; no weather
+        // (gone from the lock screen, Max 2026-11-28).
+        assert!(base.contains("$golem_lock_media = 1\n$golem_lock_notes = 1\n$golem_locale = "));
+        assert!(!base.contains("weather"));
         assert!(base.contains("$golem_time = $TIME\n$golem_layout = \n"));
         assert!(base.contains("$golem_hint = Press any key to unlock\n"));
         assert!(base.contains("$golem_glass_rounding = 28\n") || base.contains("$golem_glass_rounding = 0\n"));
@@ -5316,7 +5314,6 @@ mod tests {
             caps: "Bloq Mayús <on> & #1".into(),
             layout: true,
             twelve: true,
-            weather: true,
             locale: "es_AR.UTF-8; rm -rf".into(),
             ..LockFace::default()
         };
@@ -5324,7 +5321,6 @@ mod tests {
         assert!(conf.contains("$golem_caps = Bloq Mayús &lt;on&gt; &amp; 1\n"), "{conf}");
         assert!(conf.contains("$golem_time = $TIME12\n"));
         assert!(conf.contains("$golem_layout = <span alpha='55%'>  ·  $LAYOUT</span>\n"));
-        assert!(conf.contains("$golem_lock_weather = 1\n"));
         assert!(conf.contains("$golem_locale = es_AR.UTF-8rm-rf\n"), "{conf}");
         // Every line one variable.
         for line in conf.lines().filter(|l| !l.starts_with('#')) {

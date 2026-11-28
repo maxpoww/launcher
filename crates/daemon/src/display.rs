@@ -540,15 +540,13 @@ pub(crate) struct GolemSettings {
     /// → Lock screen, "On the lock screen"; 2026-11-27, the study "The
     /// Standard lock screen"): what plays, with its buttons, and the
     /// notifications that came while locked (which app, how many; never their
-    /// text) — on unless turned off —, and the weather — off unless turned on
-    /// (it asks a service on the internet). Golem's `golem-lock-feed` reads
-    /// them from the lock screen's file (`palette::hyprlock_conf`).
+    /// text) — on unless turned off. Golem's `golem-lock-feed` reads them
+    /// from the lock screen's file (`palette::hyprlock_conf`). (The weather
+    /// was a third, gone on 2026-11-28: an old `lock_weather` key is let be.)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock_media: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock_notes: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lock_weather: Option<bool>,
     /// THE CLOCK in twelve hours (the bar's pill, `options.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock_12h: Option<bool>,
