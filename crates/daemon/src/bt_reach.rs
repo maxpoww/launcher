@@ -15,13 +15,11 @@
 //!   while). Never a phone or a computer (they connect when they ask), never
 //!   a device whose "Connect automatically" is off. This replaced Golem's
 //!   login line and hibernate service that dialled EVERY trusted device.
-//! - THE SECOND LINK. A headset (music AND calls: A2DP + HFP) that connects
-//!   by itself — AirPods out of their case — brings up one link and waits
-//!   for the computer to ask for the other; BlueZ asks 2 s later, PipeWire's
-//!   own timer is 2 s too, and PipeWire shows the headset only once BOTH are
-//!   up (bluez5-dbus.c, `spa_bt_device_check_profiles`): the sound took 4 to
-//!   5 s to move (Max, 2026-11-28: "it seems to work but slow"). Here both
-//!   are asked for `COMPLETE_AFTER` the connect (`complete`).
+//! - NO SECOND GUESSING OF A HEADSET'S LINKS. Asking AirPods for their
+//!   music link while they were bringing it up themselves collided ("a2dp-sink
+//!   profile connect failed … busy") and they dropped 2 s later (2026-11-28
+//!   22:22). What made them quick is Golem's PipeWire patch (a headset shown
+//!   at its music link); BlueZ asks for the calls link itself.
 //! - BANNERS. A quiet notice (transient, no sound) when headphones or a
 //!   speaker connect — the moment the sound moves to them (looked for every
 //!   `BANNER_LOOK`; the sound itself moved by Golem's sound/follow.lua), the
@@ -66,17 +64,6 @@ const UUID_HEADSET: &str = "00001108";
 const UUID_HANDSFREE: &str = "0000111e";
 /// LE Audio's published audio capabilities: an LE Audio headset or speaker.
 const UUID_LE_AUDIO: &str = "00001850";
-/// The links a headset's second one is asked for by (BlueZ's ConnectProfile).
-const LINK_MUSIC: &str = "0000110b-0000-1000-8000-00805f9b34fb";
-const LINK_HFP: &str = "0000111e-0000-1000-8000-00805f9b34fb";
-const LINK_HSP: &str = "00001108-0000-1000-8000-00805f9b34fb";
-/// The headset starts its first link itself within this; asking sooner
-/// would cross it.
-const COMPLETE_AFTER: Duration = Duration::from_millis(400);
-/// BlueZ answers "in progress" while it reads the device or connects one
-/// link: asked again this often, this many times.
-const COMPLETE_GAP: Duration = Duration::from_millis(400);
-const COMPLETE_TRIES: u32 = 6;
 const RECONNECT: Duration = Duration::from_secs(5);
 /// A disconnect is judged once its reason has had time to come (the radio
 /// turned off says so after its devices' disconnects).
@@ -120,9 +107,6 @@ pub(crate) struct Dev {
     pub(crate) battery: Option<u8>,
     /// It plays or takes sound (a headset, headphones, a speaker).
     pub(crate) audio: bool,
-    /// Its calls' link (HFP, else HSP) when it ALSO plays music: a headset,
-    /// whose two links come up one after the other.
-    calls: Option<&'static str>,
 }
 
 impl Dev {
@@ -160,6 +144,12 @@ pub(crate) struct ReachHandle {
 }
 
 impl ReachHandle {
+    /// A Bluetooth headset or speaker is connected (a search would take the
+    /// radio from its sound).
+    pub(crate) fn sound_connected(&self) -> bool {
+        self.shared.lock().is_ok_and(|s| s.devices.iter().any(|d| d.connected && d.audio))
+    }
+
     pub(crate) fn send(&self, cmd: ReachCommand) {
         if let Err(e) = self.tx.send(cmd) {
             warn!("bt reach: worker gone: {e}");
@@ -529,7 +519,6 @@ impl Worker {
     }
 
     async fn on_connect(&mut self, d: &Dev) {
-        self.complete(d);
         self.drops.retain(|(_, p, _)| p != &d.path);
         self.lefts.retain(|(_, p, _)| p != &d.path);
         self.reasons.remove(&d.path);
@@ -544,40 +533,6 @@ impl Worker {
         }
     }
 
-    /// A headset's two links asked for now rather than 2 s after the first
-    /// (the module's THE SECOND LINK): music first, then calls. A link that
-    /// is up or on its way answers at once; "in progress" (BlueZ reading the
-    /// device, or connecting the other link) is asked again.
-    fn complete(&self, d: &Dev) {
-        let Some(calls) = d.calls else {
-            return;
-        };
-        let conn = self.conn.clone();
-        let (path, name) = (d.path.clone(), d.name.clone());
-        tokio::spawn(async move {
-            tokio::time::sleep(COMPLETE_AFTER).await;
-            for link in [LINK_MUSIC, calls] {
-                for _ in 0..COMPLETE_TRIES {
-                    if !connected(&conn, &path).await {
-                        return;
-                    }
-                    let asked: zbus::Result<()> = match Proxy::new(&conn, DEST, path.clone(), DEVICE).await {
-                        Ok(p) => p.call("ConnectProfile", &(link,)).await,
-                        Err(e) => Err(e),
-                    };
-                    match asked {
-                        Err(zbus::Error::MethodError(e, _, _)) if e.as_str() == "org.bluez.Error.InProgress" => {
-                            tokio::time::sleep(COMPLETE_GAP).await;
-                        }
-                        other => {
-                            debug!("bt reach: {name}: link {} asked: {other:?}", &link[4..8]);
-                            break;
-                        }
-                    }
-                }
-            }
-        });
-    }
 
     async fn battery_changed(&mut self, path: &str, changed: &Props) {
         let Some(pct) = changed.get("Percentage").and_then(|v| v.downcast_ref::<u8>().ok()) else {
@@ -888,11 +843,6 @@ fn apply_device(dev: &mut Dev, p: &Props) {
     if let Some(uuids) = p.get("UUIDs").and_then(|v| v.try_clone().ok()).and_then(|v| Vec::<String>::try_from(v).ok()) {
         let has = |p: &str| uuids.iter().any(|u| u.starts_with(p));
         dev.audio = has(UUID_AUDIO_SINK) || has(UUID_HEADSET) || has(UUID_HANDSFREE) || has(UUID_LE_AUDIO);
-        dev.calls = match (has(UUID_AUDIO_SINK), has(UUID_HANDSFREE), has(UUID_HEADSET)) {
-            (true, true, _) => Some(LINK_HFP),
-            (true, false, true) => Some(LINK_HSP),
-            _ => None,
-        };
     }
     if dev.name.is_empty() {
         dev.name = dev.address.clone();
@@ -1055,26 +1005,6 @@ mod tests {
         assert!(d.connected && d.audio && d.reachable());
         assert_eq!(d.name, "AirPods Pro - Find My");
         assert_eq!(crate::sound_names::tidy(&d.name), "AirPods Pro");
-    }
-
-    #[test]
-    fn a_headset_is_told_by_its_two_links() {
-        let read = |uuids: &[&str]| {
-            let mut p: Props = HashMap::new();
-            let list: Vec<String> = uuids.iter().map(|u| format!("{u}-0000-1000-8000-00805f9b34fb")).collect();
-            p.insert("UUIDs".into(), OwnedValue::try_from(Value::from(list)).unwrap());
-            let mut d = Dev::default();
-            apply_device(&mut d, &p);
-            d
-        };
-        // The AirPods as BlueZ listed them on 2026-11-28.
-        let airpods = read(&["00001000", "0000110b", "0000110c", "0000110d", "0000110e", "0000111e", "00001200"]);
-        assert_eq!(airpods.calls, Some(LINK_HFP));
-        // The JBL Clip 5: music only, nothing to wait for.
-        let jbl = read(&["00001101", "0000110b", "0000110c", "0000110d", "0000110e"]);
-        assert!(jbl.audio && jbl.calls.is_none());
-        assert_eq!(read(&["0000110b", "00001108"]).calls, Some(LINK_HSP), "an old headset");
-        assert_eq!(read(&["0000111e"]).calls, None, "calls only: one link");
     }
 
     #[test]

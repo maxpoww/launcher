@@ -117,8 +117,9 @@ impl BtAudio {
 #[derive(Debug)]
 pub(crate) enum BtCommand {
     Watch(bool),
-    /// The page came up (visible + a search) or went away (neither).
-    Present(bool),
+    /// The page came up (visible, and a search unless `search` is false) or
+    /// went away (neither).
+    Present(bool, bool),
     Power(bool),
     /// A search of [`SEARCH`] ("Search again"), or the search stopped.
     Scan(bool),
@@ -414,7 +415,7 @@ async fn dispatch(
             }
             adapter_set("Powered", on).await;
         }
-        BtCommand::Present(on) => {
+        BtCommand::Present(on, search) => {
             let Some(a) = adapter else { return };
             if on {
                 if let Ok(p) = Proxy::new(conn, DEST, a.to_owned(), ADAPTER).await {
@@ -423,8 +424,10 @@ async fn dispatch(
                     }
                 }
                 adapter_set("Discoverable", true).await;
-                discovery(conn, a, true).await;
-                *search_until = Some(tokio::time::Instant::now() + SEARCH);
+                if search {
+                    discovery(conn, a, true).await;
+                    *search_until = Some(tokio::time::Instant::now() + SEARCH);
+                }
             } else {
                 *search_until = None;
                 discovery(conn, a, false).await;

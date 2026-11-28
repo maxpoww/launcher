@@ -981,7 +981,7 @@ impl App {
             // Not visible and not searching once the page is gone (a search
             // left running kept the radio busy for nothing, and is known to
             // break AirPods' sound on BlueZ 5.86).
-            self.bt_send(BtCommand::Present(false));
+            self.bt_send(BtCommand::Present(false, false));
         }
         self.gear.watching = page;
         self.gear.arm = None;
@@ -1004,8 +1004,13 @@ impl App {
             self.ensure_bt();
             // Visible to other devices and searching while the page is up
             // (decisions 5 and 6 of the study): new headphones in pairing
-            // mode show under Nearby with nothing to press.
-            self.bt_send(BtCommand::Present(true));
+            // mode show under Nearby with nothing to press. NOT searching by
+            // itself while headphones or a speaker are connected: a search
+            // takes the radio from their sound, and AirPods dropped 1.5 s
+            // after each one began (2026-11-28, KDE Connect's every minute);
+            // "Search again" is a click away.
+            let busy = self.gear.reach.as_ref().is_some_and(crate::bt_reach::ReachHandle::sound_connected);
+            self.bt_send(BtCommand::Present(true, !busy));
         }
         if let Some(h) = &self.gear.net {
             // Watched from the Bluetooth page too: sharing internet over
