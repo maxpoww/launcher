@@ -30,14 +30,14 @@ const G_VOLUME: &str = "\u{f057e}";
 const G_VOLUME_LOW: &str = "\u{f0580}";
 const G_VOLUME_OFF: &str = "\u{f0581}";
 const G_BRIGHT: &str = "\u{f00df}";
-const G_MIC: &str = "\u{f036c}";
+pub(crate) const G_MIC: &str = "\u{f036c}";
 const G_MIC_OFF: &str = "\u{f036d}";
 const G_NIGHT: &str = "\u{f0594}";
 const G_DARK: &str = "\u{f050e}";
 const G_DND: &str = "\u{f009b}";
-const G_SPEAKER: &str = "\u{f04c3}";
-const G_HEADPHONES: &str = "\u{f02cb}";
-const G_SCREEN: &str = "\u{f0379}";
+pub(crate) const G_SPEAKER: &str = "\u{f04c3}";
+pub(crate) const G_HEADPHONES: &str = "\u{f02cb}";
+pub(crate) const G_SCREEN: &str = "\u{f0379}";
 const G_CHECK: &str = "\u{f00c}";
 
 /// How long what the hand set is shown over the readings.
@@ -59,6 +59,12 @@ pub(crate) enum QuickHit {
     Output,
     /// An output on that page (wpctl's id).
     OutputPick(u32),
+    /// Paired headphones or a speaker that are not connected, on that page:
+    /// connect them (they take the sound as they connect — Golem's
+    /// sound/follow.lua). Their address as a number.
+    Reach(u64),
+    /// A microphone on that page (wpctl's id).
+    InputPick(u32),
     /// THE EQUALIZER (2026-11-11, the phones' and TVs' standard): its row
     /// under the output (its page), on that page its switch, the three tone
     /// controls (bass, mids, treble — levels), a preset, and the way to the
@@ -104,6 +110,8 @@ pub(crate) struct QuickState {
     mic_muted: Option<(bool, Instant)>,
     /// The output picked lately (its id).
     output: Option<(u32, Instant)>,
+    /// The microphone picked lately (its id).
+    input: Option<(u32, Instant)>,
     /// The level a press took hold of, until the release.
     pub(crate) drag: Option<Level>,
     /// The warmth night light had when it was turned off (this run).
@@ -118,6 +126,13 @@ pub(crate) struct QuickState {
     /// second later at most).
     eq_read: std::cell::RefCell<Option<(String, crate::eq::Eq, Instant)>>,
     worker: Option<Sender<(&'static str, String)>>,
+}
+
+/// A Bluetooth address as a number ("38:C4:3A:49:7B:19" → 0x38C43A497B19):
+/// what a row's hit carries.
+pub(crate) fn address_number(address: &str) -> Option<u64> {
+    let hex: String = address.chars().filter(|c| *c != ':').collect();
+    (hex.len() == 12).then(|| u64::from_str_radix(&hex, 16).ok()).flatten()
 }
 
 fn held<T: Copy>(v: Option<(T, Instant)>) -> Option<T> {
@@ -240,7 +255,7 @@ impl App {
             let name = picked
                 .and_then(|id| self.brain.as_ref()?.outputs.iter().find(|o| o.id == id))
                 .or(out)
-                .map(|o| o.description.clone());
+                .map(|o| self.sound_label(o));
             if let Some(name) = name {
                 items.push(Item::Row {
                     hit: quick(QuickHit::Output),
@@ -316,34 +331,91 @@ impl App {
         items
     }
 
-    /// Where the sound plays: every output, the one in use ticked.
+    /// An output's or a microphone's name as the lists say it ("This
+    /// computer's speakers", a screen by its own name — `sound_names.rs`).
+    pub(crate) fn sound_label(&self, o: &options_engine::AudioSink) -> String {
+        let screens = crate::sound_names::external_screens(&self.output_state);
+        let screen_outputs = self
+            .brain
+            .as_ref()
+            .map_or(0, |c| c.outputs.iter().filter(|s| s.kind == "screen" && s.plugged).count());
+        crate::sound_names::label(&o.kind, &o.description, o.screen, &screens, screen_outputs)
+    }
+
+    /// Where the sound plays: every output, the one in use ticked; then the
+    /// headphones and speakers that are paired but not connected (a click
+    /// connects them, and they take the sound); then the microphone.
     pub(crate) fn quick_output_view(&self) -> View {
         let outputs = self.brain.as_ref().map(|c| c.outputs.clone()).unwrap_or_default();
+        let inputs = self.brain.as_ref().map(|c| c.inputs.clone()).unwrap_or_default();
         let picked = held(self.gear.quick.output);
         let mut items = vec![Item::Heading { text: tr("Sound plays through").into(), busy: false }];
-        if outputs.is_empty() {
+        // A screen output with no screen, a jack with nothing in it: not
+        // listed (the one in use always is).
+        let shown: Vec<_> = outputs.into_iter().filter(|o| o.plugged || o.is_default).collect();
+        if shown.is_empty() {
             items.push(Item::Empty(tr("Nothing to play sound through").into()));
         }
-        for o in outputs {
+        for o in shown {
             let on = picked.map_or(o.is_default, |id| id == o.id);
-            let d = o.description.to_lowercase();
-            let glyph = if d.contains("hdmi") || d.contains("displayport") {
-                G_SCREEN
-            } else if d.contains("head") || d.contains("buds") || d.contains("pods") {
-                G_HEADPHONES
-            } else {
-                G_SPEAKER
-            };
             items.push(Item::Row {
                 hit: quick(QuickHit::OutputPick(o.id)),
                 more: None,
-                tile: Some(glyph),
-                title: o.description.clone(),
+                tile: Some(crate::sound_names::glyph(&o.kind, &o.description)),
+                title: self.sound_label(&o),
                 sub: String::new(),
                 tone: Tone::Normal,
                 trail: if on { Trail::Glyph(G_CHECK) } else { Trail::None },
                 sel: false,
             });
+        }
+        let away: Vec<crate::bt_reach::Dev> = self
+            .gear
+            .reach
+            .as_ref()
+            .and_then(|r| r.shared.lock().ok().map(|s| s.devices.clone()))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|d| d.paired && !d.connected && d.reachable())
+            .collect();
+        for d in away {
+            let Some(n) = address_number(&d.address) else { continue };
+            let name = crate::sound_names::tidy(&d.name);
+            items.push(Item::Row {
+                hit: quick(QuickHit::Reach(n)),
+                more: None,
+                tile: Some(crate::sound_names::glyph("bluetooth", &name)),
+                title: name,
+                sub: tr("Not connected · click to connect and play").into(),
+                tone: Tone::Normal,
+                trail: Trail::None,
+                sel: false,
+            });
+        }
+        // THE MICROPHONE: a headset's own mic is never taken by itself (it
+        // would drop the music to call quality — Golem's sound/follow.lua),
+        // so this is where it is chosen.
+        let mics: Vec<_> = inputs.into_iter().filter(|i| i.plugged || i.is_default).collect();
+        if mics.len() > 1 {
+            let picked = held(self.gear.quick.input);
+            items.push(Item::Heading { text: tr("Microphone").into(), busy: false });
+            for i in mics {
+                let on = picked.map_or(i.is_default, |id| id == i.id);
+                items.push(Item::Row {
+                    hit: quick(QuickHit::InputPick(i.id)),
+                    more: None,
+                    tile: Some(crate::sound_names::glyph(&i.kind, &i.description)),
+                    title: self.sound_label(&i),
+                    sub: if i.kind == "headset" {
+                        tr("Calls sound like a phone while it is in use").into()
+                    } else {
+                        String::new()
+                    },
+                    tone: Tone::Normal,
+                    trail: if on { Trail::Glyph(G_CHECK) } else { Trail::None },
+                    sel: false,
+                });
+            }
         }
         View {
             strip: vec![crate::gear::btn(Hit::Back, crate::gear::G_BACK)],
@@ -465,6 +537,21 @@ impl App {
                 info!("quick settings: sound through {id}");
                 self.gear.quick.output = Some((id, Instant::now()));
                 self.quick_send("sink", id.to_string());
+            }
+            QuickHit::InputPick(id) => {
+                info!("quick settings: microphone {id}");
+                self.gear.quick.input = Some((id, Instant::now()));
+                self.quick_send("source", id.to_string());
+            }
+            QuickHit::Reach(n) => {
+                let path = self.gear.reach.as_ref().and_then(|r| {
+                    let s = r.shared.lock().ok()?;
+                    s.devices.iter().find(|d| address_number(&d.address) == Some(n)).map(|d| d.path.clone())
+                });
+                if let (Some(path), Some(r)) = (path, self.gear.reach.as_ref()) {
+                    info!("quick settings: connect {path}");
+                    r.send(crate::bt_reach::ReachCommand::Connect(path));
+                }
             }
             QuickHit::Eq => {
                 self.gear.quick.eq_page = true;

@@ -224,9 +224,9 @@ impl App {
                 ctx?.outputs
                     .iter()
                     .find(|o| o.name == name)
-                    .map(|o| o.description.clone())
+                    .map(|o| self.sound_label(o))
             })
-            .or_else(|| ctx?.default_output().map(|o| o.description.clone()))
+            .or_else(|| ctx?.default_output().map(|o| self.sound_label(o)))
             .unwrap_or_default();
         let place = ctx
             .and_then(|c| c.window_of(p))

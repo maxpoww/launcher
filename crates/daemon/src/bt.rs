@@ -9,6 +9,15 @@
 //! agent BlueZ uses for that pairing, so nothing has to be made the system's
 //! default and another agent (blueman's) is left alone.
 //!
+//! VISIBLE AND SEARCHING WHILE THE PAGE IS OPEN (the study "Bluetooth in
+//! Standard", 2026-11-28, decisions 5 and 6; GNOME's way): the page coming
+//! up makes this computer visible to other devices (BlueZ's own limit, 3
+//! min, so a dock that dies cannot leave it visible) and searches for 30 s
+//! ("Search again" for more); the page going away stops both. There is no
+//! "visible" switch any more: it had left the dev box visible to everyone
+//! for weeks. Reconnecting, banners and the battery notice are
+//! [`crate::bt_reach`]'s, which runs with no page open.
+//!
 //! The sound side (high quality or calls, which output is in use) is not
 //! BlueZ's at all: it belongs to PipeWire, read with `pw-dump` and set with
 //! `wpctl`. Both are best-effort; without them the details view simply has no
@@ -26,6 +35,11 @@ use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue};
 use zbus::{Connection, Proxy};
 
 const POLL: Duration = Duration::from_secs(2);
+/// How long a search lasts (the page opening, or "Search again").
+const SEARCH: Duration = Duration::from_secs(30);
+/// How long the computer stays visible at most, the page left open (BlueZ
+/// ends it by itself).
+const VISIBLE_SECS: u32 = 180;
 const RECONNECT: Duration = Duration::from_secs(5);
 const DEST: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -103,9 +117,11 @@ impl BtAudio {
 #[derive(Debug)]
 pub(crate) enum BtCommand {
     Watch(bool),
+    /// The page came up (visible + a search) or went away (neither).
+    Present(bool),
     Power(bool),
+    /// A search of [`SEARCH`] ("Search again"), or the search stopped.
     Scan(bool),
-    Discoverable(bool),
     Connect(String),
     Disconnect(String),
     Pair(String),
@@ -298,8 +314,16 @@ async fn session(
         debug!("bt: RequestDefaultAgent: {e}");
     }
     let mut adapter: Option<String> = None;
+    // When the search this worker started is to end.
+    let mut search_until: Option<tokio::time::Instant> = None;
     loop {
-        let cmd = if *watch {
+        if search_until.is_some_and(|t| t <= tokio::time::Instant::now()) {
+            search_until = None;
+            if let Some(a) = adapter.as_deref() {
+                discovery(&conn, a, false).await;
+            }
+        }
+        let cmd = if *watch || search_until.is_some() {
             match tokio::time::timeout(POLL, commands.recv()).await {
                 Ok(Some(c)) => Some(c),
                 Ok(None) => return Ok(()),
@@ -316,7 +340,7 @@ async fn session(
             if adapter.is_none() {
                 adapter = adapter_path(&managed(&conn).await?);
             }
-            dispatch(cmd, &conn, events, adapter.as_deref(), &pending, watch).await;
+            dispatch(cmd, &conn, events, adapter.as_deref(), &pending, watch, &mut search_until).await;
         }
         if *watch {
             let objects = managed(&conn).await?;
@@ -343,6 +367,16 @@ fn adapter_path(objects: &Managed) -> Option<String> {
         .min()
 }
 
+/// Start or stop a search on the adapter.
+async fn discovery(conn: &Connection, adapter: &str, on: bool) {
+    if let Ok(p) = Proxy::new(conn, DEST, adapter.to_owned(), ADAPTER).await {
+        let method = if on { "StartDiscovery" } else { "StopDiscovery" };
+        if let Err(e) = p.call::<_, _, ()>(method, &()).await {
+            debug!("bt: {method}: {e}");
+        }
+    }
+}
+
 async fn dispatch(
     cmd: BtCommand,
     conn: &Connection,
@@ -350,6 +384,7 @@ async fn dispatch(
     adapter: Option<&str>,
     pending: &Pending,
     watch: &mut bool,
+    search_until: &mut Option<tokio::time::Instant>,
 ) {
     let adapter_set = |name: &'static str, value: bool| async move {
         if let Some(a) = adapter {
@@ -379,20 +414,27 @@ async fn dispatch(
             }
             adapter_set("Powered", on).await;
         }
-        BtCommand::Discoverable(on) => adapter_set("Discoverable", on).await,
-        BtCommand::Scan(on) => {
-            if let Some(a) = adapter {
+        BtCommand::Present(on) => {
+            let Some(a) = adapter else { return };
+            if on {
                 if let Ok(p) = Proxy::new(conn, DEST, a.to_owned(), ADAPTER).await {
-                    let method = if on {
-                        "StartDiscovery"
-                    } else {
-                        "StopDiscovery"
-                    };
-                    if let Err(e) = p.call::<_, _, ()>(method, &()).await {
-                        debug!("bt: {method}: {e}");
+                    if let Err(e) = p.set_property("DiscoverableTimeout", VISIBLE_SECS).await {
+                        debug!("bt: DiscoverableTimeout: {e}");
                     }
                 }
+                adapter_set("Discoverable", true).await;
+                discovery(conn, a, true).await;
+                *search_until = Some(tokio::time::Instant::now() + SEARCH);
+            } else {
+                *search_until = None;
+                discovery(conn, a, false).await;
+                adapter_set("Discoverable", false).await;
             }
+        }
+        BtCommand::Scan(on) => {
+            let Some(a) = adapter else { return };
+            discovery(conn, a, on).await;
+            *search_until = on.then(|| tokio::time::Instant::now() + SEARCH);
         }
         BtCommand::AdapterAlias(name) => {
             if let Some(a) = adapter {

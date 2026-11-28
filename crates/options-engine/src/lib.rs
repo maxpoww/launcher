@@ -57,6 +57,7 @@ mod child;
 mod collector;
 mod collectors;
 pub mod cups;
+pub mod sound_kind;
 mod engine;
 mod message;
 mod mind;

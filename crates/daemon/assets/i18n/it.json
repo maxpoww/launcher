@@ -2602,5 +2602,19 @@
  "Or touch the fingerprint reader": "Oppure tocca il lettore di impronte",
  "On the lock screen": "Nella schermata di blocco",
  "Weather": "Meteo",
- "Press any key to unlock": "Premi un tasto per sbloccare"
+ "Press any key to unlock": "Premi un tasto per sbloccare",
+ "Not connected · click to connect and play": "Non connesso · clicca per connettere e ascoltare",
+ "Calls sound like a phone while it is in use": "Mentre è in uso, il suono scende a qualità telefono",
+ "This computer's speakers": "Altoparlanti di questo computer",
+ "This computer's microphone": "Microfono di questo computer",
+ "Headset microphone": "Microfono delle cuffie",
+ "Screen {n}": "Schermo {n}",
+ "After a sleep or at login, if it was connected when you left": "Al risveglio o all'accesso, se era connesso quando sei andato via",
+ "{name}: battery low": "{name}: batteria scarica",
+ "{pct} % left": "Resta il {pct} %",
+ "Sound back on {output}": "Il suono è tornato su {output}",
+ "{name} disconnected": "{name} disconnesso",
+ " · battery {pct} %": " · batteria {pct} %",
+ "Back to {output}": "Torna a {output}",
+ "Play here": "Ascolta qui"
 }

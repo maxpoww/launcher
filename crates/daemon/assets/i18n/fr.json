@@ -2602,5 +2602,19 @@
  "Or touch the fingerprint reader": "Ou touchez le lecteur d’empreintes",
  "On the lock screen": "Sur l’écran de verrouillage",
  "Weather": "Météo",
- "Press any key to unlock": "Appuyez sur une touche pour déverrouiller"
+ "Press any key to unlock": "Appuyez sur une touche pour déverrouiller",
+ "Not connected · click to connect and play": "Non connecté · cliquer pour connecter et écouter",
+ "Calls sound like a phone while it is in use": "Pendant son usage, le son passe en qualité téléphone",
+ "This computer's speakers": "Haut-parleurs de cet ordinateur",
+ "This computer's microphone": "Micro de cet ordinateur",
+ "Headset microphone": "Micro du casque",
+ "Screen {n}": "Écran {n}",
+ "After a sleep or at login, if it was connected when you left": "Au réveil ou à l'ouverture de session, s'il était connecté quand vous êtes parti",
+ "{name}: battery low": "{name} : batterie faible",
+ "{pct} % left": "Il reste {pct} %",
+ "Sound back on {output}": "Le son est revenu sur {output}",
+ "{name} disconnected": "{name} déconnecté",
+ " · battery {pct} %": " · batterie {pct} %",
+ "Back to {output}": "Revenir à {output}",
+ "Play here": "Écouter ici"
 }

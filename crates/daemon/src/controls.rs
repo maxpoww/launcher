@@ -998,7 +998,7 @@ pub(crate) fn parse_sound(dump: &serde_json::Value, class: &str) -> (Vec<SoundNo
     let Some(objects) = dump.as_array() else {
         return (Vec::new(), None);
     };
-    let mut nodes = Vec::new();
+    let mut found = Vec::new();
     let mut default = None;
     let key = if class == "Audio/Sink" { "default.audio.sink" } else { "default.audio.source" };
     for o in objects {
@@ -1015,7 +1015,7 @@ pub(crate) fn parse_sound(dump: &serde_json::Value, class: &str) -> (Vec<SoundNo
                 .or_else(|| props["node.nick"].as_str())
                 .unwrap_or(&name)
                 .to_owned();
-            nodes.push(SoundNode { id, name, description });
+            found.push((id, name, description, options_engine::sound_kind::facts(objects, o)));
         } else if ty.ends_with("Metadata") && o["props"]["metadata.name"].as_str() == Some("default") {
             for m in o["metadata"].as_array().into_iter().flatten() {
                 if m["key"].as_str() == Some(key) {
@@ -1024,6 +1024,18 @@ pub(crate) fn parse_sound(dump: &serde_json::Value, class: &str) -> (Vec<SoundNo
             }
         }
     }
+    // Said as people say them ("This computer's speakers"), and a screen
+    // output with no screen left out (the one in use stays) — sound_names.rs.
+    let screens = found.iter().filter(|(_, _, _, f)| f.kind == "screen" && f.plugged).count();
+    let mut nodes: Vec<SoundNode> = found
+        .into_iter()
+        .filter(|(_, name, _, f)| f.plugged || default.as_deref() == Some(name.as_str()))
+        .map(|(id, name, description, f)| SoundNode {
+            id,
+            description: crate::sound_names::label(f.kind, &description, f.screen, &[], screens),
+            name,
+        })
+        .collect();
     nodes.sort_by(|a, b| a.description.cmp(&b.description));
     (nodes, default)
 }

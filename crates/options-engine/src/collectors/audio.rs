@@ -104,6 +104,7 @@ impl Collector for AudioCollector {
             let mut last_streams: Option<Vec<Playing>> = None;
             let mut last_sounding: Option<Vec<u32>> = None;
             let mut last_sinks: Option<Vec<AudioSink>> = None;
+            let mut last_sources: Option<Vec<AudioSink>> = None;
             // A change signal from `pw-mon`, so a volume key is seen at once
             // rather than up to [`POLL`] later. `None` if the tool is missing —
             // the timer below is then the only clock, exactly as before.
@@ -183,6 +184,18 @@ impl Collector for AudioCollector {
                         changed = true;
                         if tx
                             .send(Update::Delta(Layer::Hardware, ContextDelta::Outputs(sinks)))
+                            .await
+                            .is_err()
+                        {
+                            return Ok(());
+                        }
+                    }
+                    let sources = source_inventory(objs);
+                    if last_sources.as_ref() != Some(&sources) {
+                        last_sources = Some(sources.clone());
+                        changed = true;
+                        if tx
+                            .send(Update::Delta(Layer::Hardware, ContextDelta::Inputs(sources)))
                             .await
                             .is_err()
                         {
@@ -681,6 +694,7 @@ fn sink_inventory(
             let props = &o["info"]["props"];
             let name = props["node.name"].as_str().unwrap_or_default().to_owned();
             let is_default = !default_name.is_empty() && name == default_name;
+            let facts = crate::sound_kind::facts(objs, o);
             AudioSink {
                 description: props["node.description"]
                     .as_str()
@@ -691,6 +705,42 @@ fn sink_inventory(
                 volume_pct: if is_default { default_volume } else { 0 },
                 muted: is_default && default_muted,
                 name,
+                kind: facts.kind.to_owned(),
+                plugged: facts.plugged,
+                screen: facts.screen,
+            }
+        })
+        .collect()
+}
+
+/// The microphones (PipeWire's `Audio/Source` nodes), the default one marked:
+/// the gear box's output page offers the choice (a headset's own mic is never
+/// taken by itself — Golem's sound/follow.lua — so it must be pickable).
+fn source_inventory(objs: &[serde_json::Value]) -> Vec<AudioSink> {
+    let default_name = objs
+        .iter()
+        .filter(|o| o["type"].as_str() == Some("PipeWire:Interface:Metadata"))
+        .flat_map(|o| o["metadata"].as_array().into_iter().flatten())
+        .find(|m| m["key"].as_str() == Some("default.audio.source"))
+        .and_then(|m| m["value"]["name"].as_str())
+        .unwrap_or_default()
+        .to_owned();
+    objs.iter()
+        .filter(|o| o["info"]["props"]["media.class"].as_str() == Some("Audio/Source"))
+        .map(|o| {
+            let props = &o["info"]["props"];
+            let name = props["node.name"].as_str().unwrap_or_default().to_owned();
+            let facts = crate::sound_kind::facts(objs, o);
+            AudioSink {
+                description: props["node.description"].as_str().unwrap_or(&name).to_owned(),
+                id: o["id"].as_u64().unwrap_or(0) as u32,
+                is_default: !default_name.is_empty() && name == default_name,
+                volume_pct: 0,
+                muted: false,
+                name,
+                kind: facts.kind.to_owned(),
+                plugged: facts.plugged,
+                screen: None,
             }
         })
         .collect()

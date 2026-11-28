@@ -206,6 +206,23 @@ pub struct AudioSink {
     pub is_default: bool,
     pub volume_pct: u32,
     pub muted: bool,
+    /// What it is, from its device and its route ([`crate::sound_kind`]):
+    /// "speaker", "headphones", "screen", "bluetooth", "usb", "mic",
+    /// "headset-mic" (a wired headset's), "headset" (a Bluetooth one's mic),
+    /// "other". Names are made from it ("This computer's speakers").
+    #[serde(default)]
+    pub kind: String,
+    /// False when its jack or port says nothing is plugged in (a screen
+    /// output with no screen): the lists leave it out.
+    #[serde(default = "plugged_default")]
+    pub plugged: bool,
+    /// A screen output's number (HDMI 1, DisplayPort 2), when it has one.
+    #[serde(default)]
+    pub screen: Option<u8>,
+}
+
+fn plugged_default() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -680,6 +697,10 @@ pub struct ContextState {
     /// Every audio output device, with its own volume and mute.
     #[serde(default)]
     pub outputs: Vec<AudioSink>,
+    /// Every microphone (PipeWire's Audio/Source nodes), the default one
+    /// marked; volume and mute are not read for these.
+    #[serde(default)]
+    pub inputs: Vec<AudioSink>,
     pub audio: AudioState,
     pub metrics: SystemMetrics,
     pub deploy: DeployHealth,
@@ -760,5 +781,10 @@ impl ContextState {
     /// The default output device, if the inventory has one.
     pub fn default_output(&self) -> Option<&AudioSink> {
         self.outputs.iter().find(|o| o.is_default)
+    }
+
+    /// The default microphone, if the inventory has one.
+    pub fn default_input(&self) -> Option<&AudioSink> {
+        self.inputs.iter().find(|o| o.is_default)
     }
 }

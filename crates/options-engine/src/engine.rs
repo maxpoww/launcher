@@ -215,6 +215,7 @@ fn apply(state: &mut ContextState, delta: ContextDelta) {
         }
         ContextDelta::Sounding(p) => state.sounding_pids = p,
         ContextDelta::Outputs(o) => state.outputs = o,
+        ContextDelta::Inputs(i) => state.inputs = i,
         ContextDelta::AppInternal(a) => state.app_internal = a,
         ContextDelta::Selection(s) => state.selection = s,
         ContextDelta::Audio(a) => state.audio = a,

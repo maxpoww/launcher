@@ -53,6 +53,8 @@ pub enum ContextDelta {
     Sounding(Vec<u32>),
     /// The audio output inventory: every sink with its own volume and mute.
     Outputs(Vec<AudioSink>),
+    /// The microphones, the default one marked.
+    Inputs(Vec<AudioSink>),
     /// Merged app-internal context from the shell/editor/browser bridges.
     AppInternal(AppInternalContext),
     /// The current clipboard selection (classified), or cleared default.

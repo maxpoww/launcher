@@ -91,8 +91,6 @@ pub(crate) const G_GO: &str = "\u{f0142}";
 const G_REFRESH: &str = "\u{f021}";
 const G_PLUS: &str = "\u{f067}";
 const G_EYE: &str = "\u{f06e}";
-/// Being visible to others (Bluetooth): a broadcast.
-const G_BROADCAST: &str = "\u{f1720}";
 const G_QR: &str = "\u{f029}";
 const G_LINK: &str = "\u{f0c1}";
 const G_UNLINK: &str = "\u{f127}";
@@ -179,7 +177,6 @@ pub(crate) enum Hit {
     Dev(String),
     DevMore(String),
     BtScan,
-    BtVisible,
     DevToggle,
     DevForget,
     DevForgetNow,
@@ -419,6 +416,8 @@ enum BtView {
 pub(crate) struct GearState {
     net: Option<NetHandle>,
     bt: Option<BtHandle>,
+    /// Reaching, banners, the battery notice: always on (`bt_reach.rs`).
+    pub(crate) reach: Option<crate::bt_reach::ReachHandle>,
     files: Option<FileHandle>,
     /// The device a file is going to, and what its row says meanwhile.
     sending: Option<(String, String)>,
@@ -979,10 +978,10 @@ impl App {
             return;
         }
         if self.gear.watching == Some(PageKind::Bt) {
-            // A search left running would keep the radio busy for nothing.
-            if self.gear.bt_snap.discovering {
-                self.bt_send(BtCommand::Scan(false));
-            }
+            // Not visible and not searching once the page is gone (a search
+            // left running kept the radio busy for nothing, and is known to
+            // break AirPods' sound on BlueZ 5.86).
+            self.bt_send(BtCommand::Present(false));
         }
         self.gear.watching = page;
         self.gear.arm = None;
@@ -1003,6 +1002,10 @@ impl App {
         }
         if page == Some(PageKind::Bt) {
             self.ensure_bt();
+            // Visible to other devices and searching while the page is up
+            // (decisions 5 and 6 of the study): new headphones in pairing
+            // mode show under Nearby with nothing to press.
+            self.bt_send(BtCommand::Present(true));
         }
         if let Some(h) = &self.gear.net {
             // Watched from the Bluetooth page too: sharing internet over
@@ -1100,6 +1103,14 @@ impl App {
         // or another computer has to find someone to ask, page open or not.
         // (The worker only waits; it polls nothing until its page is shown.)
         self.ensure_bt();
+        // Reaching, banners and the battery notice need no page.
+        let (tx, rx) = calloop::channel::channel::<()>();
+        let _ = self.loop_handle.insert_source(rx, |ev, _, app: &mut App| {
+            if let calloop::channel::Event::Msg(()) = ev {
+                app.gear_changed();
+            }
+        });
+        self.gear.reach = crate::bt_reach::spawn(tx);
         if self.settings.bt_receive {
             self.files_send(FileCommand::Receive(true));
         }
@@ -1959,14 +1970,6 @@ impl App {
                     lit: snap.discovering,
                     ..Default::default()
                 },
-                Btn {
-                    hit: Hit::BtVisible,
-                    // (Not the eye: the eye shows a password. THE KIT: one
-                    // symbol, one meaning.)
-                    glyph: G_BROADCAST,
-                    lit: snap.discoverable,
-                    ..Default::default()
-                },
                 btn(Hit::BtFiles, G_SEND),
             ],
             zebra: true,
@@ -2046,11 +2049,21 @@ impl App {
                 });
             }
         }
+        // For headphones and speakers it is Standard's reaching (bt_reach.rs):
+        // reconnected after a sleep, at login or when the radio comes back,
+        // if it was connected when you left. For the rest (a keyboard, a
+        // mouse: they reconnect themselves) it is BlueZ's trust.
+        let reach = self.gear.reach.as_ref().filter(|_| d.audio && !crate::bt_reach::phone_or_computer(&d.icon, 0));
         items.push(Item::Toggle {
             hit: Hit::DevAuto,
             label: tr("Connect automatically").into(),
-            hint: tr("When it is switched on and in range").into(),
-            on: d.trusted,
+            hint: if reach.is_some() {
+                tr("After a sleep or at login, if it was connected when you left")
+            } else {
+                tr("When it is switched on and in range")
+            }
+            .into(),
+            on: reach.map_or(d.trusted, |r| r.auto(&d.address)),
         });
         items.push(Item::Kv {
             hit: None,
@@ -3425,9 +3438,7 @@ impl App {
             Hit::Hidden => tr("Join a hidden network…"),
             Hit::Hotspot => tr("Share internet"),
             Hit::BtScan if g.bt_snap.discovering => tr("Stop searching"),
-            Hit::BtScan => tr("Search for devices"),
-            Hit::BtVisible if g.bt_snap.discoverable => tr("Stop being visible"),
-            Hit::BtVisible => tr("Be visible to others"),
+            Hit::BtScan => tr("Search again"),
             Hit::BtFiles => tr("Send or receive files"),
             Hit::Sys(S::SleepTimer) if self.sleep_timer_left().is_some() => tr("Cancel the timer"),
             Hit::Sys(S::SleepTimer) => tr("Sleep timer"),
@@ -4226,10 +4237,6 @@ impl App {
                 let on = self.gear.bt_snap.discovering;
                 self.bt_send(BtCommand::Scan(!on));
             }
-            Hit::BtVisible => {
-                let on = self.gear.bt_snap.discoverable;
-                self.bt_send(BtCommand::Discoverable(!on));
-            }
             Hit::DevForget
             | Hit::DevForgetNow
             | Hit::DevAuto
@@ -4362,7 +4369,13 @@ impl App {
                 self.gear.bt_view = BtView::List;
                 self.gear_show_view();
             }
-            Hit::DevAuto => self.bt_send(BtCommand::Trust(path, !d.trusted)),
+            Hit::DevAuto => match self.gear.reach.as_ref().filter(|_| d.audio && !crate::bt_reach::phone_or_computer(&d.icon, 0)) {
+                Some(r) => {
+                    let on = r.auto(&d.address);
+                    r.send(crate::bt_reach::ReachCommand::Auto(d.address.clone(), !on));
+                }
+                None => self.bt_send(BtCommand::Trust(path, !d.trusted)),
+            },
             Hit::DevRename => self.open_gear_field(Field {
                 kind: FieldKind::Rename(path),
                 text: d.name,
