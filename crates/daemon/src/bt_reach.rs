@@ -15,11 +15,18 @@
 //!   while). Never a phone or a computer (they connect when they ask), never
 //!   a device whose "Connect automatically" is off. This replaced Golem's
 //!   login line and hibernate service that dialled EVERY trusted device.
+//! - THE SECOND LINK. A headset (music AND calls: A2DP + HFP) that connects
+//!   by itself — AirPods out of their case — brings up one link and waits
+//!   for the computer to ask for the other; BlueZ asks 2 s later, PipeWire's
+//!   own timer is 2 s too, and PipeWire shows the headset only once BOTH are
+//!   up (bluez5-dbus.c, `spa_bt_device_check_profiles`): the sound took 4 to
+//!   5 s to move (Max, 2026-11-28: "it seems to work but slow"). Here both
+//!   are asked for `COMPLETE_AFTER` the connect (`complete`).
 //! - BANNERS. A quiet notice (transient, no sound) when headphones or a
-//!   speaker connect — where the sound plays now, the battery, one click
-//!   back to the output before (the sound itself moved by Golem's
-//!   sound/follow.lua) — and when they leave: where the sound went (the
-//!   players were paused by WirePlumber).
+//!   speaker connect — the moment the sound moves to them (looked for every
+//!   `BANNER_LOOK`; the sound itself moved by Golem's sound/follow.lua), the
+//!   battery, one click back to the output before — and when they leave:
+//!   where the music plays on (Golem never pauses it: Max, 2026-11-28).
 //! - BATTERY. One notice when a device's battery reaches 10 %, once a
 //!   charge (told again only after it was back over 30 %).
 //! - NAMES. " - Find My" off a device's name (AirPods add it), as its alias.
@@ -59,13 +66,32 @@ const UUID_HEADSET: &str = "00001108";
 const UUID_HANDSFREE: &str = "0000111e";
 /// LE Audio's published audio capabilities: an LE Audio headset or speaker.
 const UUID_LE_AUDIO: &str = "00001850";
+/// The links a headset's second one is asked for by (BlueZ's ConnectProfile).
+const LINK_MUSIC: &str = "0000110b-0000-1000-8000-00805f9b34fb";
+const LINK_HFP: &str = "0000111e-0000-1000-8000-00805f9b34fb";
+const LINK_HSP: &str = "00001108-0000-1000-8000-00805f9b34fb";
+/// The headset starts its first link itself within this; asking sooner
+/// would cross it.
+const COMPLETE_AFTER: Duration = Duration::from_millis(400);
+/// BlueZ answers "in progress" while it reads the device or connects one
+/// link: asked again this often, this many times.
+const COMPLETE_GAP: Duration = Duration::from_millis(400);
+const COMPLETE_TRIES: u32 = 6;
 const RECONNECT: Duration = Duration::from_secs(5);
-/// A disconnect is judged once its reason has had time to come.
+/// A disconnect is judged once its reason has had time to come (the radio
+/// turned off says so after its devices' disconnects).
 const DECIDE: Duration = Duration::from_millis(1500);
-/// The connect banner waits for the sound to move (follow.lua acts when the
-/// device's output appears, a second or two after BlueZ says "connected").
-const BANNER_AFTER: Duration = Duration::from_millis(3500);
-const LEFT_AFTER: Duration = Duration::from_millis(2000);
+/// The connect banner looks for the device's output this often, and comes
+/// the moment the sound is on it (follow.lua moves it as the output
+/// appears)…
+const BANNER_LOOK: Duration = Duration::from_millis(300);
+/// …or once the output has stood this long without the sound (a call held
+/// a speaker back): "Connected · Play here"…
+const BANNER_UNCHOSEN: Duration = Duration::from_millis(1200);
+/// …or, with no output at all by then, "Connected".
+const BANNER_GIVE_UP: Duration = Duration::from_secs(12);
+/// The leave banner, once WirePlumber has moved the sound (it does at once).
+const LEFT_AFTER: Duration = Duration::from_millis(400);
 const BANNER_MS: i32 = 6000;
 const ACTION_WAIT: Duration = Duration::from_secs(30);
 /// After a wake BlueZ reconnects what it connected itself, 2 s in; ours
@@ -94,6 +120,9 @@ pub(crate) struct Dev {
     pub(crate) battery: Option<u8>,
     /// It plays or takes sound (a headset, headphones, a speaker).
     pub(crate) audio: bool,
+    /// Its calls' link (HFP, else HSP) when it ALSO plays music: a headset,
+    /// whose two links come up one after the other.
+    calls: Option<&'static str>,
 }
 
 impl Dev {
@@ -260,14 +289,35 @@ struct Worker {
     /// as it happened — a disconnect made on the way to sleep may only be
     /// judged after the wake).
     drops: Vec<(Instant, String, bool)>,
-    /// Connect banners to show: (when, path, the output before).
-    banners: Vec<(Instant, String, Option<Sink>)>,
-    /// Leave banners to show: (when, title).
-    lefts: Vec<(Instant, String)>,
+    /// Connect banners waiting for the sound to move.
+    banners: Vec<Waiting>,
+    /// Leave banners to show: (when, path, whether the computer was leaving
+    /// as it happened).
+    lefts: Vec<(Instant, String, bool)>,
     shared: Arc<Mutex<Shared>>,
     changed: calloop::channel::Sender<()>,
     reaching: Arc<AtomicBool>,
     session_bus: Option<Connection>,
+}
+
+/// A connect banner looking for the sound on its device.
+struct Waiting {
+    /// The next look.
+    at: Instant,
+    path: String,
+    /// The output before (the banner's "Back to …").
+    before: Option<Sink>,
+    /// When the device connected.
+    since: Instant,
+    /// When its output was first seen.
+    seen: Option<Instant>,
+}
+
+/// Whether a banner waiting since `since`, whose output has been seen since
+/// `seen` (if at all), speaks at `now`: the sound is on it, or its output
+/// stood unchosen `BANNER_UNCHOSEN`, or nothing came in `BANNER_GIVE_UP`.
+fn banner_due(plays_here: bool, since: Instant, seen: Option<Instant>, now: Instant) -> bool {
+    plays_here || seen.is_some_and(|s| now - s >= BANNER_UNCHOSEN) || now - since >= BANNER_GIVE_UP
 }
 
 async fn session(
@@ -399,8 +449,8 @@ impl Worker {
         self.drops
             .iter()
             .map(|(t, _, _)| *t)
-            .chain(self.banners.iter().map(|(t, _, _)| *t))
-            .chain(self.lefts.iter().map(|(t, _)| *t))
+            .chain(self.banners.iter().map(|b| b.at))
+            .chain(self.lefts.iter().map(|(t, _, _)| *t))
             .min()
             .unwrap_or(far)
     }
@@ -470,21 +520,63 @@ impl Worker {
         if now.connected && !was.connected {
             self.on_connect(&now).await;
         } else if !now.connected && was.connected {
-            self.drops.push((Instant::now() + DECIDE, path.to_owned(), self.leaving || !self.powered));
+            let leaving = self.leaving || !self.powered;
+            self.drops.push((Instant::now() + DECIDE, path.to_owned(), leaving));
+            if now.audio {
+                self.lefts.push((Instant::now() + LEFT_AFTER, path.to_owned(), leaving));
+            }
         }
     }
 
     async fn on_connect(&mut self, d: &Dev) {
+        self.complete(d);
         self.drops.retain(|(_, p, _)| p != &d.path);
+        self.lefts.retain(|(_, p, _)| p != &d.path);
         self.reasons.remove(&d.path);
         if d.reachable() && self.file.reach.insert(d.address.clone()) {
             self.file.save();
         }
         if d.audio && !self.leaving {
+            let since = Instant::now();
             // Where the sound was before this device took it.
             let before = sound_now().await.and_then(|s| s.default_sink());
-            self.banners.push((Instant::now() + BANNER_AFTER, d.path.clone(), before));
+            self.banners.push(Waiting { at: Instant::now() + BANNER_LOOK, path: d.path.clone(), before, since, seen: None });
         }
+    }
+
+    /// A headset's two links asked for now rather than 2 s after the first
+    /// (the module's THE SECOND LINK): music first, then calls. A link that
+    /// is up or on its way answers at once; "in progress" (BlueZ reading the
+    /// device, or connecting the other link) is asked again.
+    fn complete(&self, d: &Dev) {
+        let Some(calls) = d.calls else {
+            return;
+        };
+        let conn = self.conn.clone();
+        let (path, name) = (d.path.clone(), d.name.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(COMPLETE_AFTER).await;
+            for link in [LINK_MUSIC, calls] {
+                for _ in 0..COMPLETE_TRIES {
+                    if !connected(&conn, &path).await {
+                        return;
+                    }
+                    let asked: zbus::Result<()> = match Proxy::new(&conn, DEST, path.clone(), DEVICE).await {
+                        Ok(p) => p.call("ConnectProfile", &(link,)).await,
+                        Err(e) => Err(e),
+                    };
+                    match asked {
+                        Err(zbus::Error::MethodError(e, _, _)) if e.as_str() == "org.bluez.Error.InProgress" => {
+                            tokio::time::sleep(COMPLETE_GAP).await;
+                        }
+                        other => {
+                            debug!("bt reach: {name}: link {} asked: {other:?}", &link[4..8]);
+                            break;
+                        }
+                    }
+                }
+            }
+        });
     }
 
     async fn battery_changed(&mut self, path: &str, changed: &Props) {
@@ -571,21 +663,42 @@ impl Worker {
         for (_, path, was_leaving) in due {
             self.judge_drop(&path, was_leaving).await;
         }
-        let (due, rest): (Vec<_>, Vec<_>) = self.banners.drain(..).partition(|(t, _, _)| *t <= now);
+        let (due, rest): (Vec<_>, Vec<_>) = self.banners.drain(..).partition(|b| b.at <= now);
         self.banners = rest;
-        for (_, path, before) in due {
-            self.banner_connected(&path, before).await;
+        for waiting in due {
+            if let Some(again) = self.banner_connected(waiting).await {
+                self.banners.push(again);
+            }
         }
-        let (due, rest): (Vec<_>, Vec<_>) = self.lefts.drain(..).partition(|(t, _)| *t <= now);
+        let (due, rest): (Vec<_>, Vec<_>) = self.lefts.drain(..).partition(|(t, _, _)| *t <= now);
         self.lefts = rest;
-        for (_, title) in due {
-            let body = sound_now()
-                .await
-                .and_then(|s| s.default_sink())
-                .map(|s| fill(tr("Sound back on {output}"), &[("output", &s.label)]))
-                .unwrap_or_default();
-            self.notify(&title, &body, "bluetooth", None).await;
+        for (_, path, was_leaving) in due {
+            self.banner_left(&path, was_leaving).await;
         }
+    }
+
+    /// "<name> disconnected — Sound back on <output>", when the device left
+    /// by itself (its case, its switch, out of range); nothing when it was
+    /// disconnected here, the radio went off or the computer is going to
+    /// sleep (the reason came with BlueZ's Disconnected, before this).
+    async fn banner_left(&mut self, path: &str, was_leaving: bool) {
+        let Some(d) = self.devs.get(path).cloned() else {
+            return;
+        };
+        if d.connected {
+            return;
+        }
+        let reason = self.reasons.get(path).cloned().unwrap_or_default();
+        if !judge(&reason, was_leaving || self.leaving || !self.powered).1 {
+            return;
+        }
+        let title = fill(tr("{name} disconnected"), &[("name", &crate::sound_names::tidy(&d.name))]);
+        let body = sound_now()
+            .await
+            .and_then(|s| s.default_sink())
+            .map(|s| fill(tr("Sound back on {output}"), &[("output", &s.label)]))
+            .unwrap_or_default();
+        self.notify(&title, &body, "bluetooth", None).await;
     }
 
     async fn judge_drop(&mut self, path: &str, was_leaving: bool) {
@@ -597,30 +710,36 @@ impl Worker {
             return;
         }
         let computer_left = was_leaving || self.leaving || !self.powered;
-        let (forget, say) = judge(&reason, computer_left);
+        // (Whether it is SAID was `banner_left`'s, as soon as the sound moved.)
+        let (forget, _) = judge(&reason, computer_left);
         info!("bt reach: {} left ({}){}", d.name, if reason.is_empty() { "no reason" } else { &reason }, if forget { ", not to be reached" } else { "" });
         if forget && self.file.reach.remove(&d.address) {
             self.file.save();
         }
-        self.banners.retain(|(_, p, _)| p != path);
-        if say && d.audio {
-            let name = crate::sound_names::tidy(&d.name);
-            self.lefts.push((Instant::now() + LEFT_AFTER, fill(tr("{name} disconnected"), &[("name", &name)])));
-        }
+        self.banners.retain(|b| b.path != path);
     }
 
-    async fn banner_connected(&mut self, path: &str, before: Option<Sink>) {
-        let Some(d) = self.devs.get(path).cloned() else {
-            return;
-        };
+    /// One look for the sound on a device that connected: the banner when it
+    /// is due (`banner_due`), else the `Waiting` back for the next look.
+    async fn banner_connected(&mut self, mut waiting: Waiting) -> Option<Waiting> {
+        let d = self.devs.get(&waiting.path).cloned()?;
         if !d.connected {
-            return;
+            return None;
         }
         let now = sound_now().await;
         let prefix = format!("bluez_output.{}", d.address.replace(':', "_"));
         let mine = now.as_ref().and_then(|s| s.sinks.iter().find(|k| k.name.starts_with(&prefix)).cloned());
         let current = now.as_ref().and_then(SoundNow::default_sink);
         let plays_here = mine.as_ref().is_some_and(|m| current.as_ref().is_some_and(|c| c.name == m.name));
+        let t = Instant::now();
+        if mine.is_some() && waiting.seen.is_none() {
+            waiting.seen = Some(t);
+        }
+        if !banner_due(plays_here, waiting.since, waiting.seen, t) {
+            waiting.at = t + BANNER_LOOK;
+            return Some(waiting);
+        }
+        let before = waiting.before;
         let battery = d.battery.map(|b| fill(tr(" · battery {pct} %"), &[("pct", &b)])).unwrap_or_default();
         let (body, action) = match (&mine, plays_here) {
             (Some(m), true) => (
@@ -638,6 +757,7 @@ impl Worker {
             "audio-speakers"
         };
         self.notify(&crate::sound_names::tidy(&d.name), &format!("{body}{battery}"), icon, action).await;
+        None
     }
 
     /// " - Find My" off a paired device's name.
@@ -766,9 +886,13 @@ fn apply_device(dev: &mut Dev, p: &Props) {
         dev.connected = b;
     }
     if let Some(uuids) = p.get("UUIDs").and_then(|v| v.try_clone().ok()).and_then(|v| Vec::<String>::try_from(v).ok()) {
-        dev.audio = uuids.iter().any(|u| {
-            u.starts_with(UUID_AUDIO_SINK) || u.starts_with(UUID_HEADSET) || u.starts_with(UUID_HANDSFREE) || u.starts_with(UUID_LE_AUDIO)
-        });
+        let has = |p: &str| uuids.iter().any(|u| u.starts_with(p));
+        dev.audio = has(UUID_AUDIO_SINK) || has(UUID_HEADSET) || has(UUID_HANDSFREE) || has(UUID_LE_AUDIO);
+        dev.calls = match (has(UUID_AUDIO_SINK), has(UUID_HANDSFREE), has(UUID_HEADSET)) {
+            (true, true, _) => Some(LINK_HFP),
+            (true, false, true) => Some(LINK_HSP),
+            _ => None,
+        };
     }
     if dev.name.is_empty() {
         dev.name = dev.address.clone();
@@ -931,6 +1055,37 @@ mod tests {
         assert!(d.connected && d.audio && d.reachable());
         assert_eq!(d.name, "AirPods Pro - Find My");
         assert_eq!(crate::sound_names::tidy(&d.name), "AirPods Pro");
+    }
+
+    #[test]
+    fn a_headset_is_told_by_its_two_links() {
+        let read = |uuids: &[&str]| {
+            let mut p: Props = HashMap::new();
+            let list: Vec<String> = uuids.iter().map(|u| format!("{u}-0000-1000-8000-00805f9b34fb")).collect();
+            p.insert("UUIDs".into(), OwnedValue::try_from(Value::from(list)).unwrap());
+            let mut d = Dev::default();
+            apply_device(&mut d, &p);
+            d
+        };
+        // The AirPods as BlueZ listed them on 2026-11-28.
+        let airpods = read(&["00001000", "0000110b", "0000110c", "0000110d", "0000110e", "0000111e", "00001200"]);
+        assert_eq!(airpods.calls, Some(LINK_HFP));
+        // The JBL Clip 5: music only, nothing to wait for.
+        let jbl = read(&["00001101", "0000110b", "0000110c", "0000110d", "0000110e"]);
+        assert!(jbl.audio && jbl.calls.is_none());
+        assert_eq!(read(&["0000110b", "00001108"]).calls, Some(LINK_HSP), "an old headset");
+        assert_eq!(read(&["0000111e"]).calls, None, "calls only: one link");
+    }
+
+    #[test]
+    fn the_connect_banner_comes_when_the_sound_moves() {
+        let t0 = Instant::now();
+        let ms = |n: u64| t0 + Duration::from_millis(n);
+        assert!(banner_due(true, t0, Some(ms(900)), ms(900)), "the sound is on it: at once");
+        assert!(!banner_due(false, t0, None, ms(4000)), "no output yet: it waits");
+        assert!(!banner_due(false, t0, Some(ms(900)), ms(1500)), "its output just came: follow.lua is moving the sound");
+        assert!(banner_due(false, t0, Some(ms(900)), ms(2200)), "its output stood unchosen (a call): Play here");
+        assert!(banner_due(false, t0, None, ms(12_000)), "nothing came: Connected");
     }
 
     #[test]
