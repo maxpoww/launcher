@@ -24,16 +24,6 @@
 //!   of them: "i dont need all this notifications … the system works, that
 //!   is the way to notice"). The sound moving is the sign; the gear box's
 //!   output page lists where it can go.
-//! - THE REDIAL (2026-11-28, Max: "when i put one [AirPod] on the case …
-//!   the music pauses when the put away one disconnect, there is a cut").
-//!   AirPods hang the WHOLE link up ("remote") when the bud that carries it
-//!   goes into the case, and the bud left in the ear waits to be called;
-//!   BlueZ redials only after a lost signal or a sleep, never after
-//!   "remote". Headphones (music and calls) that hang up after `REDIAL_UP`
-//!   connected are called once, at once: the bud in the ear answers in about
-//!   two seconds (the music waits for it: Golem's sound/follow.lua, THE
-//!   HOLD); both in a shut case, the call just fails. Once a `REDIAL_GUARD`
-//!   per device, so a phone the AirPods were handed to is not fought over.
 //! - BATTERY. The one notice: when a device's battery reaches 10 %, once a
 //!   charge (told again only after it was back over 30 %).
 //! - NAMES. " - Find My" off a device's name (AirPods add it), as its alias.
@@ -78,11 +68,6 @@ const RECONNECT: Duration = Duration::from_secs(5);
 /// turned off says so after its devices' disconnects).
 const DECIDE: Duration = Duration::from_millis(1500);
 const BANNER_MS: i32 = 6000;
-/// The redial (module docs): how long after the hang-up, how long they must
-/// have been connected, how seldom.
-const REDIAL_AFTER: Duration = Duration::from_millis(300);
-const REDIAL_UP: Duration = Duration::from_secs(3);
-const REDIAL_GUARD: Duration = Duration::from_secs(60);
 /// After a wake BlueZ reconnects what it connected itself, 2 s in; ours
 /// comes after it.
 const WAKE_AFTER: Duration = Duration::from_secs(4);
@@ -109,8 +94,6 @@ pub(crate) struct Dev {
     pub(crate) battery: Option<u8>,
     /// It plays or takes sound (a headset, headphones, a speaker).
     pub(crate) audio: bool,
-    /// Headphones with music AND calls (A2DP and HFP or HSP): what is worn.
-    headset: bool,
 }
 
 impl Dev {
@@ -227,18 +210,6 @@ pub(crate) fn judge(reason: &str, computer_left: bool) -> bool {
     !computer_left && matches!(reason, "Remote" | "Local")
 }
 
-/// Whether headphones that just disconnected are called back (THE REDIAL):
-/// worn headphones that hung up THEMSELVES ("remote"), the computer staying,
-/// after `REDIAL_UP` connected (`up`), not redialed within `REDIAL_GUARD`
-/// (`last`).
-fn should_redial(headset: bool, reason: &str, computer_left: bool, up: Option<Duration>, last: Option<Duration>) -> bool {
-    headset
-        && !computer_left
-        && reason.rsplit('.').next() == Some("Remote")
-        && up.is_some_and(|u| u >= REDIAL_UP)
-        && last.is_none_or(|l| l >= REDIAL_GUARD)
-}
-
 pub(crate) fn spawn(changed: calloop::channel::Sender<()>) -> Option<ReachHandle> {
     if std::env::var_os("GOLEM_RIG").is_some() && std::env::var_os("GOLEM_RIG_BT_REACH").is_none() {
         return None;
@@ -292,10 +263,6 @@ struct Worker {
     changed: calloop::channel::Sender<()>,
     reaching: Arc<AtomicBool>,
     session_bus: Option<Connection>,
-    /// When each device connected last.
-    connected_at: HashMap<String, Instant>,
-    /// When each device was last redialed.
-    redialed: HashMap<String, Instant>,
 }
 
 async fn session(
@@ -327,8 +294,6 @@ async fn session(
         changed: changed.clone(),
         reaching: Arc::default(),
         session_bus: None,
-        connected_at: HashMap::new(),
-        redialed: HashMap::new(),
     };
     w.look().await?;
     if first {
@@ -497,36 +462,10 @@ impl Worker {
             self.on_connect(&now).await;
         } else if !now.connected && was.connected {
             self.drops.push((Instant::now() + DECIDE, path.to_owned(), self.leaving || !self.powered));
-            self.redial(&now);
         }
-    }
-
-    /// Headphones that hung up by themselves, called back once (the module's
-    /// THE REDIAL). BlueZ sends the reason just before "disconnected".
-    fn redial(&mut self, d: &Dev) {
-        let now = Instant::now();
-        let reason = self.reasons.get(&d.path).map(String::as_str).unwrap_or_default();
-        let up = self.connected_at.get(&d.path).map(|t| now - *t);
-        let last = self.redialed.get(&d.path).map(|t| now - *t);
-        if !should_redial(d.headset, reason, self.leaving || !self.powered, up, last) {
-            return;
-        }
-        self.redialed.insert(d.path.clone(), now);
-        let (conn, path, name) = (self.conn.clone(), d.path.clone(), d.name.clone());
-        tokio::spawn(async move {
-            tokio::time::sleep(REDIAL_AFTER).await;
-            if connected(&conn, &path).await {
-                return;
-            }
-            match device_call(&conn, &path, "Connect").await {
-                Ok(()) => info!("bt reach: {name} hung up by itself; called back"),
-                Err(e) => info!("bt reach: {name} hung up by itself; no answer ({e})"),
-            }
-        });
     }
 
     async fn on_connect(&mut self, d: &Dev) {
-        self.connected_at.insert(d.path.clone(), Instant::now());
         self.drops.retain(|(_, p, _)| p != &d.path);
         self.reasons.remove(&d.path);
         if d.reachable() && self.file.reach.insert(d.address.clone()) {
@@ -745,7 +684,6 @@ fn apply_device(dev: &mut Dev, p: &Props) {
     if let Some(uuids) = p.get("UUIDs").and_then(|v| v.try_clone().ok()).and_then(|v| Vec::<String>::try_from(v).ok()) {
         let has = |p: &str| uuids.iter().any(|u| u.starts_with(p));
         dev.audio = has(UUID_AUDIO_SINK) || has(UUID_HEADSET) || has(UUID_HANDSFREE) || has(UUID_LE_AUDIO);
-        dev.headset = has(UUID_AUDIO_SINK) && (has(UUID_HANDSFREE) || has(UUID_HEADSET));
     }
     if dev.name.is_empty() {
         dev.name = dev.address.clone();
@@ -808,21 +746,6 @@ mod tests {
         assert!(!judge("org.bluez.Reason.Remote", true));
         // No reason told (an older BlueZ): kept.
         assert!(!judge("", false));
-    }
-
-    #[test]
-    fn headphones_that_hang_up_themselves_are_called_back_once() {
-        let s = Duration::from_secs;
-        let remote = "org.bluez.Reason.Remote";
-        assert!(should_redial(true, remote, false, Some(s(18)), None), "a bud into its case, the other worn");
-        assert!(!should_redial(false, remote, false, Some(s(18)), None), "a speaker switched off is not called");
-        assert!(!should_redial(true, "org.bluez.Reason.Local", false, Some(s(18)), None), "disconnected here, by hand");
-        assert!(!should_redial(true, "org.bluez.Reason.Timeout", false, Some(s(18)), None), "out of range: BlueZ redials itself");
-        assert!(!should_redial(true, remote, true, Some(s(18)), None), "the computer is going to sleep");
-        assert!(!should_redial(true, remote, false, Some(s(1)), None), "connected a moment ago: no ping-pong");
-        assert!(!should_redial(true, remote, false, None, None), "never seen connecting");
-        assert!(!should_redial(true, remote, false, Some(s(18)), Some(s(20))), "called back 20 s ago: let it go");
-        assert!(should_redial(true, remote, false, Some(s(18)), Some(s(61))), "a minute later, again");
     }
 
     #[test]
