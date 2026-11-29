@@ -398,6 +398,9 @@ pub struct Renderer {
     icon_backlog: std::collections::VecDeque<(u32, Vec<u8>)>,
     /// `WAVERUNNER_DAMAGE_CHECK=1` (see [`DamageCheck`]).
     damage_check: Option<DamageCheck>,
+    /// A CAPTURE under way ([`Renderer::capture`]): the frame is drawn into
+    /// this readable texture instead of the surface's, and not presented.
+    capture: Option<CheckTarget>,
 }
 
 /// The damage, verified: with `WAVERUNNER_DAMAGE_CHECK=1` every frame is
@@ -1116,6 +1119,7 @@ impl Renderer {
                 paths: v == "paths",
                 ..DamageCheck::default()
             }),
+            capture: None,
         };
         if let Some((texture, layers)) = warm_icon {
             // The icon array made ahead: the dock's first frame skips its making.
@@ -2101,47 +2105,59 @@ impl Renderer {
             return Ok(Frame::Unchanged);
         }
 
-        let acquire = crate::perf::RENDER_ACQUIRE.time();
-        crate::perf::mark("acquire");
-        let frame = match self.surface.get_current_texture() {
-            Ok(frame) => frame,
-            // Timeout is recovered the same way as Lost/Outdated: a fresh
-            // swapchain. On AMD (RADV) under Hyprland's explicit sync, the
-            // compositor can drop our buffers without signalling their release
-            // (seen when a system switch finished, thinkpad 2026-09-29). The
-            // first acquire then times out, and every later acquire on that
-            // swapchain spins inside Mesa's release wait forever: the main
-            // loop is wedged at ~70% of a core, IPC stops answering, install
-            // tiles freeze on "Installing…". Reconfiguring drops the stranded
-            // images, so the next acquire gets a new one.
-            //
-            // `Other` is what an acquire answers once an error was logged
-            // instead of fatal (`gpu_error`), such as a reconfigure that
-            // failed: the surface is left unconfigured, and only configuring
-            // it again brings it back.
-            Err(
-                e @ (wgpu::SurfaceError::Lost
-                | wgpu::SurfaceError::Outdated
-                | wgpu::SurfaceError::Timeout
-                | wgpu::SurfaceError::Other),
-            ) => {
-                if matches!(e, wgpu::SurfaceError::Timeout | wgpu::SurfaceError::Other) {
-                    tracing::warn!("swapchain acquire: {e}; recreating it");
+        // A capture's frame goes into its own texture: no swapchain image.
+        let cap = self.capture.take();
+        let frame = if cap.is_some() {
+            None
+        } else {
+            let acquire = crate::perf::RENDER_ACQUIRE.time();
+            crate::perf::mark("acquire");
+            let frame = match self.surface.get_current_texture() {
+                Ok(frame) => frame,
+                // Timeout is recovered the same way as Lost/Outdated: a fresh
+                // swapchain. On AMD (RADV) under Hyprland's explicit sync, the
+                // compositor can drop our buffers without signalling their release
+                // (seen when a system switch finished, thinkpad 2026-09-29). The
+                // first acquire then times out, and every later acquire on that
+                // swapchain spins inside Mesa's release wait forever: the main
+                // loop is wedged at ~70% of a core, IPC stops answering, install
+                // tiles freeze on "Installing…". Reconfiguring drops the stranded
+                // images, so the next acquire gets a new one.
+                //
+                // `Other` is what an acquire answers once an error was logged
+                // instead of fatal (`gpu_error`), such as a reconfigure that
+                // failed: the surface is left unconfigured, and only configuring
+                // it again brings it back.
+                Err(
+                    e @ (wgpu::SurfaceError::Lost
+                    | wgpu::SurfaceError::Outdated
+                    | wgpu::SurfaceError::Timeout
+                    | wgpu::SurfaceError::Other),
+                ) => {
+                    if matches!(e, wgpu::SurfaceError::Timeout | wgpu::SurfaceError::Other) {
+                        tracing::warn!("swapchain acquire: {e}; recreating it");
+                    }
+                    self.surface.configure(&self.device, &self.config);
+                    // A new swapchain: its first image is new as a whole.
+                    self.damage_prev = None;
+                    damage = None;
+                    self.surface
+                        .get_current_texture()
+                        .context("swapchain unrecoverable after reconfigure")?
                 }
-                self.surface.configure(&self.device, &self.config);
-                // A new swapchain: its first image is new as a whole.
-                self.damage_prev = None;
-                damage = None;
-                self.surface
-                    .get_current_texture()
-                    .context("swapchain unrecoverable after reconfigure")?
-            }
-            Err(e) => return Err(anyhow!("get_current_texture: {e}")),
+                Err(e) => return Err(anyhow!("get_current_texture: {e}")),
+            };
+            drop(acquire);
+            Some(frame)
         };
-        drop(acquire);
-        let view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        let surface_view = frame
+            .as_ref()
+            .map(|f| f.texture.create_view(&wgpu::TextureViewDescriptor::default()));
+        let view: &wgpu::TextureView = match (&cap, &surface_view) {
+            (Some(c), _) => &c.view,
+            (None, Some(v)) => v,
+            (None, None) => return Err(anyhow!("no target to draw into")),
+        };
 
         self.queue.write_buffer(
             &self.globals_buf,
@@ -2299,7 +2315,7 @@ impl Renderer {
                 b_bind,
             });
         }
-        let target = check_target.map_or(&view, |t| &t.view);
+        let target = check_target.map_or(view, |t| &t.view);
 
         // Scissored grid draws: rects, then icons, per grid (`first` is the
         // index of the first of `grids` in the scene: the moving picture
@@ -2494,6 +2510,9 @@ impl Renderer {
         if let Some(t) = check_target {
             read_back(&mut encoder, t);
         }
+        if let Some(c) = &cap {
+            read_back(&mut encoder, c);
+        }
         if let Some((twin, scene_view, scene_bind)) = two_step {
             // The same frame, the two-step way, to be compared.
             draw_base(&mut clear_pass(
@@ -2512,7 +2531,7 @@ impl Renderer {
         }
         if let Some(t) = check_target {
             // The checked frame goes to the screen unchanged.
-            let mut pass = clear_pass(&mut encoder, &view, "waverunner.damage-check");
+            let mut pass = clear_pass(&mut encoder, view, "waverunner.damage-check");
             pass.set_pipeline(&self.blit_pipeline);
             pass.set_bind_group(0, &t.bind, &[]);
             pass.draw(0..3, 0..1);
@@ -2569,6 +2588,12 @@ impl Renderer {
         // changed does not draw, and a layer is answered only when drawn. The
         // OPTIONS bar sat on such a request through whole animations and drew
         // at the 100 ms overdue fallback (dev box, 165 Hz, 2026-10-06).
+        let Some(frame) = frame else {
+            // A capture: drawn and copied out, nothing to present.
+            self.capture = cap;
+            self.text_atlas.trim();
+            return Ok(Frame::Presented);
+        };
         before_present();
         crate::perf::mark("present");
         {
@@ -2584,6 +2609,75 @@ impl Renderer {
         }
         self.text_atlas.trim();
         Ok(Frame::Presented)
+    }
+
+    /// A CAPTURE: `scene` drawn as this surface draws it — its shaders, its
+    /// fonts, its colours — into a texture of its own, `w`×`h` physical px at
+    /// `scale`, and read back, never presented (the lock screen's banner
+    /// pill, `lock_pills.rs`: a locked session shows nothing of the shell's
+    /// surfaces, so the lock gets a picture of them). Straight alpha, as a
+    /// picture file has it. The surface's next frame is drawn whole.
+    pub fn capture(
+        &mut self,
+        scene: &Scene,
+        text_color: [f32; 4],
+        w: u32,
+        h: u32,
+        scale: f32,
+        squircle: f32,
+    ) -> anyhow::Result<image::RgbaImage> {
+        let (w, h) = (w.max(1), h.max(1));
+        let saved = (self.config.width, self.config.height, self.scale, self.track_damage, self.present_damage);
+        let check = self.damage_check.take();
+        self.config.width = w;
+        self.config.height = h;
+        self.scale = scale;
+        self.track_damage = false;
+        self.present_damage = false;
+        self.capture = Some(make_check_target(
+            &self.device,
+            self.config.format,
+            w,
+            h,
+            &self.blit_layout,
+            &self.blit_sampler,
+        ));
+        let drawn = self.render(scene, text_color, None, squircle, 0, None, &mut || {});
+        (self.config.width, self.config.height, self.scale, self.track_damage, self.present_damage) = saved;
+        self.damage_check = check;
+        self.damage_prev = None;
+        self.frost = None;
+        let target = self.capture.take();
+        drawn?;
+        let t = target.ok_or_else(|| anyhow!("the capture's target went missing"))?;
+        let slice = t.buf.slice(..);
+        let mapped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let done = mapped.clone();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            done.store(r.is_ok(), std::sync::atomic::Ordering::Release);
+        });
+        let _ = self.device.poll(wgpu::Maintain::Wait);
+        if !mapped.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(anyhow!("the capture could not be read back"));
+        }
+        let bgra = matches!(self.config.format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
+        let mut img = image::RgbaImage::new(w, h);
+        {
+            let data = slice.get_mapped_range();
+            let stride = t.stride as usize;
+            for y in 0..h as usize {
+                for x in 0..w as usize {
+                    let p = &data[y * stride + x * 4..y * stride + x * 4 + 4];
+                    let (r, g, b, a) = if bgra { (p[2], p[1], p[0], p[3]) } else { (p[0], p[1], p[2], p[3]) };
+                    // (Premultiplied as the compositor takes it; a picture
+                    // file's colour is the colour itself.)
+                    let un = |c: u8| if a == 0 { 0 } else { ((u32::from(c) * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8 };
+                    img.put_pixel(x as u32, y as u32, image::Rgba([un(r), un(g), un(b), a]));
+                }
+            }
+        }
+        t.buf.unmap();
+        Ok(img)
     }
 
     /// `WAVERUNNER_DAMAGE_CHECK`: read the frame just submitted back and

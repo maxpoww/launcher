@@ -646,6 +646,10 @@ pub(crate) struct StatsState {
     net_facts: Option<(Option<String>, Option<bool>)>,
     net_asked: Option<(String, Instant)>,
     net_busy: bool,
+    /// THE LOCK SCREEN'S STRIP ([`App::lock_pills_tick`]): what its picture
+    /// last said, and its colours (decided as the readout's are).
+    lock_said: Option<String>,
+    lock_signals: Vec<(PageKind, Option<Signal>)>,
 }
 
 /// How long a network's name is taken as still true without the link changing.
@@ -1066,7 +1070,8 @@ impl App {
     /// Ask NetworkManager what the network pill should name, off the loop:
     /// while the readout is out, when the link changed or the answer is old.
     fn stats_net_ask(&mut self) {
-        if !self.stats.reveal || self.stats.net_busy {
+        // (Also while the screen is locked: its strip names the network.)
+        if !(self.stats.reveal || lock_screen_up().is_some()) || self.stats.net_busy {
             return;
         }
         let Some(ctx) = self.brain.as_ref() else { return };
@@ -1082,6 +1087,7 @@ impl App {
                 app.stats.net_facts = Some(facts);
                 app.measure_stats();
                 app.schedule_stats_frame();
+                app.lock_pills_tick();
             }
         });
     }
@@ -1797,3 +1803,190 @@ impl App {
         }
     }
 }
+
+// --- THE LOCK SCREEN'S STRIP (Max, 2026-11-29: "i want the actual pills on
+// the lock screen" — the strip, every slot open). A locked session shows
+// nothing of the shell's own surfaces, so the bar's renderer draws the strip
+// into a picture (`Renderer::capture`) that the lock screen shows
+// ($XDG_RUNTIME_DIR/golem/lock/pills.png): the network (when it is up), the
+// battery, Bluetooth (while something is connected) — each slot open, its
+// symbol in how it stands, its words — the readout's own parts, sizes and
+// colours, on the bar's dark ground. Made again whenever what it says
+// changes, for as long as the screen is locked; nothing while it is not.
+
+/// The picture's pixels to a bar pixel: sharp on the biggest lock screen
+/// (it is drawn at its design's size × the screen's share, up to ~2.7).
+const LOCK_PILLS_SCALE: f32 = 3.0;
+/// Room round the strip for its soft glow (bar px).
+const LOCK_PILLS_AIR: f32 = 6.0;
+
+/// The lock screen's folder while one is up: its feeder (golem-lock-feed)
+/// writes whose computer it is as it starts and empties that as it ends.
+fn lock_screen_up() -> Option<std::path::PathBuf> {
+    let run = std::env::var_os("XDG_RUNTIME_DIR")?;
+    let dir = std::path::PathBuf::from(run).join("golem/lock");
+    let name = std::fs::metadata(dir.join("name")).ok()?;
+    (name.len() > 0).then_some(dir)
+}
+
+impl App {
+    /// The lock screen's strip, made again when what it says changed (each
+    /// Brain snapshot, and the network's name as it comes in).
+    pub(crate) fn lock_pills_tick(&mut self) {
+        let Some(dir) = lock_screen_up() else {
+            self.stats.lock_said = None;
+            return;
+        };
+        self.stats_net_ask();
+        let readings = self.lock_readings();
+        let said: String = readings
+            .iter()
+            .map(|(r, sig)| format!("{}|{}|{:?}\n", r.icon.glyph, r.hover, sig))
+            .collect();
+        let file = dir.join("pills.png");
+        if self.stats.lock_said.as_deref() == Some(said.as_str()) && file.exists() {
+            return;
+        }
+        let Some(img) = self.lock_pills_draw(&readings) else {
+            return;
+        };
+        let part = dir.join("pills.png.part");
+        match img.save_with_format(&part, image::ImageFormat::Png).and_then(|()| std::fs::rename(&part, &file).map_err(image::ImageError::IoError)) {
+            Ok(()) => self.stats.lock_said = Some(said),
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                tracing::warn!("lock screen: its strip not written: {e}");
+            }
+        }
+    }
+
+    /// What the lock's strip shows, in Max's order (the network, the battery,
+    /// Bluetooth), each with its colour — decided as the readout's are, worse
+    /// at once, better only past the limit.
+    fn lock_readings(&mut self) -> Vec<(Reading, Option<Signal>)> {
+        let Some(ctx) = self.brain.as_ref() else {
+            return Vec::new();
+        };
+        let up = !matches!(ctx.network.link, NetworkLink::Down);
+        let bt = &ctx.bluetooth;
+        let bt_on = bt.present && bt.powered && bt.connected > 0;
+        let mut picked: Vec<Reading> = self
+            .stats_readings()
+            .into_iter()
+            .filter(|r| match r.kind {
+                PageKind::Net => up,
+                PageKind::Bt => bt_on,
+                PageKind::Battery => true,
+                _ => false,
+            })
+            .collect();
+        let rank = |k: PageKind| match k {
+            PageKind::Net => 0,
+            PageKind::Battery => 1,
+            _ => 2,
+        };
+        picked.sort_by_key(|r| rank(r.kind));
+        let out: Vec<(Reading, Option<Signal>)> = picked
+            .into_iter()
+            .map(|r| {
+                let before = self.stats.lock_signals.iter().find(|(k, _)| *k == r.kind).and_then(|(_, s)| *s);
+                let sig = decide(r.measure, before);
+                (r, sig)
+            })
+            .collect();
+        self.stats.lock_signals = out.iter().map(|(r, s)| (r.kind, *s)).collect();
+        out
+    }
+
+    /// The strip, every slot open, drawn by the bar's renderer.
+    fn lock_pills_draw(&mut self, readings: &[(Reading, Option<Signal>)]) -> Option<image::RgbaImage> {
+        if readings.is_empty() {
+            return None;
+        }
+        let s = self.options_scale();
+        let band_h = self.options_pill_h();
+        let slot = self.stats_slot_w();
+        let font = VALUE_PX * s;
+        let line = LINE_PX * s;
+        let air = LOCK_PILLS_AIR * s;
+        // The bar's ink and its resting wash on a dark ground (the lock's).
+        let ink = crate::options::ink_on([0.0, 0.0, 0.0, 1.0]);
+        let wash = crate::options::wash(true, 0.11);
+        let squircle = self.config.theme.icon_squircle;
+        let rd = self.options_renderer.as_mut()?;
+        // Each slot wide open, as `stats_open_pill_w` makes it.
+        let slots: Vec<(f32, f32, f32)> = readings
+            .iter()
+            .map(|(r, _)| {
+                let ink_w = ICON_PX * r.icon.scale * r.icon.ink * s;
+                let words_w = if r.hover.is_empty() { 0.0 } else { rd.measure_text(&r.hover, font, Some(NERD)) };
+                let open_w = if words_w <= 0.0 {
+                    slot
+                } else {
+                    (slot / 2.0 + words_off(ink_w, s) + words_w + READING_PAD * s).max(slot)
+                };
+                (ink_w, words_w, open_w)
+            })
+            .collect();
+        let strip_w = STRIP_PAD * s * 2.0 + slots.iter().map(|x| x.2).sum::<f32>();
+        let band = Rect::new(air, air, strip_w, band_h);
+        let mut scene = Scene {
+            alpha: 1.0,
+            ..Default::default()
+        };
+        push_neumorph(&mut scene, band, band_h / 2.0, false, 1.0);
+        scene.rects.push(RectInst {
+            rect: band,
+            radius: band_h / 2.0,
+            color: wash,
+            glass: 0.0,
+            border: 0.0,
+        });
+        let ty = band.y + (band_h - line) / 2.0;
+        let mut x = band.x + STRIP_PAD * s;
+        for ((r, sig), (ink_w, words_w, open_w)) in readings.iter().zip(&slots) {
+            let c = x + slot / 2.0;
+            let icon_px = ICON_PX * r.icon.scale * s;
+            let tint = sig.map_or(ink, |g| pastel(ink, g.srgb(false), false));
+            scene.labels.push(Label {
+                text: r.icon.glyph.to_owned(),
+                pos: (c, band.y + (band_h - icon_px * 1.2) / 2.0),
+                max_w: icon_px * 2.0,
+                font_px: icon_px,
+                line_px: icon_px * 1.2,
+                centered: true,
+                dim: false,
+                cache: false,
+                family: Some(NERD),
+                color: Some(tint),
+                clip: None,
+            });
+            if *words_w > 0.0 {
+                scene.labels.push(Label {
+                    text: r.hover.clone(),
+                    pos: (c + words_off(*ink_w, s), ty),
+                    max_w: words_w + 1.0,
+                    font_px: font,
+                    line_px: line,
+                    centered: false,
+                    dim: false,
+                    cache: false,
+                    family: Some(NERD),
+                    color: Some(ink),
+                    clip: None,
+                });
+            }
+            x += open_w;
+        }
+        let (lw, lh) = (strip_w + 2.0 * air, band_h + 2.0 * air);
+        let k = LOCK_PILLS_SCALE;
+        match rd.capture(&scene, ink, (lw * k).ceil() as u32, (lh * k).ceil() as u32, k, squircle) {
+            Ok(img) => Some(img),
+            Err(e) => {
+                tracing::warn!("lock screen: its strip not drawn: {e:#}");
+                None
+            }
+        }
+    }
+}
+

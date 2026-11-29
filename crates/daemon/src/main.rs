@@ -4965,6 +4965,8 @@ impl App {
             self.printing_seen(&ctx.printing);
         }
         self.brain = Some(ctx);
+        // The lock screen's strip, while one is up (`stats.rs`).
+        self.lock_pills_tick();
         if printing_changed {
             self.printers_page_follow();
         }
