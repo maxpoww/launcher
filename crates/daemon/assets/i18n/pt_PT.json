@@ -2603,5 +2603,6 @@
  "Wants to connect to this computer": "Quer ligar-se a este computador",
  "Pair": "Emparelhar",
  "Allow": "Permitir",
- "Battery {pct} %": "Bateria {pct} %"
+ "Battery {pct} %": "Bateria {pct} %",
+ "Firmware {version}": "Firmware {version}"
 }

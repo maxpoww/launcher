@@ -2641,5 +2641,6 @@
  "Wants to connect to this computer": "Vuole connettersi a questo computer",
  "Pair": "Associa",
  "Allow": "Consenti",
- "Battery {pct} %": "Batteria {pct} %"
+ "Battery {pct} %": "Batteria {pct} %",
+ "Firmware {version}": "Firmware {version}"
 }

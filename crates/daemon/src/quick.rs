@@ -544,8 +544,10 @@ impl App {
                 items.push(switch_row("", tr(title), tr(sub).to_owned(), on, quick(QuickHit::PodsSwitch(id))));
             }
         }
-        if !pods.model.is_empty() {
-            items.push(Item::Note(fill(tr("Model {model} · firmware {version}"), &[("model", &pods.model), ("version", &pods.firmware)])));
+        // (Not the model number the AirPods give: it is the bud that carries
+        // the link — A3047 one minute, A3048 the next.)
+        if !pods.firmware.is_empty() {
+            items.push(Item::Note(fill(tr("Firmware {version}"), &[("version", &pods.firmware)])));
         }
         View { strip: back, items, ..View::default() }
     }

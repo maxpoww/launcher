@@ -2641,5 +2641,6 @@
  "Wants to connect to this computer": "Möchte sich mit diesem Computer verbinden",
  "Pair": "Koppeln",
  "Allow": "Erlauben",
- "Battery {pct} %": "Akku {pct} %"
+ "Battery {pct} %": "Akku {pct} %",
+ "Firmware {version}": "Firmware {version}"
 }

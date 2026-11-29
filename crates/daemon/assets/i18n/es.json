@@ -2642,5 +2642,6 @@
  "Wants to connect to this computer": "Quiere conectarse a esta computadora",
  "Pair": "Vincular",
  "Allow": "Permitir",
- "Battery {pct} %": "Batería {pct} %"
+ "Battery {pct} %": "Batería {pct} %",
+ "Firmware {version}": "Firmware {version}"
 }

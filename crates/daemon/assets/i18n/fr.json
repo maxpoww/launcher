@@ -2641,5 +2641,6 @@
  "Wants to connect to this computer": "Veut se connecter à cet ordinateur",
  "Pair": "Associer",
  "Allow": "Autoriser",
- "Battery {pct} %": "Batterie {pct} %"
+ "Battery {pct} %": "Batterie {pct} %",
+ "Firmware {version}": "Firmware {version}"
 }
