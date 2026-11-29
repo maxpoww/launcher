@@ -3519,6 +3519,8 @@ impl App {
             Hit::Sys(S::OpenFolder(_)) => tr("Show in Files"),
             Hit::Sys(S::OpenDrive(_)) => tr("Open"),
             Hit::Sys(S::Eject(_)) => tr("Eject"),
+            Hit::Quick(crate::quick::QuickHit::BothAdd(_)) => tr("Also play here"),
+            Hit::Quick(crate::quick::QuickHit::BothStop(_)) => tr("Stop playing here"),
             _ => return None,
         };
         Some(words.to_owned())

@@ -2642,5 +2642,7 @@
  "Pair": "Parear",
  "Allow": "Permitir",
  "Battery {pct} %": "Bateria {pct} %",
- "Firmware {version}": "Firmware {version}"
+ "Firmware {version}": "Firmware {version}",
+ "Also play here": "Tocar aqui também",
+ "Stop playing here": "Parar de tocar aqui"
 }

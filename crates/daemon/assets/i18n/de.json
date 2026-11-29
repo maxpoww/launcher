@@ -2642,5 +2642,7 @@
  "Pair": "Koppeln",
  "Allow": "Erlauben",
  "Battery {pct} %": "Akku {pct} %",
- "Firmware {version}": "Firmware {version}"
+ "Firmware {version}": "Firmware {version}",
+ "Also play here": "Auch hier abspielen",
+ "Stop playing here": "Hier nicht mehr abspielen"
 }

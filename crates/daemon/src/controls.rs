@@ -3323,6 +3323,20 @@ pub(crate) fn apply(key: &str, value: &str, zone: &mut ZonePick) -> Applied {
         "sink" | "source" => {
             run("wpctl", &["set-default", value]);
         }
+        // TWO AT ONCE (Golem's sound/both.lua reads golem.both): the two
+        // outputs' node names, a line each; "both-off" ends it and makes the
+        // output given (its id) the one in use.
+        "both" => {
+            let names: Vec<String> = value.lines().map(|n| format!("\"{}\"", n.replace(['"', '\\'], ""))).collect();
+            let json = format!("{{\"outputs\":[{}]}}", names.join(","));
+            run("pw-metadata", &["-n", "default", "0", "golem.both", &json, "Spa:String:JSON"]);
+        }
+        "both-off" => {
+            run("pw-metadata", &["-n", "default", "-d", "0", "golem.both"]);
+            if !value.is_empty() {
+                run("wpctl", &["set-default", value]);
+            }
+        }
         "volume" => {
             run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "0"]);
             run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", value]);

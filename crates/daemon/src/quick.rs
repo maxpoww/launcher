@@ -32,6 +32,11 @@ const G_VOLUME_LOW: &str = "\u{f0580}";
 const G_VOLUME_OFF: &str = "\u{f0581}";
 const G_BRIGHT: &str = "\u{f00df}";
 pub(crate) const G_MIC: &str = "\u{f036c}";
+/// "Also play here" and "Stop playing here" on the output page (two at once).
+const G_ALSO: &str = "\u{f067}";
+const G_STOP_HERE: &str = "\u{f00d}";
+/// The output Golem's both.lua makes to play on two at once.
+pub(crate) const BOTH_NODE: &str = "golem_both";
 const G_MIC_OFF: &str = "\u{f036d}";
 const G_NIGHT: &str = "\u{f0594}";
 const G_DARK: &str = "\u{f050e}";
@@ -66,6 +71,10 @@ pub(crate) enum QuickHit {
     Reach(u64),
     /// A microphone on that page (wpctl's id).
     InputPick(u32),
+    /// TWO AT ONCE (the round-2 study's I1, Q4: a second tick): this output
+    /// plays too, beside the one in use; this one stops, the other keeps on.
+    BothAdd(u32),
+    BothStop(u32),
     /// THE EQUALIZER (2026-11-11, the phones' and TVs' standard): its row
     /// under the output (its page), on that page its switch, the three tone
     /// controls (bass, mids, treble — levels), a preset, and the way to the
@@ -123,6 +132,9 @@ pub(crate) struct QuickState {
     output: Option<(u32, Instant)>,
     /// The microphone picked lately (its id).
     input: Option<(u32, Instant)>,
+    /// The two outputs playing at once, as asked here (node names): the
+    /// combined output does not name them.
+    both: Option<(String, String)>,
     /// The level a press took hold of, until the release.
     pub(crate) drag: Option<Level>,
     /// The warmth night light had when it was turned off (this run).
@@ -378,7 +390,15 @@ impl App {
         let mut items = vec![Item::Heading { text: tr("Sound plays through").into(), busy: false }];
         // A screen output with no screen, a jack with nothing in it: not
         // listed (the one in use always is).
-        let shown: Vec<_> = outputs.into_iter().filter(|o| o.plugged || o.is_default).collect();
+        // Two at once: the combined output stands for the two it plays on,
+        // which are ticked in its place; it is not listed itself.
+        let both_on = outputs.iter().any(|o| o.is_default && o.name == BOTH_NODE);
+        let pair = self.gear.quick.both.clone().filter(|_| both_on);
+        let shown: Vec<_> = outputs
+            .into_iter()
+            .filter(|o| o.plugged || o.is_default)
+            .filter(|o| o.name != BOTH_NODE || pair.is_none())
+            .collect();
         if shown.is_empty() {
             items.push(Item::Empty(tr("Nothing to play sound through").into()));
         }
@@ -394,10 +414,20 @@ impl App {
             known.iter().find(|d| d.address == address).and_then(|d| d.battery)
         };
         for o in shown {
-            let on = picked.map_or(o.is_default, |id| id == o.id);
+            let in_pair = pair.as_ref().is_some_and(|(a, b)| &o.name == a || &o.name == b);
+            let on = if pair.is_some() { in_pair } else { picked.map_or(o.is_default, |id| id == o.id) };
+            // One playing: every other output can play too ("+"). Two
+            // playing: each of them can stop ("×").
+            let more = if in_pair {
+                Some((quick(QuickHit::BothStop(o.id)), G_STOP_HERE))
+            } else if !both_on && !on && o.name != BOTH_NODE {
+                Some((quick(QuickHit::BothAdd(o.id)), G_ALSO))
+            } else {
+                None
+            };
             items.push(Item::Row {
                 hit: quick(QuickHit::OutputPick(o.id)),
-                more: None,
+                more,
                 tile: Some(icon_of(&o.name).unwrap_or_else(|| crate::sound_names::glyph(&o.kind, &o.description))),
                 title: self.sound_label(&o),
                 sub: battery_of(&o.name).map(|b| crate::i18n::fill(tr("Battery {pct} %"), &[("pct", &b)])).unwrap_or_default(),
@@ -685,8 +715,35 @@ impl App {
             }
             QuickHit::OutputPick(id) => {
                 info!("quick settings: sound through {id}");
+                // One picked while two play: the pair ends, that one plays.
+                if self.gear.quick.both.take().is_some() {
+                    self.quick_send("both-off", String::new());
+                }
                 self.gear.quick.output = Some((id, Instant::now()));
                 self.quick_send("sink", id.to_string());
+            }
+            QuickHit::BothAdd(id) => {
+                let outputs = self.brain.as_ref().map(|c| c.outputs.clone()).unwrap_or_default();
+                let now = outputs.iter().find(|o| o.is_default && o.name != BOTH_NODE).map(|o| o.name.clone());
+                let also = outputs.iter().find(|o| o.id == id).map(|o| o.name.clone());
+                if let (Some(a), Some(b)) = (now, also) {
+                    info!("quick settings: playing on {a} and {b}");
+                    self.gear.quick.both = Some((a.clone(), b.clone()));
+                    self.quick_send("both", format!("{a}\n{b}"));
+                }
+            }
+            QuickHit::BothStop(id) => {
+                let outputs = self.brain.as_ref().map(|c| c.outputs.clone()).unwrap_or_default();
+                let stopped = outputs.iter().find(|o| o.id == id).map(|o| o.name.clone());
+                let keep = self.gear.quick.both.take().and_then(|(a, b)| {
+                    let other = if stopped.as_deref() == Some(a.as_str()) { b } else { a };
+                    outputs.iter().find(|o| o.name == other).map(|o| o.id)
+                });
+                info!("quick settings: {stopped:?} stops; one output again");
+                self.quick_send("both-off", keep.map(|k| k.to_string()).unwrap_or_default());
+                if let Some(k) = keep {
+                    self.gear.quick.output = Some((k, Instant::now()));
+                }
             }
             QuickHit::InputPick(id) => {
                 info!("quick settings: microphone {id}");

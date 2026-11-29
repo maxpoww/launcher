@@ -2642,5 +2642,7 @@
  "Pair": "Associer",
  "Allow": "Autoriser",
  "Battery {pct} %": "Batterie {pct} %",
- "Firmware {version}": "Firmware {version}"
+ "Firmware {version}": "Firmware {version}",
+ "Also play here": "Lire aussi ici",
+ "Stop playing here": "Ne plus lire ici"
 }

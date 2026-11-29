@@ -2642,5 +2642,7 @@
  "Pair": "Associa",
  "Allow": "Consenti",
  "Battery {pct} %": "Batteria {pct} %",
- "Firmware {version}": "Firmware {version}"
+ "Firmware {version}": "Firmware {version}",
+ "Also play here": "Riproduci anche qui",
+ "Stop playing here": "Smetti di riprodurre qui"
 }
