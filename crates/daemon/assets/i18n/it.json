@@ -2640,5 +2640,6 @@
  "Wants to pair with this computer": "Vuole associarsi a questo computer",
  "Wants to connect to this computer": "Vuole connettersi a questo computer",
  "Pair": "Associa",
- "Allow": "Consenti"
+ "Allow": "Consenti",
+ "Battery {pct} %": "Batteria {pct} %"
 }

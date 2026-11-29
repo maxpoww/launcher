@@ -2640,5 +2640,6 @@
  "Wants to pair with this computer": "Veut s'associer à cet ordinateur",
  "Wants to connect to this computer": "Veut se connecter à cet ordinateur",
  "Pair": "Associer",
- "Allow": "Autoriser"
+ "Allow": "Autoriser",
+ "Battery {pct} %": "Batterie {pct} %"
 }

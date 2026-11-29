@@ -1386,18 +1386,29 @@ impl App {
                 },
                 value: bt.connected.to_string(),
                 reserve: RESERVE_COUNT,
-                // Off, on, or what is connected, by its name.
+                // Off, on, or what is connected, by its name — and its
+                // battery where it tells one ("AirPods Pro · 80 %", the
+                // round-2 study's I2: the battery where you already look).
                 hover: match (bt.powered, bt.connected) {
                     (false, _) => tr("Off").to_owned(),
                     (true, 0) => tr("On").to_owned(),
                     (true, _) if bt.device.is_empty() => bt.connected.to_string(),
-                    (true, 1) => bt.device.clone(),
-                    (true, n) => format!("{} +{}", bt.device, n - 1),
+                    (true, n) => {
+                        let name = crate::sound_names::tidy(&bt.device);
+                        let more = if n > 1 { format!(" +{}", n - 1) } else { String::new() };
+                        match bt.battery {
+                            Some(b) => format!("{name} · {b}%{more}"),
+                            None => format!("{name}{more}"),
+                        }
+                    }
                 },
-                measure: Measure::Is(match (bt.powered, bt.connected) {
-                    (false, _) => Signal::Red,
-                    (true, 0) => Signal::Green,
-                    (true, _) => Signal::Blue,
+                // A headset at 10 % or less is worth a look: the symbol says
+                // so before the one notice does.
+                measure: Measure::Is(match (bt.powered, bt.connected, bt.battery) {
+                    (false, _, _) => Signal::Red,
+                    (true, 0, _) => Signal::Green,
+                    (true, _, Some(b)) if b <= 10 => Signal::Yellow,
+                    (true, _, _) => Signal::Blue,
                 }),
             });
         }

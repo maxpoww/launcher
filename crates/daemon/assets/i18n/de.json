@@ -2640,5 +2640,6 @@
  "Wants to pair with this computer": "Möchte sich mit diesem Computer koppeln",
  "Wants to connect to this computer": "Möchte sich mit diesem Computer verbinden",
  "Pair": "Koppeln",
- "Allow": "Erlauben"
+ "Allow": "Erlauben",
+ "Battery {pct} %": "Akku {pct} %"
 }

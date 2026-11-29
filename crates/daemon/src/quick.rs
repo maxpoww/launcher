@@ -388,6 +388,11 @@ impl App {
             let address = crate::sound_names::bt_address(name)?;
             known.iter().find(|d| d.address == address).and_then(|d| crate::sound_names::bt_glyph(&d.icon))
         };
+        // A Bluetooth output's battery under its name, where it tells one.
+        let battery_of = |name: &str| {
+            let address = crate::sound_names::bt_address(name)?;
+            known.iter().find(|d| d.address == address).and_then(|d| d.battery)
+        };
         for o in shown {
             let on = picked.map_or(o.is_default, |id| id == o.id);
             items.push(Item::Row {
@@ -395,7 +400,7 @@ impl App {
                 more: None,
                 tile: Some(icon_of(&o.name).unwrap_or_else(|| crate::sound_names::glyph(&o.kind, &o.description))),
                 title: self.sound_label(&o),
-                sub: String::new(),
+                sub: battery_of(&o.name).map(|b| crate::i18n::fill(tr("Battery {pct} %"), &[("pct", &b)])).unwrap_or_default(),
                 tone: Tone::Normal,
                 trail: if on { Trail::Glyph(G_CHECK) } else { Trail::None },
                 sel: false,

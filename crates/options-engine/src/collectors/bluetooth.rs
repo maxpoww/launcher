@@ -38,6 +38,7 @@ const DEST: &str = "org.bluez";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
 const ADAPTER_IFACE: &str = "org.bluez.Adapter1";
 const DEVICE_IFACE: &str = "org.bluez.Device1";
+const BATTERY_IFACE: &str = "org.bluez.Battery1";
 
 /// The managed-objects reply: path → interface → properties.
 type Managed = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
@@ -133,7 +134,7 @@ async fn managed_objects(proxy: &Proxy<'_>) -> zbus::Result<Managed> {
 /// interesting part — what counts as connected — is unit-tested.
 fn summarize(objects: &Managed) -> BluetoothState {
     let mut out = BluetoothState::default();
-    let mut names: Vec<String> = Vec::new();
+    let mut names: Vec<(String, Option<u8>)> = Vec::new();
     for interfaces in objects.values() {
         if let Some(adapter) = interfaces.get(ADAPTER_IFACE) {
             out.present = true;
@@ -150,14 +151,21 @@ fn summarize(objects: &Managed) -> BluetoothState {
                 // Alias is what BlueZ shows the user (a renamed device keeps
                 // its Name); fall back to the raw Name, then to nothing.
                 let name = as_string(device, "Alias").or_else(|| as_string(device, "Name")).unwrap_or_default();
-                names.push(name);
+                let battery = interfaces
+                    .get(BATTERY_IFACE)
+                    .and_then(|b| b.get("Percentage"))
+                    .and_then(|v| v.downcast_ref::<u8>().ok());
+                names.push((name, battery));
             }
         }
     }
     // The name the pill shows is the same from one look to the next (the
     // tree comes in no order: with two connected it flipped between them).
-    names.sort_by_key(|n| n.to_lowercase());
-    out.device = names.into_iter().next().unwrap_or_default();
+    names.sort_by_key(|(n, _)| n.to_lowercase());
+    if let Some((name, battery)) = names.into_iter().next() {
+        out.device = name;
+        out.battery = battery;
+    }
     out
 }
 
@@ -248,6 +256,31 @@ mod tests {
         assert_eq!(s.device, "Sony WH-1000XM4", "the connected one, by alias");
     }
 
+    /// The named device's battery comes with it.
+    #[test]
+    fn the_named_device_brings_its_battery() {
+        let objects: Managed = [
+            object("/org/bluez/hci0", vec![(ADAPTER_IFACE, props(&[("Powered", Value::Bool(true))]))]),
+            object(
+                "/org/bluez/hci0/dev_AA",
+                vec![
+                    (
+                        DEVICE_IFACE,
+                        props(&[
+                            ("Connected", Value::Bool(true)),
+                            ("Paired", Value::Bool(true)),
+                            ("Alias", Value::new("AirPods Pro")),
+                        ]),
+                    ),
+                    (BATTERY_IFACE, props(&[("Percentage", Value::U8(80))])),
+                ],
+            ),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(summarize(&objects).battery, Some(80));
+    }
+
     /// Only paired devices count, and the name is the same at every look.
     #[test]
     fn strangers_do_not_count_and_the_name_holds_still() {
@@ -275,6 +308,7 @@ mod tests {
         let s = summarize(&objects);
         assert_eq!(s.connected, 2, "the stranger is not counted");
         assert_eq!(s.device, "AirPods Pro", "the first by name, whatever order the tree came in");
+        assert_eq!(s.battery, None, "no Battery1 on it");
     }
 
     /// Two radios, one switched off: Bluetooth is still on.

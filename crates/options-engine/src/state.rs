@@ -373,9 +373,12 @@ pub struct BluetoothState {
     pub powered: bool,
     /// How many devices are connected.
     pub connected: usize,
-    /// The name of one connected device (the first BlueZ reports) — enough for
+    /// The name of one connected device (the first by name) — enough for
     /// a tooltip or a future module, and free to carry.
     pub device: String,
+    /// That device's battery, when it tells one (BlueZ's `Battery1`).
+    #[serde(default)]
+    pub battery: Option<u8>,
 }
 
 /// Printing: the printers CUPS has, and the prints it is working on.
