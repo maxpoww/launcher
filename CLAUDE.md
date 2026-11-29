@@ -531,6 +531,21 @@ The big daemon files are cohesive but long — go straight to the function:
   `quick_release` from `options_pointer`), click or wheel. Rows with a page of their own end in `G_GO` (›),
   always. Rig: `debug-gear dump` lists the page; ⚠ the rig with `PIPEWIRE_REMOTE` reads the REAL sound —
   look only.
+- `airpods.rs` — AIRPODS (Max, 2026-11-29: "build … all the drivers for the airpods"): Apple's accessory protocol (AAP) on
+  its own L2CAP channel (PSM 0x1001, SOCK_SEQPACKET, no root), facts from LibrePods' notes. `PodsHandle::watch` gets the
+  Apple audio devices BlueZ has CONNECTED (`bt_reach::Dev::apple` from the Modalias; `App::pods_follow` on every reach
+  change) — never a channel to one that is not (it would page it) —, a thread each, `SETTLE` 2 s after the link, then
+  `RETRY` while it stays connected; asleep in `poll` on the socket + a wake line (nothing at rest). Handshake, the host's
+  features (`4d`), notifications (`0f`); `read_packet` (pure, tested on Max's AirPods Pro 2's own packets): battery per
+  bud + case (the first bud named = the primary), ears (primary/secondary → left/right), control `09` (noise `0d`,
+  conversation awareness `28`, personalized volume `26`, one-bud ANC `1b`, Adaptive's strength `2e`), speaking `4b`,
+  info `1d` (name, model, firmware; never the serial). CONVERSATION AWARENESS: the speaking level lowers the DEFAULT
+  output only when it is these AirPods (`Duck`, `wpctl`), put back exactly. UI = `quick.rs`: under the output a row (the
+  mode, "Left · Right · Case") › the page (`quick_pods_view`: batteries + where each bud is, the four modes ticked,
+  Adaptive's level, the three switches, model · firmware). Closing the channel never disconnects the device (the reach
+  worker's judging is untouched). Rig: `debug-gear open gear`, `dump`, `click <n>`; the log says "channel open" and
+  "says noise control …" (what the AirPods confirm or a stem press set). ⚠ Buds in the case did not confirm a mode change
+  (2026-11-29): verify with them in the ears.
 - `gear.rs` — the gear box's pages with content: **Wi-Fi** and **Bluetooth** (the readout's
   first two readings). A page is a `View` (rows, cards, key/value lines, round buttons); ONE
   layout (`gear_layout`) places it and both the draw (`push_gear_page`) and the hit-test walk
