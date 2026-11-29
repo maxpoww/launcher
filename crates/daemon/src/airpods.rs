@@ -38,7 +38,7 @@ use std::os::unix::net::UnixStream;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tracing::{debug, info, warn};
 
@@ -52,6 +52,13 @@ const RETRY: [u64; 5] = [2, 3, 5, 8, 13];
 /// After a channel that ended badly: long enough for BlueZ to say the device
 /// left (a try before that would page it back).
 const AFTER_END: Duration = Duration::from_secs(6);
+/// The AirPods echo a noise control mode but not their other settings: the
+/// state is asked again this long after the last setting sent (a drag sends
+/// many), and they tell it whole.
+const ASK_AGAIN: Duration = Duration::from_millis(400);
+/// What the hand set is shown this long over what the AirPods last told
+/// (until they tell the new state).
+const WISH_HOLD: Duration = Duration::from_secs(2);
 /// A connect that hangs (a device out of range) gives up after this.
 const CONNECT_WITHIN: Duration = Duration::from_secs(5);
 
@@ -393,11 +400,13 @@ pub(crate) struct PodsHandle {
     devices: HashMap<String, Device>,
     pub(crate) shared: Arc<Mutex<HashMap<String, Pods>>>,
     changed: calloop::channel::Sender<()>,
+    /// What the hand set lately: (address, control, value, when).
+    wishes: Vec<(String, u8, u8, Instant)>,
 }
 
 impl PodsHandle {
     pub(crate) fn new(changed: calloop::channel::Sender<()>) -> PodsHandle {
-        PodsHandle { devices: HashMap::new(), shared: Arc::default(), changed }
+        PodsHandle { devices: HashMap::new(), shared: Arc::default(), changed, wishes: Vec::new() }
     }
 
     /// The Apple headphones BlueZ has connected now (addresses): a channel
@@ -436,16 +445,19 @@ impl PodsHandle {
 
     /// What one pair has told (None: no channel to it yet).
     pub(crate) fn pods(&self, address: &str) -> Option<Pods> {
-        self.shared.lock().ok()?.get(address).cloned()
+        let mut p = self.shared.lock().ok()?.get(address).cloned()?;
+        for (a, id, v, at) in &self.wishes {
+            if a == address && at.elapsed() < WISH_HOLD {
+                p.set(*id, *v);
+            }
+        }
+        Some(p)
     }
 
     /// Sets one of its settings: shown at once, the AirPods confirm it.
     pub(crate) fn set(&mut self, address: &str, id: u8, v: u8) {
-        if let Ok(mut s) = self.shared.lock() {
-            if let Some(p) = s.get_mut(address) {
-                p.set(id, v);
-            }
-        }
+        self.wishes.retain(|(a, i, _, at)| at.elapsed() < WISH_HOLD && !(a == address && *i == id));
+        self.wishes.push((address.to_owned(), id, v, Instant::now()));
         if let Some(d) = self.devices.get_mut(address) {
             info!("airpods: {address} set {id:#04x} = {v}");
             let _ = d.tx.send(Ask::Control(id, v));
@@ -483,9 +495,9 @@ fn run(
         };
         tries += 1;
         // Wait, waking only to give up (the device went away).
-        let until = std::time::Instant::now() + wait;
+        let until = Instant::now() + wait;
         while alive.load(Ordering::SeqCst) {
-            let left = until.saturating_duration_since(std::time::Instant::now());
+            let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 break;
             }
@@ -545,8 +557,14 @@ fn session(
     send(sock, &NOTIFY)?;
     let mut pods = Pods::default();
     let mut buf = [0u8; 4096];
+    // When to ask for the whole state again (after settings were sent).
+    let mut ask_again: Option<Instant> = None;
     loop {
-        let (readable, woke) = wait_on(Some(sock), wake, None);
+        let (readable, woke) = wait_on(Some(sock), wake, ask_again.map(|t| t.saturating_duration_since(Instant::now())));
+        if ask_again.is_some_and(|t| t <= Instant::now()) {
+            ask_again = None;
+            send(sock, &NOTIFY)?;
+        }
         if woke {
             drain(wake);
             if !alive.load(Ordering::SeqCst) {
@@ -556,7 +574,10 @@ fn session(
                 match rx.try_recv() {
                     // (What the thread knows changes only when the AirPods
                     // confirm it; the page shows the wish at once.)
-                    Ok(Ask::Control(id, v)) => send(sock, &control(id, v))?,
+                    Ok(Ask::Control(id, v)) => {
+                        send(sock, &control(id, v))?;
+                        ask_again = Some(Instant::now() + ASK_AGAIN);
+                    }
                     Err(mpsc::TryRecvError::Empty) => break,
                     Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
                 }
