@@ -1463,6 +1463,24 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
+    // THE LOCK SCREEN'S STRIP (`stats.rs`): its folder watched, so the strip
+    // is drawn the moment a lock screen comes up (its feeder's first files),
+    // not at the next Brain snapshot — and let go as it goes.
+    if let Some(run) = std::env::var_os("XDG_RUNTIME_DIR") {
+        let dir = std::path::PathBuf::from(run).join("golem/lock");
+        let _ = std::fs::create_dir_all(&dir);
+        if let Some(watch_fd) = apps::watch_dirs(std::slice::from_ref(&dir)) {
+            let source = Generic::new(watch_fd, Interest::READ, Mode::Level);
+            if let Err(e) = event_loop.handle().insert_source(source, |_readiness, fd, app: &mut App| {
+                apps::drain_inotify(fd.as_fd());
+                app.lock_pills_tick();
+                Ok(PostAction::Continue)
+            }) {
+                warn!("cannot watch the lock screen's folder: {e}");
+            }
+        }
+    }
+
     // The phones synced over Wi-Fi are looked for every minute
     // (`desktop_config.rs`).
     if app.desktop_layer.is_some() {
