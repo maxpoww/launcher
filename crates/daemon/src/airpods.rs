@@ -547,7 +547,13 @@ fn session(
         if readable {
             let n = recv(sock, &mut buf)?;
             let was_speaking = pods.speaking;
-            if read_packet(&buf[..n], &mut pods) {
+            let p = &buf[..n];
+            // What the AirPods confirm or were set to by hand (a stem's long
+            // press), said in the log.
+            if p.len() >= 8 && p[..7] == [0x04, 0x00, 0x04, 0x00, 0x09, 0x00, NOISE] {
+                info!("airpods: {address} says noise control {:?}", Noise::of(p[7]));
+            }
+            if read_packet(p, &mut pods) {
                 if pods.speaking != was_speaking {
                     if let Some(level) = pods.speaking {
                         duck.follow(address, level, pods.conversation == Some(true));
