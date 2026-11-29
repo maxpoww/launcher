@@ -26,6 +26,7 @@ mod bt_files;
 mod bt_near;
 mod bt_reach;
 mod airpods;
+mod switch_pause;
 mod clip_source;
 mod clipboard;
 mod content;

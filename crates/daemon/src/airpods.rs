@@ -469,6 +469,8 @@ fn run(
 ) {
     let _ = wake.set_nonblocking(true);
     let mut duck = Duck::default();
+    // Where the sound went when both buds went into the case (to bring it back).
+    let moved: Arc<Mutex<Option<Moved>>> = Arc::default();
     // The waits before each try: `SETTLE` (`AFTER_END` after a channel that
     // ended badly), then `RETRY`.
     let mut tries = 0usize;
@@ -510,7 +512,7 @@ fn run(
             }
         };
         info!("airpods: {address}: channel open");
-        let ended = session(address, &sock, rx, &mut wake, alive, shared, changed, &mut duck);
+        let ended = session(address, &sock, rx, &mut wake, alive, shared, changed, &mut duck, &moved);
         duck.restore();
         if let Ok(mut s) = shared.lock() {
             s.remove(address);
@@ -543,6 +545,7 @@ fn session(
     shared: &Mutex<HashMap<String, Pods>>,
     changed: &calloop::channel::Sender<()>,
     duck: &mut Duck,
+    moved: &Arc<Mutex<Option<Moved>>>,
 ) -> io::Result<()> {
     send(sock, &HANDSHAKE)?;
     send(sock, &FEATURES)?;
@@ -589,6 +592,19 @@ fn session(
                         duck.follow(address, level, pods.conversation == Some(true));
                     }
                 }
+                let ears = (pods.primary_ear, pods.secondary_ear);
+                let were = (before.primary_ear, before.secondary_ear);
+                if ears != were {
+                    info!("airpods: {address} ears left {:?} right {:?}", pods.ear(false), pods.ear(true));
+                    match route(were, ears) {
+                        Route::Away => {
+                            duck.restore();
+                            follow_ears(address, Route::Away, moved);
+                        }
+                        Route::Back => follow_ears(address, Route::Back, moved),
+                        Route::Stay => {}
+                    }
+                }
                 if let Ok(mut s) = shared.lock() {
                     s.insert(address.to_owned(), pods.clone());
                 }
@@ -596,6 +612,140 @@ fn session(
             }
         }
     }
+}
+
+// --- the ears move the sound ---------------------------------------------------------
+//
+// With the case's lid open the AirPods stay connected, so the sound went on
+// into the case until the lid closed (Max, 2026-11-29: "it takes too much
+// time to change… when i put them on the case"). The ears say it at once:
+// both buds in the case → the sound goes where WirePlumber would send it if
+// they left (the newest output of its history still there); a bud in an ear
+// again, while the sound is still where it was sent → back to the AirPods.
+// Out of the ears but not in the case (in a hand) moves nothing: the music
+// never jumps to the speakers while someone is being talked to.
+
+/// What a change of the ears asks of the sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Route {
+    Away,
+    Back,
+    Stay,
+}
+
+type Ears = (Option<Ear>, Option<Ear>);
+
+/// Both buds in the case (or one in it and the other not there at all).
+fn cased(e: Ears) -> bool {
+    matches!(e, (Some(Ear::Case), Some(Ear::Case)) | (Some(Ear::Case), None) | (None, Some(Ear::Case)))
+}
+
+fn worn(e: Ears) -> bool {
+    e.0 == Some(Ear::In) || e.1 == Some(Ear::In)
+}
+
+pub(crate) fn route(were: Ears, now: Ears) -> Route {
+    if cased(now) && !cased(were) {
+        Route::Away
+    } else if worn(now) && !worn(were) {
+        Route::Back
+    } else {
+        Route::Stay
+    }
+}
+
+/// The AirPods' output node and where the sound was sent from it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Moved {
+    pods: String,
+    to: String,
+}
+
+/// Does what the ears asked, on a thread of its own (the switch waits for the
+/// new output and, with Pause on switch, half a second more).
+fn follow_ears(address: &str, r: Route, moved: &Arc<Mutex<Option<Moved>>>) {
+    let prefix = format!("bluez_output.{}", address.replace(':', "_"));
+    let moved = moved.clone();
+    let _ = std::thread::Builder::new().name("airpods-route".into()).spawn(move || match r {
+        Route::Away => {
+            let Some(now) = default_sink_name().filter(|n| n.starts_with(&prefix)) else { return };
+            let sinks = sinks();
+            let Some((id, to)) = fallback(&history(), &sinks, &prefix) else { return };
+            let to_name = to.clone();
+            if crate::switch_pause::around("both AirPods in the case", || set_default(id), || default_sink_name().as_deref() == Some(to_name.as_str())) {
+                if let Ok(mut m) = moved.lock() {
+                    *m = Some(Moved { pods: now, to });
+                }
+            }
+        }
+        Route::Back => {
+            let Some(m) = moved.lock().ok().and_then(|mut m| m.take()) else { return };
+            // (The owner chose another output meanwhile: theirs stands.)
+            if default_sink_name().as_deref() != Some(m.to.as_str()) {
+                return;
+            }
+            let Some(id) = sinks().into_iter().find(|(_, n)| *n == m.pods).map(|(id, _)| id) else { return };
+            crate::switch_pause::around("an AirPod in an ear", || set_default(id), || default_sink_name().as_deref() == Some(m.pods.as_str()));
+        }
+        Route::Stay => {}
+    });
+}
+
+/// WirePlumber's history of chosen outputs, newest first
+/// (`default.configured.audio.sink.N` in its default-nodes state file).
+fn history() -> Vec<String> {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+    let state = std::env::var_os("XDG_STATE_HOME").map_or_else(|| home.join(".local/state"), std::path::PathBuf::from);
+    std::fs::read_to_string(state.join("wireplumber/default-nodes")).map(|s| parse_history(&s)).unwrap_or_default()
+}
+
+fn parse_history(s: &str) -> Vec<String> {
+    let mut v: Vec<(u32, String)> = s
+        .lines()
+        .filter_map(|l| {
+            let (k, name) = l.split_once('=')?;
+            let n = k.strip_prefix("default.configured.audio.sink.")?.parse().ok()?;
+            Some((n, name.trim().to_owned()))
+        })
+        .collect();
+    v.sort();
+    v.into_iter().map(|(_, n)| n).collect()
+}
+
+/// Where the sound goes from the AirPods: the newest output of the history
+/// that is there now (not the AirPods, not a two-at-once node); else the
+/// computer's own speakers; else any other.
+fn fallback(history: &[String], sinks: &[(u32, String)], skip: &str) -> Option<(u32, String)> {
+    let ok = |n: &str| !n.starts_with(skip) && n != "golem_both";
+    history
+        .iter()
+        .filter(|n| ok(n))
+        .find_map(|h| sinks.iter().find(|(_, n)| n == h).cloned())
+        .or_else(|| sinks.iter().find(|(_, n)| ok(n) && n.contains("Speaker")).cloned())
+        .or_else(|| sinks.iter().find(|(_, n)| ok(n)).cloned())
+}
+
+/// The audio outputs there now: (id, node name), from `pw-dump`.
+fn sinks() -> Vec<(u32, String)> {
+    let Ok(out) = Command::new("pw-dump").output() else { return Vec::new() };
+    sinks_in(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn sinks_in(dump: &str) -> Vec<(u32, String)> {
+    let Ok(serde_json::Value::Array(objs)) = serde_json::from_str::<serde_json::Value>(dump) else { return Vec::new() };
+    objs.iter()
+        .filter(|o| o["type"] == "PipeWire:Interface:Node" && o["info"]["props"]["media.class"] == "Audio/Sink")
+        .filter_map(|o| Some((u32::try_from(o["id"].as_u64()?).ok()?, o["info"]["props"]["node.name"].as_str()?.to_owned())))
+        .collect()
+}
+
+fn default_sink_name() -> Option<String> {
+    let s = wpctl(&["inspect", "@DEFAULT_AUDIO_SINK@"])?;
+    s.lines().find(|l| l.contains("node.name")).and_then(|l| l.split('"').nth(1)).map(str::to_owned)
+}
+
+fn set_default(id: u32) -> bool {
+    wpctl(&["set-default", &id.to_string()]).is_some()
 }
 
 // --- conversation awareness: the computer lowers the sound -------------------------
@@ -727,6 +877,49 @@ mod tests {
         assert!(p.set(ADAPTIVE_LEVEL, 80));
         assert!(!p.set(ADAPTIVE_LEVEL, 180));
         assert_eq!(p.adaptive_level, Some(80));
+    }
+
+    #[test]
+    fn the_ears_move_the_sound_only_from_the_ears_to_the_case_and_back() {
+        use Ear::{Case, In, Out};
+        assert_eq!(route((Some(In), Some(In)), (Some(Case), Some(In))), Route::Stay);
+        assert_eq!(route((Some(Case), Some(In)), (Some(Case), Some(Case))), Route::Away);
+        assert_eq!(route((Some(In), Some(Out)), (Some(Case), None)), Route::Away);
+        assert_eq!(route((Some(Case), Some(Case)), (Some(Case), Some(Case))), Route::Stay);
+        assert_eq!(route((Some(Case), Some(Case)), (Some(Out), Some(Case))), Route::Stay);
+        assert_eq!(route((Some(Out), Some(Case)), (Some(In), Some(Case))), Route::Back);
+        // In a hand: nothing moves.
+        assert_eq!(route((Some(In), Some(In)), (Some(Out), Some(Out))), Route::Stay);
+        assert_eq!(route((Some(Out), Some(Out)), (Some(In), Some(Out))), Route::Back);
+    }
+
+    #[test]
+    fn the_sound_goes_where_wireplumber_would_send_it() {
+        let h = parse_history(
+            "[default-nodes]\ndefault.configured.audio.sink=bluez_output.38_C4_3A_49_7B_19.1\n\
+             default.configured.audio.sink.1=golem_both\ndefault.configured.audio.sink.0=bluez_output.38_C4_3A_49_7B_19.1\n\
+             default.configured.audio.sink.2=bluez_output.20_18_5B_03_E5_47.1\ndefault.configured.audio.sink.3=alsa_output.x.HiFi__Speaker__sink\n",
+        );
+        assert_eq!(h[0], "bluez_output.38_C4_3A_49_7B_19.1");
+        let pods = "bluez_output.38_C4_3A_49_7B_19";
+        let speaker = (64, "alsa_output.x.HiFi__Speaker__sink".to_owned());
+        let jbl = (90, "bluez_output.20_18_5B_03_E5_47.1".to_owned());
+        let both = (99, "golem_both".to_owned());
+        let airpods = (118, "bluez_output.38_C4_3A_49_7B_19.1".to_owned());
+        // The JBL is newer in the history than the speakers: it gets the sound.
+        assert_eq!(fallback(&h, &[speaker.clone(), jbl.clone(), both.clone(), airpods.clone()], pods), Some(jbl));
+        // No JBL: the speakers.
+        assert_eq!(fallback(&h, &[speaker.clone(), both, airpods.clone()], pods), Some(speaker.clone()));
+        // No history: the speakers before anything else.
+        assert_eq!(fallback(&[], &[(53, "alsa_output.x.HiFi__HDMI1__sink".into()), speaker.clone(), airpods], pods), Some(speaker));
+    }
+
+    #[test]
+    fn outputs_are_read_from_pw_dump() {
+        let dump = r#"[{"id":64,"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"spk","media.class":"Audio/Sink"}}},
+                       {"id":88,"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"mic","media.class":"Audio/Source"}}},
+                       {"id":3,"type":"PipeWire:Interface:Client","info":{"props":{}}}]"#;
+        assert_eq!(sinks_in(dump), vec![(64, "spk".to_owned())]);
     }
 
     #[test]

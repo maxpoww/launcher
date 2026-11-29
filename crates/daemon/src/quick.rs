@@ -738,11 +738,19 @@ impl App {
             QuickHit::OutputPick(id) => {
                 info!("quick settings: sound through {id}");
                 // One picked while two play: the pair ends, that one plays.
-                if self.gear.quick.both.take().is_some() {
+                let pair = self.gear.quick.both.take().is_some();
+                if pair {
                     self.quick_send("both-off", String::new());
                 }
                 self.gear.quick.output = Some((id, Instant::now()));
-                self.quick_send("sink", id.to_string());
+                // Pause while switching (Controls → Bluetooth): what plays
+                // waits for the new output (switch_pause.rs). Not after a
+                // pair: "both-off" must go first, on the quick thread.
+                if pair || self.settings.switch_pause_off {
+                    self.quick_send("sink", id.to_string());
+                } else {
+                    crate::switch_pause::pick(id);
+                }
             }
             QuickHit::BothAdd(id) => {
                 let outputs = self.brain.as_ref().map(|c| c.outputs.clone()).unwrap_or_default();
