@@ -555,8 +555,15 @@ fn session(
     // The last value the AirPods themselves said for each setting (the log
     // says each once: they repeat the noise mode many times a second).
     let mut heard: HashMap<u8, u8> = HashMap::new();
+    // "None in an ear, one in the case" waiting out `AWAY_HOLD`.
+    let mut away_at: Option<Instant> = None;
     loop {
-        let (readable, woke) = wait_on(Some(sock), wake, None);
+        let (readable, woke) = wait_on(Some(sock), wake, away_at.map(|t| t.saturating_duration_since(Instant::now())));
+        if away_at.is_some_and(|t| t <= Instant::now()) {
+            away_at = None;
+            duck.restore();
+            follow_ears(address, Route::Away, moved);
+        }
         if woke {
             drain(wake);
             if !alive.load(Ordering::SeqCst) {
@@ -598,11 +605,22 @@ fn session(
                     info!("airpods: {address} ears left {:?} right {:?}", pods.ear(false), pods.ear(true));
                     match route(were, ears) {
                         Route::Away => {
+                            away_at = None;
                             duck.restore();
                             follow_ears(address, Route::Away, moved);
                         }
-                        Route::Back => follow_ears(address, Route::Back, moved),
-                        Route::Stay => {}
+                        Route::AwaySoon => away_at = Some(Instant::now() + AWAY_HOLD),
+                        Route::Back => {
+                            away_at = None;
+                            follow_ears(address, Route::Back, moved);
+                        }
+                        Route::Stay => {
+                            // (Back in an ear, or out of the case into a hand:
+                            // nothing is being put away any more.)
+                            if !putting_away(ears) {
+                                away_at = None;
+                            }
+                        }
                     }
                 }
                 if let Ok(mut s) = shared.lock() {
@@ -628,10 +646,18 @@ fn session(
 /// What a change of the ears asks of the sound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Route {
+    /// Both in the case: move the sound now.
     Away,
+    /// None in an ear and one in the case (put away, the other in a hand):
+    /// move it if no bud is back in an ear within `AWAY_HOLD`.
+    AwaySoon,
     Back,
     Stay,
 }
+
+/// How long "none in an ear, one in the case" must last before the sound
+/// moves (a single bud taken out to be settled again comes back within it).
+const AWAY_HOLD: Duration = Duration::from_millis(600);
 
 type Ears = (Option<Ear>, Option<Ear>);
 
@@ -644,9 +670,16 @@ fn worn(e: Ears) -> bool {
     e.0 == Some(Ear::In) || e.1 == Some(Ear::In)
 }
 
+/// No bud in an ear and at least one in the case: being put away.
+fn putting_away(e: Ears) -> bool {
+    !worn(e) && (e.0 == Some(Ear::Case) || e.1 == Some(Ear::Case))
+}
+
 pub(crate) fn route(were: Ears, now: Ears) -> Route {
     if cased(now) && !cased(were) {
         Route::Away
+    } else if putting_away(now) && !putting_away(were) {
+        Route::AwaySoon
     } else if worn(now) && !worn(were) {
         Route::Back
     } else {
@@ -672,7 +705,7 @@ fn follow_ears(address: &str, r: Route, moved: &Arc<Mutex<Option<Moved>>>) {
             let sinks = sinks();
             let Some((id, to)) = fallback(&history(), &sinks, &prefix) else { return };
             let to_name = to.clone();
-            if crate::switch_pause::around("both AirPods in the case", || set_default(id), || default_sink_name().as_deref() == Some(to_name.as_str())) {
+            if crate::switch_pause::around("the AirPods put in the case", || set_default(id), || default_sink_name().as_deref() == Some(to_name.as_str())) {
                 if let Ok(mut m) = moved.lock() {
                     *m = Some(Moved { pods: now, to });
                 }
@@ -687,7 +720,7 @@ fn follow_ears(address: &str, r: Route, moved: &Arc<Mutex<Option<Moved>>>) {
             let Some(id) = sinks().into_iter().find(|(_, n)| *n == m.pods).map(|(id, _)| id) else { return };
             crate::switch_pause::around("an AirPod in an ear", || set_default(id), || default_sink_name().as_deref() == Some(m.pods.as_str()));
         }
-        Route::Stay => {}
+        Route::AwaySoon | Route::Stay => {}
     });
 }
 
@@ -885,8 +918,14 @@ mod tests {
         assert_eq!(route((Some(In), Some(In)), (Some(Case), Some(In))), Route::Stay);
         assert_eq!(route((Some(Case), Some(In)), (Some(Case), Some(Case))), Route::Away);
         assert_eq!(route((Some(In), Some(Out)), (Some(Case), None)), Route::Away);
+        // One in the case, the other taken out of the ear: soon (after the hold).
+        assert_eq!(route((Some(In), Some(Case)), (Some(Out), Some(Case))), Route::AwaySoon);
+        assert_eq!(route((Some(Out), Some(In)), (Some(Out), Some(Case))), Route::AwaySoon);
+        // …and the second one into the case after it: now.
+        assert_eq!(route((Some(Out), Some(Case)), (Some(Case), Some(Case))), Route::Away);
         assert_eq!(route((Some(Case), Some(Case)), (Some(Case), Some(Case))), Route::Stay);
         assert_eq!(route((Some(Case), Some(Case)), (Some(Out), Some(Case))), Route::Stay);
+        assert_eq!(route((Some(Out), Some(Case)), (Some(Out), Some(Case))), Route::Stay);
         assert_eq!(route((Some(Out), Some(Case)), (Some(In), Some(Case))), Route::Back);
         // In a hand: nothing moves.
         assert_eq!(route((Some(In), Some(In)), (Some(Out), Some(Out))), Route::Stay);

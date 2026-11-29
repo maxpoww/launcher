@@ -16,8 +16,10 @@ use std::time::{Duration, Instant};
 
 use tracing::info;
 
-/// How long after the new output is the default the players start again.
-const RESUME_AFTER: Duration = Duration::from_millis(500);
+/// How long after the new output is the default the players start again
+/// (500 ms at first; Max, 2026-11-29: "still feels a little slow" — the
+/// switch itself takes tens of milliseconds).
+const RESUME_AFTER: Duration = Duration::from_millis(150);
 /// How long to wait for the new output to become the default.
 const SETTLE_WITHIN: Duration = Duration::from_millis(1500);
 const MPRIS: &str = "org.mpris.MediaPlayer2.";
@@ -56,17 +58,20 @@ fn names_in(list: &str) -> Vec<String> {
 /// when the owner wants that. `is_default` says whether the new output is
 /// the default yet (polled up to `SETTLE_WITHIN`).
 pub(crate) fn around(what: &str, switch: impl FnOnce() -> bool, is_default: impl Fn() -> bool) -> bool {
+    let t0 = Instant::now();
     let paused = if enabled() { playing() } else { Vec::new() };
     for n in &paused {
         let _ = busctl(&["call", n, PATH, PLAYER, "Pause"]);
     }
-    let t0 = Instant::now();
+    let t_paused = t0.elapsed().as_millis();
     let moved = switch();
+    let t_switched = t0.elapsed().as_millis();
     if moved {
         while !is_default() && t0.elapsed() < SETTLE_WITHIN {
-            std::thread::sleep(Duration::from_millis(30));
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
+    let t_default = t0.elapsed().as_millis();
     if !paused.is_empty() {
         std::thread::sleep(RESUME_AFTER);
         for n in &paused {
@@ -74,10 +79,10 @@ pub(crate) fn around(what: &str, switch: impl FnOnce() -> bool, is_default: impl
         }
     }
     info!(
-        "switch: {what}: {} in {} ms{}",
+        "switch: {what}: {} — paused {} player(s) by {t_paused} ms, switched by {t_switched} ms, the default by {t_default} ms, playing again by {} ms",
         if moved { "moved" } else { "not moved" },
+        paused.len(),
         t0.elapsed().as_millis(),
-        if paused.is_empty() { String::new() } else { format!(", {} player(s) paused and played again", paused.len()) }
     );
     moved
 }
