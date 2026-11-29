@@ -554,10 +554,9 @@ fn session(
             }
             loop {
                 match rx.try_recv() {
-                    Ok(Ask::Control(id, v)) => {
-                        send(sock, &control(id, v))?;
-                        pods.set(id, v);
-                    }
+                    // (What the thread knows changes only when the AirPods
+                    // confirm it; the page shows the wish at once.)
+                    Ok(Ask::Control(id, v)) => send(sock, &control(id, v))?,
                     Err(mpsc::TryRecvError::Empty) => break,
                     Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
                 }
