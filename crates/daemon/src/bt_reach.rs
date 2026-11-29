@@ -77,6 +77,8 @@ const TRY_GAP: Duration = Duration::from_secs(4);
 const LOW: u8 = 10;
 const CHARGED: u8 = 30;
 const FIND_MY: &str = " - Find My";
+/// The name every Golem computer shows other devices over Bluetooth.
+const BT_NAME: &str = "Golem";
 
 type Props = HashMap<String, OwnedValue>;
 type Managed = HashMap<OwnedObjectPath, HashMap<String, Props>>;
@@ -383,14 +385,17 @@ impl Worker {
                     info!("bt reach: the computer was left visible; not any more");
                     let _ = p.set_property("Discoverable", false).await;
                 }
-                // ONE NAME (the round-2 study's Q6): the name other devices
-                // see is the computer's; an empty alias gives BlueZ's system
-                // name back (the dev box showed phones "Home").
+                // ONE NAME, ALWAYS "Golem" (Max, 2026-11-29: "it show as
+                // nixos first, and now golem… we want always Golem"): BlueZ
+                // names the radio after the hostname — "nixos" before this
+                // box was renamed, "Standard" on a fresh install, "Home" once —
+                // and a phone keeps the old one. The alias is what others see;
+                // BlueZ's own name (and the laptop/desktop kind its hostname
+                // plugin gives) stays.
                 let alias = p.get_property::<String>("Alias").await.unwrap_or_default();
-                let name = p.get_property::<String>("Name").await.unwrap_or_default();
-                if !name.is_empty() && alias != name {
-                    info!("bt reach: other devices saw this computer as \"{alias}\"; now \"{name}\"");
-                    let _ = p.set_property("Alias", "").await;
+                if alias != BT_NAME {
+                    info!("bt reach: other devices saw this computer as \"{alias}\"; now \"{BT_NAME}\"");
+                    let _ = p.set_property("Alias", BT_NAME).await;
                 }
             }
         }
