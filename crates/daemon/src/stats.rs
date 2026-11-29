@@ -650,6 +650,8 @@ pub(crate) struct StatsState {
     /// last said, and its colours (decided as the readout's are).
     lock_said: Option<String>,
     lock_signals: Vec<(PageKind, Option<Signal>)>,
+    /// …and what its bell's picture last said.
+    lock_bell_said: Option<String>,
 }
 
 /// How long a network's name is taken as still true without the link changing.
@@ -1835,8 +1837,10 @@ impl App {
     pub(crate) fn lock_pills_tick(&mut self) {
         let Some(dir) = lock_screen_up() else {
             self.stats.lock_said = None;
+            self.stats.lock_bell_said = None;
             return;
         };
+        self.lock_bell_tick(&dir);
         self.stats_net_ask();
         let readings = self.lock_readings();
         let said: String = readings
@@ -1856,6 +1860,39 @@ impl App {
             Err(e) => {
                 let _ = std::fs::remove_file(&part);
                 tracing::warn!("lock screen: its strip not written: {e}");
+            }
+        }
+    }
+
+    /// The lock's bell (`notif.rs` `lock_bell`), made again when what it says
+    /// changed: on the lock's other side, the bar's own pill and its colour.
+    fn lock_bell_tick(&mut self, dir: &std::path::Path) {
+        let ph = self.options_pill_h();
+        let air = LOCK_PILLS_AIR * self.options_scale();
+        let (scene, said) = self.lock_bell(Rect::new(air, air, ph, ph));
+        let file = dir.join("bell.png");
+        if self.stats.lock_bell_said.as_deref() == Some(said.as_str()) && file.exists() {
+            return;
+        }
+        let ink = crate::options::ink_on([0.0, 0.0, 0.0, 1.0]);
+        let squircle = self.config.theme.icon_squircle;
+        let Some(rd) = self.options_renderer.as_mut() else {
+            return;
+        };
+        let side = ((ph + 2.0 * air) * LOCK_PILLS_SCALE).ceil() as u32;
+        let img = match rd.capture(&scene, ink, side, side, LOCK_PILLS_SCALE, squircle) {
+            Ok(img) => img,
+            Err(e) => {
+                tracing::warn!("lock screen: its bell not drawn: {e:#}");
+                return;
+            }
+        };
+        let part = dir.join("bell.png.part");
+        match img.save_with_format(&part, image::ImageFormat::Png).and_then(|()| std::fs::rename(&part, &file).map_err(image::ImageError::IoError)) {
+            Ok(()) => self.stats.lock_bell_said = Some(said),
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                tracing::warn!("lock screen: its bell not written: {e}");
             }
         }
     }

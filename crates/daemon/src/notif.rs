@@ -2539,6 +2539,78 @@ impl App {
         });
     }
 
+    /// THE LOCK SCREEN'S BELL (Max, 2026-11-29: "also show on the other side
+    /// the notification pill only the pill with the color"): the bar's bell as
+    /// [`App::push_notif_mute`] draws it, at rest on the lock's dark ground (no
+    /// hover, no beat, no count): its glyph — the bell, the slashed one under
+    /// Do not disturb, the warning on a dying battery — and its ground, amber
+    /// while there are unread notifications, red with the battery's alarm.
+    /// The scene, and what it says (to draw it again only when that changes).
+    pub(crate) fn lock_bell(&self, rect: Rect) -> (Scene, String) {
+        let mut scene = Scene {
+            alpha: 1.0,
+            ..Default::default()
+        };
+        let radius = rect.h / 2.0;
+        push_neumorph(&mut scene, rect, radius, false, 1.0);
+        let mut base = crate::options::wash(true, 0.11);
+        let alarm = self.battery_pulse().is_some();
+        let unread = !alarm && self.notif_unread() > 0;
+        if alarm {
+            let red_fill = [battery_red()[0], battery_red()[1], battery_red()[2], 0.78];
+            base = lerp4(base, red_fill, 0.55);
+            scene.overlay_shadows.push(ShadowInst {
+                rect,
+                radius,
+                blur: 3.0,
+                color: [battery_red()[0], battery_red()[1], battery_red()[2], 0.30],
+                edges: [1.0, 1.0, 1.0, 1.0],
+            });
+        } else if unread {
+            let amber_fill = [amber()[0], amber()[1], amber()[2], 0.72];
+            base = lerp4(base, amber_fill, 0.33);
+            scene.overlay_shadows.push(ShadowInst {
+                rect,
+                radius,
+                blur: 3.0,
+                color: [amber()[0], amber()[1], amber()[2], 0.22],
+                edges: [1.0, 1.0, 1.0, 1.0],
+            });
+        }
+        scene.rects.push(RectInst {
+            rect,
+            radius,
+            color: base,
+            glass: 0.0,
+            border: 0.0,
+        });
+        let ink = crate::options::ink_on([0.0, 0.0, 0.0, 1.0]);
+        let p = TextPx::pill(self.options_scale());
+        let warn = self.battery_warning();
+        let (glyph, gpx, glh) = if warn {
+            (GLYPH_BATTERY_WARN, p.font, p.line)
+        } else if self.notif.muted {
+            (GLYPH_BELL_SLASH, p.font * 1.4, p.line * 1.4)
+        } else {
+            (GLYPH_BELL, p.font, p.line)
+        };
+        scene.labels.push(Label {
+            text: glyph.to_owned(),
+            pos: (rect.x + rect.w / 2.0, rect.y + (rect.h - glh) / 2.0),
+            max_w: rect.w + 4.0,
+            font_px: gpx,
+            line_px: glh,
+            centered: true,
+            dim: false,
+            cache: false,
+            family: Some(NERD),
+            color: Some(ink),
+            clip: None,
+        });
+        let said = format!("{glyph}|{alarm}|{unread}|{}", self.options_scale());
+        (scene, said)
+    }
+
     /// Toggle notification muting (from a click on the mute pill).
     /// Whether do not disturb is on.
     pub(crate) fn notif_muted(&self) -> bool {
