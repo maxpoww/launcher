@@ -16,9 +16,10 @@
 //! paired device asked for, and answered PIN 0000 to anyone: a nearby device
 //! knowing this computer's address could have paired as a keyboard with no
 //! word. Now:
-//! - a pairing another device starts is taken only while the Bluetooth page
-//!   is open, and only once the owner says yes (`Ask::Pair`); with the page
-//!   shut it is refused;
+//! - a pairing another device starts is ASKED, page open or not: the page
+//!   comes up with "<name> wants to pair with this computer" and Pair
+//!   (`Ask::Pair`); no answer in 45 s is a no (Max, 2026-11-29: "it should
+//!   not be a silent deny");
 //! - a paired device that is not trusted asks before each connection
 //!   (`Ask::Connect`); one just paired here, by either side, is let through
 //!   for `JUST_PAIRED` so its services do not ask one by one;
@@ -41,7 +42,6 @@
 
 use std::collections::HashMap;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -256,7 +256,6 @@ fn run_worker(events: &Sender<BtEvent>, mut commands: mpsc::UnboundedReceiver<Bt
 struct Known {
     /// The question waiting for the owner's answer, if one is open.
     pending: Mutex<Option<oneshot::Sender<bool>>>,
-    page_open: AtomicBool,
     ours: Mutex<Option<String>>,
     paired_at: Mutex<HashMap<String, Instant>>,
 }
@@ -372,13 +371,9 @@ impl Agent {
     }
 
     /// ANOTHER device starts a pairing that needs no number (BlueZ's
-    /// "just works"): only while the Bluetooth page is open, and only once the
-    /// owner says yes.
+    /// "just works"): the owner is asked, wherever they are (the page comes
+    /// up with the question).
     async fn request_authorization(&self, device: ObjectPath<'_>) -> zbus::fdo::Result<()> {
-        if !self.known.page_open.load(Ordering::SeqCst) {
-            debug!("bt: {device} asked to pair with the page shut; refused");
-            return Err(rejected("the Bluetooth page is not open"));
-        }
         self.ask(&device, String::new(), Ask::Pair).await?;
         self.trust_when_paired(device.to_string());
         Ok(())
@@ -416,7 +411,6 @@ async fn session(
         .receive_name_owner_changed_with_args(&[(0, DEST)])
         .await?;
     let known: Arc<Known> = Arc::default();
-    known.page_open.store(*watch, Ordering::SeqCst);
     conn.object_server()
         .at(
             AGENT_PATH,
@@ -477,7 +471,6 @@ async fn session(
                 adapter = adapter_path(&managed(&conn).await?);
             }
             dispatch(cmd, &conn, events, adapter.as_deref(), &known, watch, &mut search_until).await;
-            known.page_open.store(*watch, Ordering::SeqCst);
         }
         if *watch {
             let objects = managed(&conn).await?;
