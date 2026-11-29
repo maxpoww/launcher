@@ -992,9 +992,10 @@ impl App {
             return;
         }
         if self.gear.watching == Some(PageKind::Bt) {
-            // Not visible and not searching once the page is gone (a search
-            // left running kept the radio busy for nothing, and is known to
-            // break AirPods' sound on BlueZ 5.86).
+            // Not searching once the page is gone (a search left running kept
+            // the radio busy for nothing, and is known to break AirPods'
+            // sound on BlueZ 5.86); still visible for the rest of its three
+            // minutes, so a phone can find it while the hand is on the phone.
             self.bt_send(BtCommand::Present(false, false));
         }
         self.gear.watching = page;

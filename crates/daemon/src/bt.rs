@@ -55,8 +55,8 @@ use zbus::{Connection, Proxy};
 const POLL: Duration = Duration::from_secs(2);
 /// How long a search lasts (the page opening, or "Search again").
 const SEARCH: Duration = Duration::from_secs(30);
-/// How long the computer stays visible at most, the page left open (BlueZ
-/// ends it by itself).
+/// How long the computer stays visible from the page's opening (BlueZ ends it
+/// by itself; the page folding meanwhile does not).
 const VISIBLE_SECS: u32 = 180;
 const RECONNECT: Duration = Duration::from_secs(5);
 const DEST: &str = "org.bluez";
@@ -570,9 +570,15 @@ async fn dispatch(
                     *search_until = Some(tokio::time::Instant::now() + SEARCH);
                 }
             } else {
+                // The search stops with the page (it takes the radio from any
+                // sound); the computer stays VISIBLE until its window ends
+                // (DiscoverableTimeout: BlueZ ends it): the page is a box
+                // that folds as the pointer leaves the bar, and pairing a
+                // phone means turning to the phone — the Pixel never saw
+                // "Golem" (Max, 2026-11-29). A pairing from it is still
+                // always asked here (the agent's R1).
                 *search_until = None;
                 discovery(conn, a, false).await;
-                adapter_set("Discoverable", false).await;
             }
         }
         BtCommand::Scan(on) => {
