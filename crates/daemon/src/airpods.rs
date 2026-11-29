@@ -52,13 +52,6 @@ const RETRY: [u64; 5] = [2, 3, 5, 8, 13];
 /// After a channel that ended badly: long enough for BlueZ to say the device
 /// left (a try before that would page it back).
 const AFTER_END: Duration = Duration::from_secs(6);
-/// The AirPods echo a noise control mode but not their other settings: the
-/// state is asked again this long after the last setting sent (a drag sends
-/// many), and they tell it whole.
-const ASK_AGAIN: Duration = Duration::from_millis(400);
-/// What the hand set is shown this long over what the AirPods last told
-/// (until they tell the new state).
-const WISH_HOLD: Duration = Duration::from_secs(2);
 /// A connect that hangs (a device out of range) gives up after this.
 const CONNECT_WITHIN: Duration = Duration::from_secs(5);
 
@@ -400,13 +393,11 @@ pub(crate) struct PodsHandle {
     devices: HashMap<String, Device>,
     pub(crate) shared: Arc<Mutex<HashMap<String, Pods>>>,
     changed: calloop::channel::Sender<()>,
-    /// What the hand set lately: (address, control, value, when).
-    wishes: Vec<(String, u8, u8, Instant)>,
 }
 
 impl PodsHandle {
     pub(crate) fn new(changed: calloop::channel::Sender<()>) -> PodsHandle {
-        PodsHandle { devices: HashMap::new(), shared: Arc::default(), changed, wishes: Vec::new() }
+        PodsHandle { devices: HashMap::new(), shared: Arc::default(), changed }
     }
 
     /// The Apple headphones BlueZ has connected now (addresses): a channel
@@ -445,19 +436,20 @@ impl PodsHandle {
 
     /// What one pair has told (None: no channel to it yet).
     pub(crate) fn pods(&self, address: &str) -> Option<Pods> {
-        let mut p = self.shared.lock().ok()?.get(address).cloned()?;
-        for (a, id, v, at) in &self.wishes {
-            if a == address && at.elapsed() < WISH_HOLD {
-                p.set(*id, *v);
-            }
-        }
-        Some(p)
+        self.shared.lock().ok()?.get(address).cloned()
     }
 
-    /// Sets one of its settings: shown at once, the AirPods confirm it.
+    /// Sets one of its settings, taken as done: the AirPods apply what they
+    /// are sent but echo only a noise control mode (checked 2026-11-29: a
+    /// switch flipped here was in their next full report, never echoed).
+    /// What they say later — a stem's press, a mode refused with the buds in
+    /// the case — puts the truth back.
     pub(crate) fn set(&mut self, address: &str, id: u8, v: u8) {
-        self.wishes.retain(|(a, i, _, at)| at.elapsed() < WISH_HOLD && !(a == address && *i == id));
-        self.wishes.push((address.to_owned(), id, v, Instant::now()));
+        if let Ok(mut s) = self.shared.lock() {
+            if let Some(p) = s.get_mut(address) {
+                p.set(id, v);
+            }
+        }
         if let Some(d) = self.devices.get_mut(address) {
             info!("airpods: {address} set {id:#04x} = {v}");
             let _ = d.tx.send(Ask::Control(id, v));
@@ -557,14 +549,11 @@ fn session(
     send(sock, &NOTIFY)?;
     let mut pods = Pods::default();
     let mut buf = [0u8; 4096];
-    // When to ask for the whole state again (after settings were sent).
-    let mut ask_again: Option<Instant> = None;
+    // The last value the AirPods themselves said for each setting (the log
+    // says each once: they repeat the noise mode many times a second).
+    let mut heard: HashMap<u8, u8> = HashMap::new();
     loop {
-        let (readable, woke) = wait_on(Some(sock), wake, ask_again.map(|t| t.saturating_duration_since(Instant::now())));
-        if ask_again.is_some_and(|t| t <= Instant::now()) {
-            ask_again = None;
-            send(sock, &NOTIFY)?;
-        }
+        let (readable, woke) = wait_on(Some(sock), wake, None);
         if woke {
             drain(wake);
             if !alive.load(Ordering::SeqCst) {
@@ -572,11 +561,9 @@ fn session(
             }
             loop {
                 match rx.try_recv() {
-                    // (What the thread knows changes only when the AirPods
-                    // confirm it; the page shows the wish at once.)
                     Ok(Ask::Control(id, v)) => {
                         send(sock, &control(id, v))?;
-                        ask_again = Some(Instant::now() + ASK_AGAIN);
+                        pods.set(id, v);
                     }
                     Err(mpsc::TryRecvError::Empty) => break,
                     Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
@@ -588,12 +575,12 @@ fn session(
             let was_speaking = pods.speaking;
             let p = &buf[..n];
             let before = pods.clone();
+            // A setting the AirPods confirm, or that was set on them (a stem's
+            // long press): said in the log once.
+            if p.len() >= 8 && p[..6] == [0x04, 0x00, 0x04, 0x00, 0x09, 0x00] && heard.insert(p[6], p[7]) != Some(p[7]) {
+                info!("airpods: {address} says {} = {}", control_name(p[6]), p[7]);
+            }
             if read_packet(p, &mut pods) {
-                // A setting the AirPods confirm, or that was set on them (a
-                // stem's long press), said in the log once — they repeat it.
-                if p.len() >= 8 && p[..6] == [0x04, 0x00, 0x04, 0x00, 0x09, 0x00] {
-                    info!("airpods: {address} says {} = {}", control_name(p[6]), p[7]);
-                }
                 if (before.left, before.right, before.case) != (pods.left, pods.right, pods.case) && before.left.is_none() && before.right.is_none() {
                     info!("airpods: {address} battery left {:?} right {:?} case {:?}", pods.left, pods.right, pods.case);
                 }
