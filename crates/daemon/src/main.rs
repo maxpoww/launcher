@@ -23,6 +23,7 @@ mod boost;
 mod busy;
 mod bt;
 mod bt_files;
+mod bt_near;
 mod bt_reach;
 mod airpods;
 mod clip_source;

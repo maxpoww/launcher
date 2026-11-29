@@ -420,6 +420,8 @@ pub(crate) struct GearState {
     pub(crate) reach: Option<crate::bt_reach::ReachHandle>,
     /// AirPods' own channel (battery per bud, noise control…): `airpods.rs`.
     pub(crate) pods: Option<crate::airpods::PodsHandle>,
+    /// AirPods whose case is open nearby (`bt_near`), as last drawn.
+    pub(crate) near: Option<crate::bt_reach::Near>,
     files: Option<FileHandle>,
     /// The device a file is going to, and what its row says meanwhile.
     sending: Option<(String, String)>,
@@ -1125,6 +1127,7 @@ impl App {
         let _ = self.loop_handle.insert_source(rx, |ev, _, app: &mut App| {
             if let calloop::channel::Event::Msg(()) = ev {
                 app.pods_follow();
+                app.near_follow();
                 app.gear_changed();
             }
         });
@@ -1324,6 +1327,17 @@ impl App {
     }
 
     /// Something the page shows has changed: redraw it if it is on screen.
+    /// AirPods nearby came or went: the bar's Bluetooth symbol says so, page
+    /// open or not.
+    fn near_follow(&mut self) {
+        let near = self.gear.reach.as_ref().and_then(|r| r.shared.lock().ok().and_then(|s| s.near.clone()));
+        if near != self.gear.near {
+            self.gear.near = near;
+            self.schedule_stats_frame();
+            self.draw_options();
+        }
+    }
+
     pub(crate) fn gear_changed(&mut self) {
         if self.gear_page().is_none() {
             return;
@@ -1935,7 +1949,26 @@ impl App {
         let query = self.search_query();
         let matches = |d: &&BtDevice| query.is_empty() || d.name.to_lowercase().contains(&query);
         let busy = |d: &BtDevice| g.bt_busy.as_deref() == Some(d.path.as_str());
-        for d in snap.devices.iter().filter(|d| d.paired).filter(matches) {
+        // AirPods whose case is open beside the computer (`bt_near`): paired
+        // ones come first and say so — a click connects them, as ever —;
+        // others say how to pair them, and a click searches.
+        let near = g.near.as_ref();
+        let near_known = near.and_then(|n| n.known.as_deref());
+        if let Some(n) = near.filter(|n| n.known.is_none()) {
+            items.push(Item::Row {
+                hit: Hit::BtScan,
+                more: None,
+                tile: Some(bt_kind("audio-headphones").0),
+                title: crate::i18n::fill(tr("{name} nearby"), &[("name", &n.name)]),
+                sub: tr("To pair them, hold the button on the case").into(),
+                tone: Tone::Normal,
+                trail: Trail::None,
+                sel: false,
+            });
+        }
+        let mut paired: Vec<&BtDevice> = snap.devices.iter().filter(|d| d.paired).filter(matches).collect();
+        paired.sort_by_key(|d| near_known != Some(d.path.as_str()));
+        for d in paired {
             let (glyph, _) = bt_kind(&d.icon);
             let (sub, tone) = if busy(d) {
                 (
@@ -1949,6 +1982,14 @@ impl App {
                 )
             } else if d.connected {
                 (tr("Connected").to_owned(), Tone::Normal)
+            } else if near_known == Some(d.path.as_str()) {
+                let batteries = near.map(|n| n.batteries.as_str()).unwrap_or_default();
+                let words = if batteries.is_empty() {
+                    tr("Nearby").to_owned()
+                } else {
+                    format!("{} · {batteries}", tr("Nearby"))
+                };
+                (words, Tone::Normal)
             } else if g.bt_err.as_deref() == Some(d.path.as_str()) {
                 (tr("Could not connect. Try again").to_owned(), Tone::Warn)
             } else {

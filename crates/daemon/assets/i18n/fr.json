@@ -2644,5 +2644,10 @@
  "Battery {pct} %": "Batterie {pct} %",
  "Firmware {version}": "Firmware {version}",
  "Also play here": "Lire aussi ici",
- "Stop playing here": "Ne plus lire ici"
+ "Stop playing here": "Ne plus lire ici",
+ "Buds {pct} %": "Écouteurs {pct} %",
+ "Buds {a} % and {b} %": "Écouteurs {a} % et {b} %",
+ "Case {pct} %": "Boîtier {pct} %",
+ "{name} nearby": "{name} à proximité",
+ "To pair them, hold the button on the case": "Pour les jumeler, maintenez le bouton du boîtier"
 }

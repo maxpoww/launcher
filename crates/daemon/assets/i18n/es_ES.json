@@ -78,5 +78,10 @@
   "The model did not answer. Try again in a moment.": "El modelo no ha respondido. Vuelve a probar en un momento.",
   "Ask Golem…": "Pregúntale a Golem…",
   "Leave it out": "Dejarlo fuera",
-  "Ask about this computer or StandardOS. Enter asks, Esc closes.": "Pregunta sobre este computador o StandardOS. Enter pregunta, Esc cierra."
+  "Ask about this computer or StandardOS. Enter asks, Esc closes.": "Pregunta sobre este computador o StandardOS. Enter pregunta, Esc cierra.",
+ "Buds {pct} %": "Auriculares {pct} %",
+ "Buds {a} % and {b} %": "Auriculares {a} % y {b} %",
+ "Case {pct} %": "Estuche {pct} %",
+ "{name} nearby": "{name} cerca",
+ "To pair them, hold the button on the case": "Para emparejarlos, mantén pulsado el botón del estuche"
 }

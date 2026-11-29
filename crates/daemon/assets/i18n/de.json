@@ -2644,5 +2644,10 @@
  "Battery {pct} %": "Akku {pct} %",
  "Firmware {version}": "Firmware {version}",
  "Also play here": "Auch hier abspielen",
- "Stop playing here": "Hier nicht mehr abspielen"
+ "Stop playing here": "Hier nicht mehr abspielen",
+ "Buds {pct} %": "Ohrhörer {pct} %",
+ "Buds {a} % and {b} %": "Ohrhörer {a} % und {b} %",
+ "Case {pct} %": "Case {pct} %",
+ "{name} nearby": "{name} in der Nähe",
+ "To pair them, hold the button on the case": "Zum Koppeln die Taste am Case gedrückt halten"
 }

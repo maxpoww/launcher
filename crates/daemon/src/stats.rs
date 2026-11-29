@@ -1405,6 +1405,12 @@ impl App {
                 // round-2 study's I2: the battery where you already look).
                 hover: match (bt.powered, bt.connected) {
                     (false, _) => tr("Off").to_owned(),
+                    // AirPods whose case is open nearby (`bt_near`): the
+                    // quiet sign, the symbol lit blue and its words.
+                    (true, 0) if self.gear.near.is_some() => crate::i18n::fill(
+                        tr("{name} nearby"),
+                        &[("name", &self.gear.near.as_ref().map(|n| n.name.clone()).unwrap_or_default())],
+                    ),
                     (true, 0) => tr("On").to_owned(),
                     (true, _) if bt.device.is_empty() => bt.connected.to_string(),
                     (true, n) => {
@@ -1420,6 +1426,7 @@ impl App {
                 // so before the one notice does.
                 measure: Measure::Is(match (bt.powered, bt.connected, bt_battery) {
                     (false, _, _) => Signal::Red,
+                    (true, 0, _) if self.gear.near.is_some() => Signal::Blue,
                     (true, 0, _) => Signal::Green,
                     (true, _, Some(b)) if b <= 10 => Signal::Yellow,
                     (true, _, _) => Signal::Blue,

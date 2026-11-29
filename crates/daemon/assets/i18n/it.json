@@ -2644,5 +2644,10 @@
  "Battery {pct} %": "Batteria {pct} %",
  "Firmware {version}": "Firmware {version}",
  "Also play here": "Riproduci anche qui",
- "Stop playing here": "Smetti di riprodurre qui"
+ "Stop playing here": "Smetti di riprodurre qui",
+ "Buds {pct} %": "Auricolari {pct} %",
+ "Buds {a} % and {b} %": "Auricolari {a} % e {b} %",
+ "Case {pct} %": "Custodia {pct} %",
+ "{name} nearby": "{name} qui vicino",
+ "To pair them, hold the button on the case": "Per abbinarli, tieni premuto il tasto sulla custodia"
 }

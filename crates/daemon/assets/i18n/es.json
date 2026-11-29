@@ -2645,5 +2645,10 @@
  "Battery {pct} %": "Batería {pct} %",
  "Firmware {version}": "Firmware {version}",
  "Also play here": "También aquí",
- "Stop playing here": "Dejar de sonar aquí"
+ "Stop playing here": "Dejar de sonar aquí",
+ "Buds {pct} %": "Auriculares {pct} %",
+ "Buds {a} % and {b} %": "Auriculares {a} % y {b} %",
+ "Case {pct} %": "Estuche {pct} %",
+ "{name} nearby": "{name} cerca",
+ "To pair them, hold the button on the case": "Para emparejarlos, mantén pulsado el botón del estuche"
 }

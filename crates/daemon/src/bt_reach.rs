@@ -96,6 +96,9 @@ pub(crate) struct Dev {
     pub(crate) audio: bool,
     /// Apple's (its Modalias): AirPods and Beats speak AAP (`airpods.rs`).
     pub(crate) apple: bool,
+    /// Its product id (the Modalias's `p….`): what an AirPods advert names
+    /// (`bt_near`).
+    pub(crate) product: Option<u16>,
 }
 
 impl Dev {
@@ -117,6 +120,21 @@ pub(crate) fn phone_or_computer(icon: &str, class: u32) -> bool {
 pub(crate) struct Shared {
     pub(crate) devices: Vec<Dev>,
     pub(crate) never: BTreeSet<String>,
+    /// AirPods (or Beats) whose case is open beside the computer
+    /// (`bt_near`), while nothing Bluetooth plays.
+    pub(crate) near: Option<Near>,
+}
+
+/// AirPods seen nearby.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Near {
+    /// The paired device's own name, else the model's.
+    pub(crate) name: String,
+    /// The batteries in words ("Buds 100 % · Case 40 %"); may be empty.
+    pub(crate) batteries: String,
+    /// The paired device they are (its path): a click connects it. None:
+    /// not paired with this computer.
+    pub(crate) known: Option<String>,
 }
 
 #[derive(Debug)]
@@ -267,6 +285,11 @@ struct Worker {
     changed: calloop::channel::Sender<()>,
     reaching: Arc<AtomicBool>,
     session_bus: Option<Connection>,
+    /// The AirPods watch (`bt_near`) is registered with BlueZ.
+    near_on: bool,
+    /// The advert's device object (its address is a private one).
+    near_path: Option<String>,
+    near: Option<Near>,
 }
 
 async fn session(
@@ -285,6 +308,11 @@ async fn session(
         .interface("org.freedesktop.login1.Manager")?
         .build();
     let mut logind = MessageStream::for_match_rule(logind_rule, &conn, Some(16)).await?;
+    // AirPods nearby (`bt_near`): the monitor's objects on this connection.
+    let (near_tx, mut near_rx) = mpsc::unbounded_channel();
+    if let Err(e) = crate::bt_near::serve(&conn, near_tx).await {
+        warn!("bt reach: no AirPods watch: {e}");
+    }
     let mut w = Worker {
         conn: conn.clone(),
         devs: HashMap::new(),
@@ -298,19 +326,27 @@ async fn session(
         changed: changed.clone(),
         reaching: Arc::default(),
         session_bus: None,
+        near_on: false,
+        near_path: None,
+        near: None,
     };
     w.look().await?;
     if first {
         w.at_start().await;
     }
+    w.near_gate().await;
     loop {
         let next = w.next_deadline();
         tokio::select! {
             m = bluez.next() => match m {
-                Some(Ok(msg)) => w.on_bluez(&msg).await,
+                Some(Ok(msg)) => {
+                    w.on_bluez(&msg).await;
+                    w.near_gate().await;
+                }
                 Some(Err(e)) => debug!("bt reach: {e}"),
                 None => return Ok(()),
             },
+            Some(seen) = near_rx.recv() => w.on_near(seen).await,
             m = logind.next() => match m {
                 Some(Ok(msg)) => w.on_logind(&msg),
                 Some(Err(e)) => debug!("bt reach: {e}"),
@@ -398,8 +434,87 @@ impl Worker {
         if let Ok(mut s) = self.shared.lock() {
             s.devices = devices;
             s.never = self.file.never.clone();
+            s.near = self.near.clone();
         }
         let _ = self.changed.send(());
+    }
+
+    /// The AirPods watch runs while Bluetooth is on and no headphones or
+    /// speaker is connected (it scans in software here: never beside sound).
+    async fn near_gate(&mut self) {
+        let want = self.powered && self.adapter.is_some() && !self.devs.values().any(|d| d.connected && d.audio);
+        if want == self.near_on {
+            return;
+        }
+        let Some(adapter) = self.adapter.clone() else {
+            return;
+        };
+        let root = zbus::zvariant::ObjectPath::from_static_str_unchecked(crate::bt_near::ROOT);
+        let call = async {
+            let mgr = Proxy::new(&self.conn, DEST, adapter, "org.bluez.AdvertisementMonitorManager1").await?;
+            mgr.call::<_, _, ()>(if want { "RegisterMonitor" } else { "UnregisterMonitor" }, &(root,)).await
+        };
+        match call.await {
+            Ok(()) => debug!("bt reach: AirPods watch {}", if want { "on" } else { "off" }),
+            // (Off: it is gone either way. On: tried again at the next change.)
+            Err(e) if want => {
+                debug!("bt reach: no AirPods watch: {e}");
+                return;
+            }
+            Err(_) => {}
+        }
+        self.near_on = want;
+        if !want {
+            self.near_gone();
+        }
+    }
+
+    fn near_gone(&mut self) {
+        self.near_path = None;
+        if self.near.take().is_some() {
+            self.publish();
+        }
+    }
+
+    /// What an advert's manufacturer data says, as AirPods nearby.
+    fn near_of(&self, md: &OwnedValue) -> Option<Near> {
+        let bytes = apple_data(md)?;
+        let advert = crate::bt_near::decode(&bytes)?;
+        let paired = self
+            .devs
+            .values()
+            .find(|d| d.paired && d.apple && d.product == Some(advert.model));
+        Some(Near {
+            name: paired.map_or_else(|| crate::bt_near::model_name(advert.model).to_owned(), |d| d.name.clone()),
+            batteries: crate::bt_near::batteries(&advert),
+            known: paired.map(|d| d.path.clone()),
+        })
+    }
+
+    async fn on_near(&mut self, seen: crate::bt_near::Seen) {
+        match seen {
+            crate::bt_near::Seen::Found(path) if self.near_on => {
+                let md = async {
+                    let p = Proxy::new(&self.conn, DEST, path.clone(), PROPS).await?;
+                    p.call::<_, _, OwnedValue>("Get", &(DEVICE, "ManufacturerData")).await
+                };
+                let Ok(md) = md.await else {
+                    return;
+                };
+                let near = self.near_of(&md);
+                if near.is_some() && near != self.near {
+                    info!("bt reach: AirPods nearby: {near:?}");
+                    self.near_path = Some(path);
+                    self.near = near;
+                    self.publish();
+                }
+            }
+            crate::bt_near::Seen::Lost(path) if self.near_path.as_deref() == Some(path.as_str()) => {
+                debug!("bt reach: the AirPods went away");
+                self.near_gone();
+            }
+            _ => {}
+        }
     }
 
     fn next_deadline(&self) -> Instant {
@@ -443,6 +558,10 @@ impl Worker {
                 if let Ok((p, ifaces)) = msg.body().deserialize::<(OwnedObjectPath, Vec<String>)>() {
                     if ifaces.iter().any(|i| i == DEVICE) {
                         self.devs.remove(p.as_str());
+                        if self.near_path.as_deref() == Some(p.as_str()) {
+                            self.near_path = None;
+                            self.near = None;
+                        }
                         self.publish();
                     } else if ifaces.iter().any(|i| i == BATTERY) {
                         if let Some(d) = self.devs.get_mut(p.as_str()) {
@@ -463,6 +582,16 @@ impl Worker {
     }
 
     async fn device_changed(&mut self, path: &str, changed: &Props) {
+        // The AirPods' advert changed (a bud into the case, the case's own
+        // battery): their figures follow.
+        if self.near_path.as_deref() == Some(path) {
+            if let Some(near) = changed.get("ManufacturerData").and_then(|md| self.near_of(md)) {
+                if Some(&near) != self.near.as_ref() {
+                    self.near = Some(near);
+                    self.publish();
+                }
+            }
+        }
         let Some(dev) = self.devs.get_mut(path) else {
             return;
         };
@@ -709,6 +838,7 @@ fn apply_device(dev: &mut Dev, p: &Props) {
     }
     if let Some(m) = p.get("Modalias").and_then(as_str) {
         dev.apple = crate::airpods::is_apple(&m);
+        dev.product = crate::bt_near::product(&m);
     }
     if let Some(b) = p.get("Connected").and_then(|v| v.downcast_ref::<bool>().ok()) {
         dev.connected = b;
@@ -720,6 +850,19 @@ fn apply_device(dev: &mut Dev, p: &Props) {
     if dev.name.is_empty() {
         dev.name = dev.address.clone();
     }
+}
+
+/// Apple's bytes in a ManufacturerData dict (a{qv}, company 0x004C).
+fn apple_data(md: &OwnedValue) -> Option<Vec<u8>> {
+    let Value::Dict(d) = &**md else {
+        return None;
+    };
+    let v: Value = d.get::<u16, Value>(&0x004c).ok()??;
+    let v = match v {
+        Value::Value(inner) => *inner,
+        other => other,
+    };
+    Vec::<u8>::try_from(v).ok()
 }
 
 fn as_str(v: &OwnedValue) -> Option<String> {
