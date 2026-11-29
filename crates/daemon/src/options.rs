@@ -6041,7 +6041,8 @@ impl App {
         let hit_changed = self.update_notif_hit();
         let clip_hit_changed = self.update_clip_hit();
         let gear_hit_changed = self.update_gear_hit();
-        if changed || hit_changed || clip_hit_changed || gear_hit_changed || on_task {
+        let play_hit_changed = self.update_play_hit();
+        if changed || hit_changed || clip_hit_changed || gear_hit_changed || play_hit_changed || on_task {
             self.draw_options();
         }
     }
@@ -7064,6 +7065,10 @@ impl App {
         // clear-all); consume the click so it doesn't fall through to paste.
         if self.clip.expanded && self.options_hover == Some(PillId::ClipboardBox) {
             self.clip_box_click();
+            return;
+        }
+        // The open playing box: a click on an output line moves the sound.
+        if self.play_box_open && self.options_hover == Some(PillId::CavaNow) && self.play_box_click() {
             return;
         }
         // Remember what was acted on and where it was drawn, so that a

@@ -371,6 +371,28 @@ impl App {
 
     /// An output's or a microphone's name as the lists say it ("This
     /// computer's speakers", a screen by its own name — `sound_names.rs`).
+    /// The outputs a choice is offered between — the gear's output page and
+    /// the playing box's "Sound plays through" both list these: id, name, and
+    /// whether it plays now (each of the two while two play; a pick just made
+    /// counts at once).
+    pub(crate) fn sound_outputs_now(&self) -> Vec<(u32, String, bool)> {
+        let outputs = self.brain.as_ref().map(|c| c.outputs.clone()).unwrap_or_default();
+        let both_on = outputs.iter().any(|o| o.is_default && o.name == BOTH_NODE);
+        let pair = self.gear.quick.both.clone().filter(|_| both_on);
+        let picked = held(self.gear.quick.output);
+        outputs
+            .iter()
+            .filter(|o| (o.plugged || o.is_default) && o.name != BOTH_NODE)
+            .map(|o| {
+                let on = match &pair {
+                    Some((a, b)) => &o.name == a || &o.name == b,
+                    None => picked.map_or(o.is_default, |id| id == o.id),
+                };
+                (o.id, self.sound_label(o), on)
+            })
+            .collect()
+    }
+
     pub(crate) fn sound_label(&self, o: &options_engine::AudioSink) -> String {
         let screens = crate::sound_names::external_screens(&self.output_state);
         let screen_outputs = self

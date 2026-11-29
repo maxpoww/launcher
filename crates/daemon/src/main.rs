@@ -1174,6 +1174,7 @@ fn main() -> anyhow::Result<()> {
         cava_vol_assume: None,
         play_box_open: false,
         play_box_e: 0.0,
+        play_out_hover: None,
         play_art_slot: std::collections::HashMap::new(),
         play_art_pending: std::collections::HashSet::new(),
         play_art: Some(play_art_loader),
@@ -2779,6 +2780,8 @@ pub struct App {
     play_box_open: bool,
     /// Its opening, 0…1.
     play_box_e: f32,
+    /// The output under the pointer in its "Sound plays through" list.
+    play_out_hover: Option<usize>,
     /// `art_url` → the cover's layer in the bar's icon array (`options_icons`).
     play_art_slot: std::collections::HashMap<String, u32>,
     /// Art already asked for, so a url is decoded once rather than once per

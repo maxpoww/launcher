@@ -28,7 +28,9 @@
 //! paying it.
 
 use crate::content::{Label, Rect, RectInst, Scene};
+use crate::i18n::tr;
 use crate::options::{FONT_PX, LINE_PX, PILL_PAD_X, TEXT_FONT};
+use crate::quick::QuickHit;
 use crate::App;
 
 /// Row height in pill-heights: art plus two lines of text.
@@ -39,6 +41,11 @@ const ART: f32 = 0.74;
 const PAD_X: f32 = 8.0;
 /// Gap between the art and the words.
 const ART_GAP: f32 = 9.0;
+/// The "Sound plays through" list under the sources: its heading and each
+/// output, one line each, in pill-heights.
+const OUT_ROW_H: f32 = 1.0;
+/// The dot that marks the output playing now, as a fraction of a line.
+const OUT_DOT: f32 = 0.22;
 
 impl App {
     /// A decoded cover arrived: give it a layer and redraw.
@@ -98,10 +105,85 @@ impl App {
     }
 
     /// The box's full open height: the track band it grew from, plus a row per
-    /// source. The band stays — the pill does not vanish into its own list.
+    /// source, plus the outputs to send it to. The band stays — the pill does
+    /// not vanish into its own list.
     pub(crate) fn play_box_full_h(&self) -> f32 {
         let band = self.options_pill_h();
-        band + self.play_rows().len() as f32 * self.play_row_h()
+        band + self.play_rows().len() as f32 * self.play_row_h() + self.play_outs_h()
+    }
+
+    /// The outputs the box offers (the round-2 study's I7: move the music
+    /// from where it is heard, without the gear): only when there is a
+    /// choice — one output alone is not a list.
+    fn play_outs(&self) -> Vec<(u32, String, bool)> {
+        let outs = self.sound_outputs_now();
+        if outs.len() >= 2 {
+            outs
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn play_out_row_h(&self) -> f32 {
+        self.options_pill_h() * OUT_ROW_H
+    }
+
+    /// The "Sound plays through" list's height: its heading and a line each.
+    fn play_outs_h(&self) -> f32 {
+        let n = self.play_outs().len();
+        if n == 0 {
+            0.0
+        } else {
+            (n + 1) as f32 * self.play_out_row_h()
+        }
+    }
+
+    /// The output line under the pointer (its index in [`Self::play_outs`]),
+    /// while the box is open.
+    fn play_out_hit(&self) -> Option<usize> {
+        if !self.play_box_open || self.play_box_e < 0.99 {
+            return None;
+        }
+        let (x, y) = self.options_ptr?;
+        let rect = self.cava_now_rect()?;
+        if x < rect.x || x > rect.x + rect.w {
+            return None;
+        }
+        let first = rect.y + self.options_pill_h() + self.play_rows().len() as f32 * self.play_row_h() + self.play_out_row_h();
+        if y < first {
+            return None;
+        }
+        let i = ((y - first) / self.play_out_row_h()) as usize;
+        (i < self.play_outs().len()).then_some(i)
+    }
+
+    /// Follows the pointer over the output lines; true when that changed what
+    /// is lit (the caller redraws).
+    pub(crate) fn update_play_hit(&mut self) -> bool {
+        let hit = self.play_out_hit();
+        let changed = hit != self.play_out_hover;
+        self.play_out_hover = hit;
+        changed
+    }
+
+    /// A click in the open box: on an output line, the sound goes there (the
+    /// gear's own pick: a pair playing ends, that one plays). True when it
+    /// was taken.
+    pub(crate) fn play_box_click(&mut self) -> bool {
+        let Some(i) = self.play_out_hit() else {
+            return false;
+        };
+        let outs = self.play_outs();
+        let Some((id, _, on)) = outs.get(i).cloned() else {
+            return false;
+        };
+        // (One of two playing together: that one alone plays.)
+        let lit = outs.iter().filter(|o| o.2).count();
+        if !on || lit > 1 {
+            self.quick_settings_click(QuickHit::OutputPick(id));
+        }
+        self.draw_options();
+        true
     }
 
     /// How far the pointer-sensitive region must reach while the box is open —
@@ -204,6 +286,76 @@ impl App {
                 clip: Some(clip),
                 family: TEXT_FONT,
                 color: Some(dim),
+            });
+        }
+
+        // Where it is heard: the outputs, the one playing marked by a dot, a
+        // click sends the sound there.
+        let outs = self.play_outs();
+        if outs.is_empty() {
+            return;
+        }
+        let line_h = self.play_out_row_h();
+        let top0 = rect.y + band + self.play_rows().len() as f32 * row_h;
+        let word_x = rect.x + PAD_X * s + art + ART_GAP * s;
+        let word_w = (rect.x + rect.w - PILL_PAD_X - word_x).max(1.0);
+        let clip_of = |y: f32| {
+            let top = y.max(rect.y + band);
+            let bot = (y + line_h).min(rect.y + rect.h);
+            (bot > top).then(|| Rect::new(rect.x, top, rect.w, bot - top))
+        };
+        if let Some(clip) = clip_of(top0) {
+            scene.labels.push(Label {
+                text: tr("Sound plays through").into(),
+                pos: (rect.x + PAD_X * s, top0 + (line_h - line_px) / 2.0),
+                max_w: rect.w - PAD_X * s - PILL_PAD_X,
+                font_px,
+                line_px,
+                centered: false,
+                dim: true,
+                cache: false,
+                clip: Some(clip),
+                family: TEXT_FONT,
+                color: Some(dim),
+            });
+        }
+        for (i, (_, name, on)) in outs.iter().enumerate() {
+            let y = top0 + (i + 1) as f32 * line_h;
+            let Some(clip) = clip_of(y) else {
+                continue;
+            };
+            if self.play_out_hover == Some(i) {
+                scene.rects.push(RectInst {
+                    rect: clip,
+                    radius: 0.0,
+                    color: [ink[0], ink[1], ink[2], 0.08 * solid],
+                    glass: 0.0,
+                    border: 0.0,
+                });
+            }
+            if *on {
+                let d = line_h * OUT_DOT;
+                let cx = rect.x + PAD_X * s + art / 2.0;
+                scene.rects.push(RectInst {
+                    rect: Rect::new(cx - d / 2.0, y + (line_h - d) / 2.0, d, d),
+                    radius: d / 2.0,
+                    color: [ink[0], ink[1], ink[2], ink[3] * solid],
+                    glass: 0.0,
+                    border: 0.0,
+                });
+            }
+            scene.labels.push(Label {
+                text: name.clone(),
+                pos: (word_x, y + (line_h - line_px) / 2.0),
+                max_w: word_w,
+                font_px,
+                line_px,
+                centered: false,
+                dim: !*on,
+                cache: false,
+                clip: Some(clip),
+                family: TEXT_FONT,
+                color: Some(if *on { ink } else { dim }),
             });
         }
     }
