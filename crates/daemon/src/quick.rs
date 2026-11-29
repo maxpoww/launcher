@@ -539,6 +539,12 @@ impl App {
         View { strip: back, items, ..View::default() }
     }
 
+    /// `debug-gear pods <id> <v>`: as the page's control would.
+    pub(crate) fn pods_debug_set(&mut self, id: u8, v: u8) {
+        self.pods_set(id, v);
+        self.gear_changed();
+    }
+
     /// The hand set one of the AirPods' settings.
     fn pods_set(&mut self, id: u8, v: u8) {
         let Some((address, pods)) = self.quick_pods() else { return };

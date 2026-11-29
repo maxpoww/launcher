@@ -49,6 +49,9 @@ const BTPROTO_L2CAP: libc::c_int = 0;
 const SETTLE: Duration = Duration::from_secs(2);
 /// Waits between tries while the device stays connected.
 const RETRY: [u64; 5] = [2, 3, 5, 8, 13];
+/// After a channel that ended badly: long enough for BlueZ to say the device
+/// left (a try before that would page it back).
+const AFTER_END: Duration = Duration::from_secs(6);
 /// A connect that hangs (a device out of range) gives up after this.
 const CONNECT_WITHIN: Duration = Duration::from_secs(5);
 
@@ -184,6 +187,18 @@ impl Pods {
             _ => {}
         }
         *self != before
+    }
+}
+
+/// A control's name, for the log.
+fn control_name(id: u8) -> &'static str {
+    match id {
+        NOISE => "noise control (1 off, 2 cancelling, 3 transparency, 4 adaptive)",
+        CONVERSATION => "conversation awareness (1 on, 2 off)",
+        PERSONAL_VOLUME => "personalized volume (1 on, 2 off)",
+        ONE_BUD => "one-bud noise cancelling (1 on, 2 off)",
+        ADAPTIVE_LEVEL => "adaptive strength",
+        _ => "another setting",
     }
 }
 
@@ -450,10 +465,13 @@ fn run(
 ) {
     let _ = wake.set_nonblocking(true);
     let mut duck = Duck::default();
-    // The waits before each try: `SETTLE`, then `RETRY`.
+    // The waits before each try: `SETTLE` (`AFTER_END` after a channel that
+    // ended badly), then `RETRY`.
     let mut tries = 0usize;
+    let mut ended_badly = false;
     loop {
         let wait = match tries {
+            0 if ended_badly => AFTER_END,
             0 => SETTLE,
             n => match RETRY.get(n - 1) {
                 Some(s) => Duration::from_secs(*s),
@@ -500,6 +518,7 @@ fn run(
                 info!("airpods: {address}: channel ended ({e})");
                 // Tried again from the start while it stays connected.
                 tries = 0;
+                ended_badly = true;
             }
         }
     }
@@ -548,12 +567,16 @@ fn session(
             let n = recv(sock, &mut buf)?;
             let was_speaking = pods.speaking;
             let p = &buf[..n];
-            // What the AirPods confirm or were set to by hand (a stem's long
-            // press), said in the log.
-            if p.len() >= 8 && p[..7] == [0x04, 0x00, 0x04, 0x00, 0x09, 0x00, NOISE] {
-                info!("airpods: {address} says noise control {:?}", Noise::of(p[7]));
-            }
+            let before = pods.clone();
             if read_packet(p, &mut pods) {
+                // A setting the AirPods confirm, or that was set on them (a
+                // stem's long press), said in the log once — they repeat it.
+                if p.len() >= 8 && p[..6] == [0x04, 0x00, 0x04, 0x00, 0x09, 0x00] {
+                    info!("airpods: {address} says {} = {}", control_name(p[6]), p[7]);
+                }
+                if (before.left, before.right, before.case) != (pods.left, pods.right, pods.case) && before.left.is_none() && before.right.is_none() {
+                    info!("airpods: {address} battery left {:?} right {:?} case {:?}", pods.left, pods.right, pods.case);
+                }
                 if pods.speaking != was_speaking {
                     if let Some(level) = pods.speaking {
                         duck.follow(address, level, pods.conversation == Some(true));

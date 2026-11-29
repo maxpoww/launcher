@@ -4542,6 +4542,16 @@ impl App {
             }
             "type" => self.gear_type(arg),
             "scroll" => self.gear_axis(arg.parse().unwrap_or(40.0)),
+            // `pods <id> <value>` (hex id, decimal value): an AirPods setting,
+            // as its control would set it (`airpods.rs`).
+            "pods" => {
+                let mut w = arg.split_whitespace();
+                let id = w.next().and_then(|s| u8::from_str_radix(s.trim_start_matches("0x"), 16).ok());
+                let v = w.next().and_then(|s| s.parse::<u8>().ok());
+                if let (Some(id), Some(v)) = (id, v) {
+                    self.pods_debug_set(id, v);
+                }
+            }
             "pair" => {
                 // A picture of the pairing view only: nothing is paired.
                 if let Some(d) = self.gear.bt_snap.devices.first().cloned() {
