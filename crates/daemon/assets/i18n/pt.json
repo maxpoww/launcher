@@ -2611,10 +2611,5 @@
  "Screen {n}": "Tela {n}",
  "After a sleep or at login, if it was connected when you left": "Ao acordar ou ao entrar, se estava conectado quando você saiu",
  "{name}: battery low": "{name}: bateria fraca",
- "{pct} % left": "Restam {pct} %",
- "Sound back on {output}": "O som voltou para {output}",
- "{name} disconnected": "{name} desconectado",
- " · battery {pct} %": " · bateria {pct} %",
- "Back to {output}": "Voltar para {output}",
- "Play here": "Ouvir aqui"
+ "{pct} % left": "Restam {pct} %"
 }

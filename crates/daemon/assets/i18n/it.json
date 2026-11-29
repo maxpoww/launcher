@@ -2611,10 +2611,5 @@
  "Screen {n}": "Schermo {n}",
  "After a sleep or at login, if it was connected when you left": "Al risveglio o all'accesso, se era connesso quando sei andato via",
  "{name}: battery low": "{name}: batteria scarica",
- "{pct} % left": "Resta il {pct} %",
- "Sound back on {output}": "Il suono è tornato su {output}",
- "{name} disconnected": "{name} disconnesso",
- " · battery {pct} %": " · batteria {pct} %",
- "Back to {output}": "Torna a {output}",
- "Play here": "Ascolta qui"
+ "{pct} % left": "Resta il {pct} %"
 }

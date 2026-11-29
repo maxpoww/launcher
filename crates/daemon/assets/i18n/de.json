@@ -2611,10 +2611,5 @@
  "Screen {n}": "Bildschirm {n}",
  "After a sleep or at login, if it was connected when you left": "Nach dem Ruhezustand oder beim Anmelden, wenn es beim Verlassen verbunden war",
  "{name}: battery low": "{name}: Akku schwach",
- "{pct} % left": "Noch {pct} %",
- "Sound back on {output}": "Der Ton ist zurück auf {output}",
- "{name} disconnected": "{name} getrennt",
- " · battery {pct} %": " · Akku {pct} %",
- "Back to {output}": "Zurück zu {output}",
- "Play here": "Hier abspielen"
+ "{pct} % left": "Noch {pct} %"
 }
