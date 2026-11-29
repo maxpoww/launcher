@@ -1305,6 +1305,16 @@ impl App {
     /// last, beside the bar's other right-hand furniture. A reading the engine
     /// does not have is left out rather than shown as a dash — the columns
     /// divide the width by how many there actually are.
+    /// The lower bud's level of connected AirPods, if their channel told it.
+    fn pods_battery(&self) -> Option<u8> {
+        let handle = self.gear.pods.as_ref()?;
+        let devices = self.gear.reach.as_ref()?.shared.lock().ok()?.devices.clone();
+        devices.iter().filter(|d| d.connected).find_map(|d| {
+            let p = handle.pods(&d.address)?;
+            [p.left, p.right].into_iter().flatten().map(|c| c.level).min()
+        })
+    }
+
     fn stats_readings(&self) -> Vec<Reading> {
         let Some(ctx) = self.brain.as_ref() else {
             return Vec::new();
@@ -1376,6 +1386,10 @@ impl App {
         // sometimes has a number and sometimes does not, and a missing figure
         // reads as a missing reading rather than as a zero.
         let bt = &ctx.bluetooth;
+        // The battery: BlueZ's, else what connected AirPods told over their
+        // own channel (`airpods.rs`), the lower of the two buds — the AirPods
+        // tell BlueZ nothing.
+        let bt_battery = bt.battery.or_else(|| self.pods_battery());
         if bt.present {
             out.push(Reading {
                 kind: PageKind::Bt,
@@ -1396,7 +1410,7 @@ impl App {
                     (true, n) => {
                         let name = crate::sound_names::tidy(&bt.device);
                         let more = if n > 1 { format!(" +{}", n - 1) } else { String::new() };
-                        match bt.battery {
+                        match bt_battery {
                             Some(b) => format!("{name} · {b}%{more}"),
                             None => format!("{name}{more}"),
                         }
@@ -1404,7 +1418,7 @@ impl App {
                 },
                 // A headset at 10 % or less is worth a look: the symbol says
                 // so before the one notice does.
-                measure: Measure::Is(match (bt.powered, bt.connected, bt.battery) {
+                measure: Measure::Is(match (bt.powered, bt.connected, bt_battery) {
                     (false, _, _) => Signal::Red,
                     (true, 0, _) => Signal::Green,
                     (true, _, Some(b)) if b <= 10 => Signal::Yellow,
