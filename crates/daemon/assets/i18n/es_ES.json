@@ -83,5 +83,10 @@
  "Buds {a} % and {b} %": "Auriculares {a} % y {b} %",
  "Case {pct} %": "Estuche {pct} %",
  "{name} nearby": "{name} cerca",
- "To pair them, hold the button on the case": "Para emparejarlos, mantén pulsado el botón del estuche"
+ "To pair them, hold the button on the case": "Para emparejarlos, mantén pulsado el botón del estuche",
+ "Always visible": "Siempre visible",
+ "Other devices can find this computer at any time": "Otros dispositivos pueden encontrar este ordenador en cualquier momento",
+ "Other devices find this computer for 3 minutes after this page opens": "Otros dispositivos encuentran este ordenador durante 3 minutos después de abrir esta página",
+ "Pause while switching": "Pausar al cambiar",
+ "Music waits a moment as the sound moves to another output, so nothing is lost": "La música espera un momento mientras el sonido pasa a otra salida, para no perder nada"
 }

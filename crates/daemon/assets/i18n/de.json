@@ -2649,5 +2649,10 @@
  "Buds {a} % and {b} %": "Ohrhörer {a} % und {b} %",
  "Case {pct} %": "Case {pct} %",
  "{name} nearby": "{name} in der Nähe",
- "To pair them, hold the button on the case": "Zum Koppeln die Taste am Case gedrückt halten"
+ "To pair them, hold the button on the case": "Zum Koppeln die Taste am Case gedrückt halten",
+ "Always visible": "Immer sichtbar",
+ "Other devices can find this computer at any time": "Andere Geräte können diesen Computer jederzeit finden",
+ "Other devices find this computer for 3 minutes after this page opens": "Andere Geräte finden diesen Computer 3 Minuten lang, nachdem diese Seite geöffnet wurde",
+ "Pause while switching": "Beim Wechseln pausieren",
+ "Music waits a moment as the sound moves to another output, so nothing is lost": "Die Musik wartet kurz, während der Ton zu einem anderen Ausgang wechselt, damit nichts verloren geht"
 }

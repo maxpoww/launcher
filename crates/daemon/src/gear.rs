@@ -189,6 +189,8 @@ pub(crate) enum Hit {
     BtFiles,
     SendTo(String),
     BtReceive,
+    BtAlwaysVisible,
+    BtSwitchPause,
     /// The footer's "click again" line: do what was asked.
     Confirm,
     /// The machine pages' own targets (`gear_pages.rs`).
@@ -1123,6 +1125,11 @@ impl App {
         // or another computer has to find someone to ask, page open or not.
         // (The worker only waits; it polls nothing until its page is shown.)
         self.ensure_bt();
+        // Always visible: from the start, with no end.
+        if self.settings.bt_always_visible {
+            crate::bt::set_always_visible(true);
+            self.bt_send(BtCommand::Visible(true));
+        }
         // Reaching, banners and the battery notice need no page.
         let (tx, rx) = calloop::channel::channel::<()>();
         let _ = self.loop_handle.insert_source(rx, |ev, _, app: &mut App| {
@@ -2052,7 +2059,8 @@ impl App {
                 sel: false,
             });
         }
-        if items.len() == 1 {
+        let no_devices = items.len() == 1;
+        if no_devices {
             items.push(Item::Empty(
                 if query.is_empty() {
                     tr("No devices yet. Search to find one nearby")
@@ -2061,6 +2069,28 @@ impl App {
                 }
                 .into(),
             ));
+        }
+        // ALWAYS VISIBLE (Max, 2026-11-29): off, other devices find this
+        // computer for three minutes from this page's opening; on, at any
+        // time. Either way a pairing from them is asked here first.
+        if query.is_empty() {
+            items.push(Item::Toggle {
+                hit: Hit::BtAlwaysVisible,
+                label: tr("Always visible").into(),
+                hint: if self.settings.bt_always_visible {
+                    tr("Other devices can find this computer at any time")
+                } else {
+                    tr("Other devices find this computer for 3 minutes after this page opens")
+                }
+                .into(),
+                on: self.settings.bt_always_visible,
+            });
+            items.push(Item::Toggle {
+                hit: Hit::BtSwitchPause,
+                label: tr("Pause while switching").into(),
+                hint: tr("Music waits a moment as the sound moves to another output, so nothing is lost").into(),
+                on: !self.settings.switch_pause_off,
+            });
         }
         View {
             items,
@@ -4379,6 +4409,17 @@ impl App {
                 self.settings.save();
                 let on = self.settings.bt_receive;
                 self.files_send(FileCommand::Receive(on));
+            }
+            Hit::BtSwitchPause => {
+                self.settings.switch_pause_off = !self.settings.switch_pause_off;
+                self.settings.save();
+            }
+            Hit::BtAlwaysVisible => {
+                let on = !self.settings.bt_always_visible;
+                self.settings.bt_always_visible = on;
+                self.settings.save();
+                crate::bt::set_always_visible(on);
+                self.bt_send(BtCommand::Visible(on));
             }
             Hit::SendTo(path) => {
                 if let Some(d) = self.bt_dev(&path).cloned() {

@@ -381,7 +381,9 @@ impl Worker {
     async fn at_start(&mut self) {
         if let Some(a) = self.adapter.clone() {
             if let Ok(p) = Proxy::new(&self.conn, DEST, a, ADAPTER).await {
-                if p.get_property::<bool>("Discoverable").await.unwrap_or(false) {
+                // (Not when the owner chose "Always visible".)
+                let always = crate::settings::Settings::load().bt_always_visible;
+                if !always && p.get_property::<bool>("Discoverable").await.unwrap_or(false) {
                     info!("bt reach: the computer was left visible; not any more");
                     let _ = p.set_property("Discoverable", false).await;
                 }

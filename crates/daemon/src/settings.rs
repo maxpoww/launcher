@@ -34,6 +34,17 @@ pub(crate) struct Settings {
     /// Bluetooth was OFF when airplane mode went on, so ending airplane mode
     /// leaves it off (the study "Bluetooth in Standard: round 2", R3).
     pub(crate) bt_off_before_airplane: bool,
+    /// Bluetooth's "Always visible" (Max, 2026-11-29: "i want on BT control
+    /// the always visible option"): other devices can find this computer at
+    /// any time, not only for three minutes from the page's opening. A
+    /// pairing from them is still always asked.
+    pub(crate) bt_always_visible: bool,
+    /// "Pause while switching" OFF (it is on unless turned off; Max,
+    /// 2026-11-29: "pause the sound ~500ms so the switch cut doesn't lose
+    /// audio… put an option on BT controls"): the dock's own output switches
+    /// pause what plays and play it again on the new output (max-c1's
+    /// `switch_pause.rs` reads this).
+    pub(crate) switch_pause_off: bool,
     /// The low-battery saver is on unless the owner turned it off.
     pub(crate) battery_saver_off: bool,
     /// The owner's idle times, in seconds; `None` = the system's own,

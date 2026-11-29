@@ -42,6 +42,7 @@
 
 use std::collections::HashMap;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -58,6 +59,23 @@ const SEARCH: Duration = Duration::from_secs(30);
 /// How long the computer stays visible from the page's opening (BlueZ ends it
 /// by itself; the page folding meanwhile does not).
 const VISIBLE_SECS: u32 = 180;
+
+/// "Always visible" (the owner's setting, `bt_always_visible`): the page's
+/// opening, the radio coming on and the dock's start then make the computer
+/// visible with no end (BlueZ's DiscoverableTimeout 0).
+static ALWAYS_VISIBLE: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_always_visible(on: bool) {
+    ALWAYS_VISIBLE.store(on, Ordering::Relaxed);
+}
+
+fn visible_secs() -> u32 {
+    if ALWAYS_VISIBLE.load(Ordering::Relaxed) {
+        0
+    } else {
+        VISIBLE_SECS
+    }
+}
 const RECONNECT: Duration = Duration::from_secs(5);
 const DEST: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -141,6 +159,8 @@ pub(crate) enum BtCommand {
     /// The page came up (visible, and a search unless `search` is false) or
     /// went away (neither).
     Present(bool, bool),
+    /// "Always visible" turned on (visible with no end) or off (not visible).
+    Visible(bool),
     Power(bool),
     /// A search of [`SEARCH`] ("Search again"), or the search stopped.
     Scan(bool),
@@ -543,6 +563,15 @@ async fn dispatch(
                 tokio::time::sleep(Duration::from_millis(400)).await;
             }
             adapter_set("Powered", on).await;
+            // Always visible: visible again with the radio.
+            if on && ALWAYS_VISIBLE.load(Ordering::Relaxed) {
+                if let Some(a) = adapter {
+                    if let Ok(p) = Proxy::new(conn, DEST, a.to_owned(), ADAPTER).await {
+                        let _ = p.set_property("DiscoverableTimeout", 0u32).await;
+                    }
+                }
+                adapter_set("Discoverable", true).await;
+            }
             if !on {
                 // Off is a BLOCK too, which systemd keeps across restarts
                 // (systemd-rfkill) and BlueZ never powers up by itself: off
@@ -556,11 +585,20 @@ async fn dispatch(
                 }
             }
         }
+        BtCommand::Visible(on) => {
+            let Some(a) = adapter else { return };
+            if let Ok(p) = Proxy::new(conn, DEST, a.to_owned(), ADAPTER).await {
+                if let Err(e) = p.set_property("DiscoverableTimeout", visible_secs()).await {
+                    debug!("bt: DiscoverableTimeout: {e}");
+                }
+            }
+            adapter_set("Discoverable", on).await;
+        }
         BtCommand::Present(on, search) => {
             let Some(a) = adapter else { return };
             if on {
                 if let Ok(p) = Proxy::new(conn, DEST, a.to_owned(), ADAPTER).await {
-                    if let Err(e) = p.set_property("DiscoverableTimeout", VISIBLE_SECS).await {
+                    if let Err(e) = p.set_property("DiscoverableTimeout", visible_secs()).await {
                         debug!("bt: DiscoverableTimeout: {e}");
                     }
                 }
