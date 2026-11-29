@@ -2631,5 +2631,14 @@
  "Model {model} · firmware {version}": "Modèle {model} · firmware {version}",
  "Left {n}%": "Gauche {n}%",
  "Right {n}%": "Droite {n}%",
- "Case {n}%": "Boîtier {n}%"
+ "Case {n}%": "Boîtier {n}%",
+ "It is in {folder}": "Il est dans {folder}",
+ "Drawing tablet": "Tablette graphique",
+ "Media player": "Lecteur multimédia",
+ "Network device": "Appareil réseau",
+ "Could not pair. Try again": "Association impossible. Réessayez",
+ "Wants to pair with this computer": "Veut s'associer à cet ordinateur",
+ "Wants to connect to this computer": "Veut se connecter à cet ordinateur",
+ "Pair": "Associer",
+ "Allow": "Autoriser"
 }

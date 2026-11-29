@@ -31,6 +31,9 @@ pub(crate) struct Settings {
     pub(crate) hotspot_5ghz: bool,
     /// Take files that paired Bluetooth devices send (into Downloads).
     pub(crate) bt_receive: bool,
+    /// Bluetooth was OFF when airplane mode went on, so ending airplane mode
+    /// leaves it off (the study "Bluetooth in Standard: round 2", R3).
+    pub(crate) bt_off_before_airplane: bool,
     /// The low-battery saver is on unless the owner turned it off.
     pub(crate) battery_saver_off: bool,
     /// The owner's idle times, in seconds; `None` = the system's own,

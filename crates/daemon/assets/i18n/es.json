@@ -2632,5 +2632,14 @@
  "Model {model} · firmware {version}": "Modelo {model} · firmware {version}",
  "Left {n}%": "Izquierdo {n}%",
  "Right {n}%": "Derecho {n}%",
- "Case {n}%": "Estuche {n}%"
+ "Case {n}%": "Estuche {n}%",
+ "It is in {folder}": "Está en {folder}",
+ "Drawing tablet": "Tableta de dibujo",
+ "Media player": "Reproductor multimedia",
+ "Network device": "Dispositivo de red",
+ "Could not pair. Try again": "No se pudo vincular. Intenta de nuevo",
+ "Wants to pair with this computer": "Quiere vincularse con esta computadora",
+ "Wants to connect to this computer": "Quiere conectarse a esta computadora",
+ "Pair": "Vincular",
+ "Allow": "Permitir"
 }

@@ -468,23 +468,33 @@ async fn received(conn: &Connection, transfer: &str, name: &str) {
     match moved {
         Ok(()) => {
             let _ = std::fs::remove_file(&src);
-            notify(conn, &crate::i18n::fill(tr("Received {name}"), &[("name", &name)]), tr("It is in Downloads")).await;
+            let body = crate::i18n::fill(tr("It is in {folder}"), &[("folder", &folder_name(&downloads_dir()))]);
+            notify(conn, &crate::i18n::fill(tr("Received {name}"), &[("name", &name)]), &body).await;
         }
         Err(e) => {
             warn!("bt files: moving {} to Downloads: {e}", src.display());
             notify(
                 conn,
                 &crate::i18n::fill(tr("Received {name}"), &[("name", &name)]),
-                &format!("It is in {}", src.display()),
+                &crate::i18n::fill(tr("It is in {folder}"), &[("folder", &src.display().to_string())]),
             )
             .await;
         }
     }
 }
 
+/// The owner's downloads folder, where they moved it (`user-dirs.dirs`),
+/// else `~/Downloads` (R14).
 fn downloads_dir() -> PathBuf {
-    let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/tmp"), PathBuf::from);
-    home.join("Downloads")
+    crate::desktop::xdg_user_dir("DOWNLOAD").unwrap_or_else(|| {
+        let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/tmp"), PathBuf::from);
+        home.join("Downloads")
+    })
+}
+
+/// A folder as its last part ("Downloads", "Descargas").
+fn folder_name(dir: &Path) -> String {
+    dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
 /// `dir/name`, or `dir/name (2).ext` and so on when that is taken.

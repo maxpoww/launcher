@@ -125,6 +125,8 @@ pub(crate) enum ReachCommand {
     Auto(String, bool),
     /// Connect a paired device now (its path): the output page's one click.
     Connect(String),
+    /// The owner forgot a device (its address): its marks go with it.
+    Forget(String),
 }
 
 pub(crate) struct ReachHandle {
@@ -345,6 +347,15 @@ impl Worker {
                     info!("bt reach: the computer was left visible; not any more");
                     let _ = p.set_property("Discoverable", false).await;
                 }
+                // ONE NAME (the round-2 study's Q6): the name other devices
+                // see is the computer's; an empty alias gives BlueZ's system
+                // name back (the dev box showed phones "Home").
+                let alias = p.get_property::<String>("Alias").await.unwrap_or_default();
+                let name = p.get_property::<String>("Name").await.unwrap_or_default();
+                if !name.is_empty() && alias != name {
+                    info!("bt reach: other devices saw this computer as \"{alias}\"; now \"{name}\"");
+                    let _ = p.set_property("Alias", "").await;
+                }
             }
         }
         let paths: Vec<String> = self.devs.values().filter(|d| d.paired).map(|d| d.path.clone()).collect();
@@ -363,7 +374,9 @@ impl Worker {
 
     fn added(&mut self, path: &str, ifaces: &HashMap<String, Props>) {
         if let Some(a) = ifaces.get(ADAPTER) {
-            if self.adapter.as_deref().is_none_or(|p| path < p) {
+            // (`<=`: bluetoothd coming back adds the SAME adapter again, and
+            // its state must be taken.)
+            if self.adapter.as_deref().is_none_or(|p| path <= p) {
                 self.adapter = Some(path.to_owned());
                 self.powered = as_bool(a, "Powered");
             }
@@ -419,6 +432,11 @@ impl Worker {
                 if let Ok((p, ifaces)) = msg.body().deserialize::<(OwnedObjectPath, HashMap<String, Props>)>() {
                     self.added(p.as_str(), &ifaces);
                     self.publish();
+                    // A headset that connects already low is told too (the
+                    // notice had waited for the level to change — R7).
+                    if let Some(b) = ifaces.get(BATTERY) {
+                        self.battery_changed(p.as_str(), b).await;
+                    }
                 }
             }
             (OBJECTS, "InterfacesRemoved") => {
@@ -537,6 +555,15 @@ impl Worker {
             ReachCommand::Auto(address, on) => {
                 let changed = if on { self.file.never.remove(&address) } else { self.file.never.insert(address) };
                 if changed {
+                    self.file.save();
+                    self.publish();
+                }
+            }
+            ReachCommand::Forget(address) => {
+                let a = self.file.reach.remove(&address);
+                let b = self.file.never.remove(&address);
+                let c = self.file.low.remove(&address);
+                if a || b || c {
                     self.file.save();
                     self.publish();
                 }

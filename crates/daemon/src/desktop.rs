@@ -585,13 +585,7 @@ pub(crate) fn desktop_dir() -> PathBuf {
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
     let dir = std::env::var_os(DIR_ENV)
         .map(PathBuf::from)
-        .or_else(|| {
-            let conf = std::env::var_os("XDG_CONFIG_HOME")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| home.join(".config"));
-            let text = std::fs::read_to_string(conf.join("user-dirs.dirs")).ok()?;
-            user_desktop_dir(&text, &home)
-        })
+        .or_else(|| xdg_user_dir("DESKTOP"))
         .unwrap_or_else(|| home.join("Desktop"));
     if let Err(e) = std::fs::create_dir_all(&dir) {
         warn!("cannot create {}: {e}", dir.display());
@@ -599,20 +593,15 @@ pub(crate) fn desktop_dir() -> PathBuf {
     dir
 }
 
-/// `XDG_DESKTOP_DIR` out of a `user-dirs.dirs` file (`KEY="$HOME/Desktop"`,
-/// `$HOME` literal, the value quoted).
-fn user_desktop_dir(text: &str, home: &Path) -> Option<PathBuf> {
-    let line = text
-        .lines()
-        .map(str::trim)
-        .find(|l| l.starts_with("XDG_DESKTOP_DIR="))?;
-    let value = line["XDG_DESKTOP_DIR=".len()..].trim().trim_matches('"');
-    let path = match value.strip_prefix("$HOME") {
-        Some(rest) => home.join(rest.trim_start_matches('/')),
-        None => PathBuf::from(value),
-    };
-    (!value.is_empty()).then_some(path)
+/// One of the owner's XDG folders ("DESKTOP", "DOWNLOAD"…) as
+/// `~/.config/user-dirs.dirs` names it, if it does.
+pub(crate) fn xdg_user_dir(key: &str) -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let conf = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    let text = std::fs::read_to_string(conf.join("user-dirs.dirs")).ok()?;
+    crate::filer::user_dir(&text, &home, key)
 }
+
 
 /// Everything shown in `dir`: no dotfiles, folders first, then by name
 /// (case-insensitively, as a desktop is sorted, not as `ls` is). The order
@@ -6876,15 +6865,15 @@ mod tests {
         let home = Path::new("/home/x");
         let text = "# comment\nXDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\nXDG_DESKTOP_DIR=\"$HOME/Desk top\"\n";
         assert_eq!(
-            user_desktop_dir(text, home),
+            crate::filer::user_dir(text, home, "DESKTOP"),
             Some(PathBuf::from("/home/x/Desk top"))
         );
         assert_eq!(
-            user_desktop_dir("XDG_DESKTOP_DIR=\"/srv/desk\"", home),
+            crate::filer::user_dir("XDG_DESKTOP_DIR=\"/srv/desk\"", home, "DESKTOP"),
             Some(PathBuf::from("/srv/desk"))
         );
-        assert_eq!(user_desktop_dir("XDG_MUSIC_DIR=\"$HOME/Music\"", home), None);
-        assert_eq!(user_desktop_dir("XDG_DESKTOP_DIR=\"\"", home), None);
+        assert_eq!(crate::filer::user_dir("XDG_MUSIC_DIR=\"$HOME/Music\"", home, "DESKTOP"), None);
+        assert_eq!(crate::filer::user_dir("XDG_DESKTOP_DIR=\"\"", home, "DESKTOP"), None);
     }
 
     #[test]

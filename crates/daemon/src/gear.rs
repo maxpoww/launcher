@@ -455,6 +455,8 @@ pub(crate) struct GearState {
     bt_busy_was: bool,
     /// The number a pairing shows, and whether it waits for a yes.
     pair: Option<(String, bool)>,
+    /// What the pairing question asks (a number, a pairing, a connection).
+    pair_ask: crate::bt::Ask,
     field: Option<Field>,
     field_t: f32,
     pub(crate) keyboard_held: bool,
@@ -529,14 +531,22 @@ fn signal_word(signal: u8) -> &'static str {
 /// A Bluetooth device's symbol and what to call its kind, from BlueZ's icon
 /// name.
 fn bt_kind(icon: &str) -> (&'static str, &'static str) {
+    // BlueZ's icon names (src/dbus-common.c class_to_icon, plus the
+    // appearance names of LE devices).
     match icon {
         "audio-headphones" | "audio-headset" => (G_HEADPHONES, tr("Headphones")),
         "audio-card" | "audio-speakers" => (G_SPEAKER, tr("Speaker")),
-        "input-mouse" | "input-tablet" => (G_MOUSE, tr("Mouse")),
+        "input-mouse" => (G_MOUSE, tr("Mouse")),
+        "input-tablet" => (G_MOUSE, tr("Drawing tablet")),
         "input-keyboard" => (G_KEYBOARD, tr("Keyboard")),
         "phone" => (G_PHONE, tr("Phone")),
         "input-gaming" => (G_GAMEPAD, tr("Game controller")),
         "computer" => (G_LAPTOP, tr("Computer")),
+        "camera-photo" | "camera-video" => (G_BT, tr("Camera")),
+        "printer" => (G_BT, tr("Printer")),
+        "video-display" => (G_BT, tr("Screen")),
+        "multimedia-player" => (G_SPEAKER, tr("Media player")),
+        "modem" | "network-wireless" => (G_BT, tr("Network device")),
         _ => (G_BT, tr("Device")),
     }
 }
@@ -1244,10 +1254,11 @@ impl App {
                 }
             }
             // (The page is brought up first: opening it starts at its list.)
-            BtEvent::PairConfirm { path, code } => {
+            BtEvent::PairConfirm { path, code, ask } => {
                 self.show_pairing();
                 self.gear.bt_view = BtView::Pair(path);
                 self.gear.pair = Some((code, true));
+                self.gear.pair_ask = ask;
                 self.gear.view_t = 0.0;
                 self.gear_show_view();
             }
@@ -1255,10 +1266,28 @@ impl App {
                 self.show_pairing();
                 self.gear.bt_view = BtView::Pair(path);
                 self.gear.pair = Some((code, false));
+                self.gear.pair_ask = crate::bt::Ask::Code;
                 self.gear_show_view();
+            }
+            // BlueZ withdrew its question: the page goes back to its list
+            // (a stale code had held the box open until ×).
+            BtEvent::PairEnd => {
+                if matches!(self.gear.bt_view, BtView::Pair(_)) {
+                    self.gear.bt_view = BtView::List;
+                    self.gear.pair = None;
+                    self.gear_show_view();
+                    self.update_stats_reveal();
+                }
             }
             BtEvent::Done { path, ok } => {
                 debug!("bt: {path} done (ok: {ok})");
+                // The device page open on it reads its sound side again: the
+                // Sound and Codec rows come with the connection (R10).
+                if ok && self.gear.bt_view == BtView::Detail(path.clone()) {
+                    if let Some(address) = self.bt_dev(&path).map(|d| d.address.clone()) {
+                        self.bt_send(BtCommand::Audio(address));
+                    }
+                }
                 if self.gear.bt_busy.as_deref() == Some(path.as_str()) {
                     self.gear.bt_busy = None;
                     // A connect that failed says so on its row.
@@ -1900,7 +1929,9 @@ impl App {
         } else {
             crate::i18n::fill(tr("This computer is “{0}”"), &[("0", &snap.alias)])
         };
-        let mut items = vec![power(sub, true, true)];
+        // One name: the computer's (Q6). BlueZ gives the system's own when no
+        // other is set (`bt_reach` takes back an old one at start).
+        let mut items = vec![power(sub, true, false)];
         let query = self.search_query();
         let matches = |d: &&BtDevice| query.is_empty() || d.name.to_lowercase().contains(&query);
         let busy = |d: &BtDevice| g.bt_busy.as_deref() == Some(d.path.as_str());
@@ -1963,10 +1994,18 @@ impl App {
                 title: d.name.clone(),
                 sub: if busy(d) {
                     tr("Pairing…").into()
+                } else if g.bt_err.as_deref() == Some(d.path.as_str()) {
+                    tr("Could not pair. Try again").into()
                 } else {
                     crate::i18n::fill(tr("{kind} · click to pair"), &[("kind", &kind)])
                 },
-                tone: if busy(d) { Tone::Busy } else { Tone::Normal },
+                tone: if busy(d) {
+                    Tone::Busy
+                } else if g.bt_err.as_deref() == Some(d.path.as_str()) {
+                    Tone::Warn
+                } else {
+                    Tone::Normal
+                },
                 trail: Trail::None,
                 sel: false,
             });
@@ -1991,6 +2030,9 @@ impl App {
                     ..Default::default()
                 },
                 btn(Hit::BtFiles, G_SEND),
+                // Sharing this computer's internet over Bluetooth, found where
+                // Bluetooth is (it was only on the Wi-Fi page — R12).
+                btn(Hit::Hotspot, G_HOTSPOT),
             ],
             zebra: true,
             ..View::default()
@@ -2172,17 +2214,19 @@ impl App {
         if confirm {
             strip.push(btn(Hit::PairYes, G_CHECK));
         }
+        let (sub, extra) = match (confirm, self.gear.pair_ask) {
+            (false, _) => (tr("Type this on it, then press Enter"), Extra::Code(spaced)),
+            (true, crate::bt::Ask::Code) => (tr("Does it show the same number?"), Extra::Code(spaced)),
+            (true, crate::bt::Ask::Pair) => (tr("Wants to pair with this computer"), Extra::None),
+            (true, crate::bt::Ask::Connect) => (tr("Wants to connect to this computer"), Extra::None),
+        };
         View {
             strip,
             items: vec![Item::Card {
                 glyph,
-                sub: if confirm {
-                    tr("Does it show the same number?").into()
-                } else {
-                    tr("Type this on it, then press Enter").into()
-                },
+                sub: sub.into(),
                 title: name,
-                extra: Extra::Code(spaced),
+                extra,
                 rename: None,
             }],
             ..View::default()
@@ -3453,7 +3497,11 @@ impl App {
                 _ => tr("Connect"),
             },
             Hit::PairNo => tr("Cancel"),
-            Hit::PairYes => tr("It matches: pair"),
+            Hit::PairYes => match g.pair_ask {
+                crate::bt::Ask::Code => tr("It matches: pair"),
+                crate::bt::Ask::Pair => tr("Pair"),
+                crate::bt::Ask::Connect => tr("Allow"),
+            },
             Hit::WifiScan => tr("Search again"),
             Hit::Hidden => tr("Join a hidden network…"),
             Hit::Hotspot => tr("Share internet"),
@@ -4050,10 +4098,16 @@ impl App {
     }
 
     fn set_airplane(&mut self, on: bool) {
+        // Bluetooth comes back after airplane mode only if it was on before
+        // it (it had always come back on — R3).
+        if on && self.gear.bt_snap.reachable {
+            self.settings.bt_off_before_airplane = !self.gear.bt_snap.powered;
+        }
         self.settings.airplane = on;
         self.settings.save();
         self.net_send(NetCommand::Radio(!on));
-        if self.gear.bt_snap.present || self.gear.bt.is_none() {
+        let bt_back = !on && !self.settings.bt_off_before_airplane;
+        if (self.gear.bt_snap.present || self.gear.bt.is_none()) && (on || bt_back) {
             self.bt_send(BtCommand::Power(!on));
         }
     }
@@ -4227,6 +4281,13 @@ impl App {
             Hit::BtPower => {
                 let on = self.gear.bt_snap.powered;
                 self.bt_send(BtCommand::Power(!on));
+                // Switched on with the page open: visible and searching, as
+                // the page opening would have made it (asked while it was
+                // off, both had failed — R11).
+                if !on {
+                    let busy = self.gear.reach.as_ref().is_some_and(crate::bt_reach::ReachHandle::sound_connected);
+                    self.bt_send(BtCommand::Present(true, !busy));
+                }
             }
             Hit::BtName => {
                 let text = self.gear.bt_snap.alias.clone();
@@ -4302,6 +4363,13 @@ impl App {
             }
             Hit::PairNo => {
                 self.bt_send(BtCommand::PairAnswer(false));
+                // A pairing the owner started is stopped in BlueZ too (it had
+                // gone on after "No").
+                if let (Some(busy), BtView::Pair(asked)) = (self.gear.bt_busy.clone(), &self.gear.bt_view) {
+                    if &busy == asked {
+                        self.bt_send(BtCommand::CancelPairing(busy));
+                    }
+                }
                 self.gear.bt_busy = None;
                 self.gear.pair = None;
                 self.gear.bt_view = BtView::List;
@@ -4385,6 +4453,11 @@ impl App {
                 self.gear_arm(&ask, Hit::DevForgetNow);
             }
             Hit::DevForgetNow => {
+                // Its reconnect and battery marks go with it (a re-pair had
+                // inherited them — R6).
+                if let Some(r) = &self.gear.reach {
+                    r.send(crate::bt_reach::ReachCommand::Forget(d.address.clone()));
+                }
                 self.bt_send(BtCommand::Forget(path));
                 self.gear.bt_view = BtView::List;
                 self.gear_show_view();

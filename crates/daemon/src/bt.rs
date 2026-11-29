@@ -5,9 +5,25 @@
 //! and answers every command with a fresh [`BtSnapshot`].
 //!
 //! Pairing needs an **agent** — the object BlueZ asks "do these numbers
-//! match?". Ours lives on the same connection that calls `Pair`, which is the
-//! agent BlueZ uses for that pairing, so nothing has to be made the system's
-//! default and another agent (blueman's) is left alone.
+//! match?". Ours is registered as the system's DEFAULT agent (the one asked
+//! when ANOTHER device starts a pairing), from the dock's start, and again
+//! whenever bluetoothd comes back (`session` ends when `org.bluez` changes
+//! hands, and the next one registers it anew).
+//!
+//! NOTHING PAIRS OR CONNECTS BEHIND THE OWNER'S BACK (the study "Bluetooth in
+//! Standard: round 2", 2026-11-29, R1 and Q1). The agent had said yes by
+//! itself to an incoming pairing that needs no number and to every service a
+//! paired device asked for, and answered PIN 0000 to anyone: a nearby device
+//! knowing this computer's address could have paired as a keyboard with no
+//! word. Now:
+//! - a pairing another device starts is taken only while the Bluetooth page
+//!   is open, and only once the owner says yes (`Ask::Pair`); with the page
+//!   shut it is refused;
+//! - a paired device that is not trusted asks before each connection
+//!   (`Ask::Connect`); one just paired here, by either side, is let through
+//!   for `JUST_PAIRED` so its services do not ask one by one;
+//! - PIN 0000 only for a pairing the owner started on that very device;
+//! - a question BlueZ withdraws (`Cancel`) leaves the page (`PairEnd`).
 //!
 //! VISIBLE AND SEARCHING WHILE THE PAGE IS OPEN (the study "Bluetooth in
 //! Standard", 2026-11-28, decisions 5 and 6; GNOME's way): the page coming
@@ -25,10 +41,12 @@
 
 use std::collections::HashMap;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use calloop::channel::Sender;
+use futures_util::StreamExt;
 use tokio::sync::{mpsc, oneshot};
 use tracing::{debug, warn};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue};
@@ -48,6 +66,9 @@ const BATTERY: &str = "org.bluez.Battery1";
 const AGENT_PATH: &str = "/org/golem/bluetooth_agent";
 /// How long a "do the numbers match?" question waits for an answer.
 const CONFIRM_WAIT: Duration = Duration::from_secs(45);
+/// A device just paired here (either side started it) connects its services
+/// without a question for this long.
+const JUST_PAIRED: Duration = Duration::from_secs(120);
 /// A2DP sink and OBEX object push, the two services the page asks about.
 const UUID_AUDIO_SINK: &str = "0000110b";
 const UUID_HEADSET: &str = "00001108";
@@ -132,6 +153,8 @@ pub(crate) enum BtCommand {
     AdapterAlias(String),
     /// The answer to a [`BtEvent::PairConfirm`].
     PairAnswer(bool),
+    /// Stop a pairing the owner started (they said no).
+    CancelPairing(String),
     Audio(String),
     SoundQuality {
         address: String,
@@ -140,14 +163,30 @@ pub(crate) enum BtCommand {
     UseForSound(String),
 }
 
+/// What a question to the owner is about.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Ask {
+    /// Does the other device show this number?
+    #[default]
+    Code,
+    /// Another device wants to pair (no number to compare).
+    Pair,
+    /// A paired device that is not trusted wants to connect.
+    Connect,
+}
+
 #[derive(Debug)]
 pub(crate) enum BtEvent {
     Snapshot(BtSnapshot),
-    /// BlueZ asks whether `code` is what the other device shows.
+    /// BlueZ asks the owner something: whether `code` is what the other
+    /// device shows, or (no code) whether a device may pair or connect.
     PairConfirm {
         path: String,
         code: String,
+        ask: Ask,
     },
+    /// BlueZ withdrew its question (the other side gave up, or it timed out).
+    PairEnd,
     /// `code` must be typed on the other device (a keyboard).
     PairShow {
         path: String,
@@ -210,28 +249,81 @@ fn run_worker(events: &Sender<BtEvent>, mut commands: mpsc::UnboundedReceiver<Bt
     });
 }
 
-/// The pending "do the numbers match?" question, if one is open.
-type Pending = Arc<Mutex<Option<oneshot::Sender<bool>>>>;
+
+/// What the agent knows of the worker: whether the page is open, the
+/// pairing the owner started, the devices just paired here.
+#[derive(Default)]
+struct Known {
+    /// The question waiting for the owner's answer, if one is open.
+    pending: Mutex<Option<oneshot::Sender<bool>>>,
+    page_open: AtomicBool,
+    ours: Mutex<Option<String>>,
+    paired_at: Mutex<HashMap<String, Instant>>,
+}
+
+impl Known {
+    fn is_ours(&self, device: &str) -> bool {
+        self.ours.lock().is_ok_and(|o| o.as_deref() == Some(device))
+    }
+    fn just_paired(&self, device: &str) -> bool {
+        self.is_ours(device)
+            || self.paired_at.lock().is_ok_and(|m| m.get(device).is_some_and(|t| t.elapsed() < JUST_PAIRED))
+    }
+    fn paired_now(&self, device: &str) {
+        if let Ok(mut m) = self.paired_at.lock() {
+            m.retain(|_, t| t.elapsed() < JUST_PAIRED);
+            m.insert(device.to_owned(), Instant::now());
+        }
+    }
+}
 
 struct Agent {
     events: Sender<BtEvent>,
-    pending: Pending,
+    known: Arc<Known>,
+    conn: Connection,
+}
+
+fn rejected(why: &str) -> zbus::fdo::Error {
+    zbus::fdo::Error::AccessDenied(why.into())
 }
 
 impl Agent {
-    async fn ask(&self, device: &ObjectPath<'_>, code: String) -> zbus::fdo::Result<()> {
+    async fn ask(&self, device: &ObjectPath<'_>, code: String, ask: Ask) -> zbus::fdo::Result<()> {
         let (tx, rx) = oneshot::channel();
-        if let Ok(mut p) = self.pending.lock() {
+        if let Ok(mut p) = self.known.pending.lock() {
             *p = Some(tx);
         }
         let _ = self.events.send(BtEvent::PairConfirm {
             path: device.to_string(),
             code,
+            ask,
         });
         match tokio::time::timeout(CONFIRM_WAIT, rx).await {
             Ok(Ok(true)) => Ok(()),
-            _ => Err(zbus::fdo::Error::Failed("rejected".into())),
+            _ => {
+                let _ = self.events.send(BtEvent::PairEnd);
+                Err(rejected("the owner did not say yes"))
+            }
         }
+    }
+
+    /// A pairing the owner accepted: trusted once BlueZ has it paired, so it
+    /// reconnects by itself, as one paired from here does.
+    fn trust_when_paired(&self, device: String) {
+        self.known.paired_now(&device);
+        let conn = self.conn.clone();
+        tokio::spawn(async move {
+            for _ in 0..30 {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let Ok(p) = Proxy::new(&conn, DEST, device.clone(), DEVICE).await else {
+                    return;
+                };
+                if p.get_property::<bool>("Paired").await.unwrap_or(false) {
+                    let _ = p.set_property("Trusted", true).await;
+                    return;
+                }
+            }
+        });
     }
 }
 
@@ -239,9 +331,14 @@ impl Agent {
 impl Agent {
     fn release(&self) {}
 
-    /// A legacy device with a fixed PIN: the one nearly all of them use.
-    fn request_pin_code(&self, _device: ObjectPath<'_>) -> String {
-        "0000".to_owned()
+    /// A legacy device with a fixed PIN: the one nearly all of them use —
+    /// only to the device the owner is pairing from here.
+    fn request_pin_code(&self, device: ObjectPath<'_>) -> zbus::fdo::Result<String> {
+        if self.known.is_ours(device.as_str()) {
+            Ok("0000".to_owned())
+        } else {
+            Err(rejected("a PIN only for a pairing started here"))
+        }
     }
 
     fn display_pin_code(&self, device: ObjectPath<'_>, pincode: String) {
@@ -267,18 +364,41 @@ impl Agent {
         device: ObjectPath<'_>,
         passkey: u32,
     ) -> zbus::fdo::Result<()> {
-        self.ask(&device, format!("{passkey:06}")).await
+        self.ask(&device, format!("{passkey:06}"), Ask::Code).await?;
+        if !self.known.is_ours(device.as_str()) {
+            self.trust_when_paired(device.to_string());
+        }
+        Ok(())
     }
 
-    /// A pairing we started ourselves and that needs no number: yes.
-    fn request_authorization(&self, _device: ObjectPath<'_>) {}
+    /// ANOTHER device starts a pairing that needs no number (BlueZ's
+    /// "just works"): only while the Bluetooth page is open, and only once the
+    /// owner says yes.
+    async fn request_authorization(&self, device: ObjectPath<'_>) -> zbus::fdo::Result<()> {
+        if !self.known.page_open.load(Ordering::SeqCst) {
+            debug!("bt: {device} asked to pair with the page shut; refused");
+            return Err(rejected("the Bluetooth page is not open"));
+        }
+        self.ask(&device, String::new(), Ask::Pair).await?;
+        self.trust_when_paired(device.to_string());
+        Ok(())
+    }
 
-    fn authorize_service(&self, _device: ObjectPath<'_>, _uuid: String) {}
+    /// A paired device that is NOT trusted connects a service (a trusted one
+    /// never reaches here): the owner is asked, unless it was just paired.
+    async fn authorize_service(&self, device: ObjectPath<'_>, uuid: String) -> zbus::fdo::Result<()> {
+        if self.known.just_paired(device.as_str()) {
+            return Ok(());
+        }
+        debug!("bt: {device} asks for service {uuid}");
+        self.ask(&device, String::new(), Ask::Connect).await
+    }
 
     fn cancel(&self) {
-        if let Ok(mut p) = self.pending.lock() {
+        if let Ok(mut p) = self.known.pending.lock() {
             p.take();
         }
+        let _ = self.events.send(BtEvent::PairEnd);
     }
 }
 
@@ -288,13 +408,22 @@ async fn session(
     watch: &mut bool,
 ) -> zbus::Result<()> {
     let conn = Connection::system().await?;
-    let pending: Pending = Arc::default();
+    // bluetoothd going away or coming back ends this session: the next one
+    // registers the agent with the new bluetoothd (it had none until the dock
+    // restarted — R4).
+    let mut owners = zbus::fdo::DBusProxy::new(&conn)
+        .await?
+        .receive_name_owner_changed_with_args(&[(0, DEST)])
+        .await?;
+    let known: Arc<Known> = Arc::default();
+    known.page_open.store(*watch, Ordering::SeqCst);
     conn.object_server()
         .at(
             AGENT_PATH,
             Agent {
                 events: events.clone(),
-                pending: pending.clone(),
+                known: known.clone(),
+                conn: conn.clone(),
             },
         )
         .await?;
@@ -324,16 +453,22 @@ async fn session(
                 discovery(&conn, a, false).await;
             }
         }
-        let cmd = if *watch || search_until.is_some() {
-            match tokio::time::timeout(POLL, commands.recv()).await {
+        let polling = *watch || search_until.is_some();
+        let next = async {
+            if polling {
+                tokio::time::timeout(POLL, commands.recv()).await
+            } else {
+                Ok(commands.recv().await)
+            }
+        };
+        let cmd = tokio::select! {
+            c = next => match c {
                 Ok(Some(c)) => Some(c),
                 Ok(None) => return Ok(()),
                 Err(_) => None,
-            }
-        } else {
-            match commands.recv().await {
-                Some(c) => Some(c),
-                None => return Ok(()),
+            },
+            _ = owners.next() => {
+                return Err(zbus::Error::Failure("bluetoothd changed hands".into()));
             }
         };
         if let Some(cmd) = cmd {
@@ -341,7 +476,8 @@ async fn session(
             if adapter.is_none() {
                 adapter = adapter_path(&managed(&conn).await?);
             }
-            dispatch(cmd, &conn, events, adapter.as_deref(), &pending, watch, &mut search_until).await;
+            dispatch(cmd, &conn, events, adapter.as_deref(), &known, watch, &mut search_until).await;
+            known.page_open.store(*watch, Ordering::SeqCst);
         }
         if *watch {
             let objects = managed(&conn).await?;
@@ -383,7 +519,7 @@ async fn dispatch(
     conn: &Connection,
     events: &Sender<BtEvent>,
     adapter: Option<&str>,
-    pending: &Pending,
+    known: &Arc<Known>,
     watch: &mut bool,
     search_until: &mut Option<tokio::time::Instant>,
 ) {
@@ -414,6 +550,18 @@ async fn dispatch(
                 tokio::time::sleep(Duration::from_millis(400)).await;
             }
             adapter_set("Powered", on).await;
+            if !on {
+                // Off is a BLOCK too, which systemd keeps across restarts
+                // (systemd-rfkill) and BlueZ never powers up by itself: off
+                // stays off after a reboot (R3).
+                let blocked = tokio::process::Command::new("rfkill")
+                    .args(["block", "bluetooth"])
+                    .status()
+                    .await;
+                if let Err(e) = blocked {
+                    debug!("bt: rfkill block: {e}");
+                }
+            }
         }
         BtCommand::Present(on, search) => {
             let Some(a) = adapter else { return };
@@ -468,11 +616,18 @@ async fn dispatch(
         }
         // The slow ones run beside the loop: a pairing waits on an answer that
         // arrives through this same command channel.
-        BtCommand::Connect(path) => spawn_device_call(conn, events, path, &["Connect"]),
-        BtCommand::Disconnect(path) => spawn_device_call(conn, events, path, &["Disconnect"]),
-        BtCommand::Pair(path) => spawn_device_call(conn, events, path, &["Pair", "Connect"]),
+        BtCommand::Connect(path) => spawn_device_call(conn, events, known, path, &["Connect"]),
+        BtCommand::Disconnect(path) => spawn_device_call(conn, events, known, path, &["Disconnect"]),
+        BtCommand::Pair(path) => spawn_device_call(conn, events, known, path, &["Pair", "Connect"]),
+        BtCommand::CancelPairing(path) => {
+            if let Ok(p) = Proxy::new(conn, DEST, path, DEVICE).await {
+                if let Err(e) = p.call::<_, _, ()>("CancelPairing", &()).await {
+                    debug!("bt: CancelPairing: {e}");
+                }
+            }
+        }
         BtCommand::PairAnswer(yes) => {
-            if let Some(tx) = pending.lock().ok().and_then(|mut p| p.take()) {
+            if let Some(tx) = known.pending.lock().ok().and_then(|mut p| p.take()) {
                 let _ = tx.send(yes);
             }
         }
@@ -514,11 +669,19 @@ async fn dispatch(
 fn spawn_device_call(
     conn: &Connection,
     events: &Sender<BtEvent>,
+    known: &Arc<Known>,
     path: String,
     methods: &'static [&'static str],
 ) {
     let conn = conn.clone();
     let events = events.clone();
+    let known = known.clone();
+    let pairing = methods.first() == Some(&"Pair");
+    if pairing {
+        if let Ok(mut o) = known.ours.lock() {
+            *o = Some(path.clone());
+        }
+    }
     tokio::spawn(async move {
         let mut ok = false;
         if let Ok(p) = Proxy::new(&conn, DEST, path.clone(), DEVICE).await {
@@ -528,6 +691,7 @@ fn spawn_device_call(
                     Ok(()) => {
                         if *m == "Pair" {
                             let _ = p.set_property("Trusted", true).await;
+                            known.paired_now(&path);
                         }
                     }
                     // Pairing something already paired, or connecting a device
@@ -541,6 +705,11 @@ fn spawn_device_call(
                         break;
                     }
                 }
+            }
+        }
+        if pairing {
+            if let Ok(mut o) = known.ours.lock() {
+                o.take();
             }
         }
         let _ = events.send(BtEvent::Done { path, ok });
@@ -710,6 +879,11 @@ pub(crate) fn parse_audio(address: &str, dump: &serde_json::Value) -> BtAudio {
         if prop(o, "device.id").as_u64() == Some(u64::from(out.card_id))
             && prop(o, "media.class").as_str() == Some("Audio/Sink")
         {
+            // The output's own word for its codec, the same in every
+            // language (the profile's description is translated — R10).
+            if let Some(c) = prop(o, "api.bluez5.codec").as_str() {
+                out.codec = codec_name(c);
+            }
             out.sink_id = o["id"].as_u64().map(|n| n as u32);
             sink_name = prop(o, "node.name").as_str().unwrap_or("").to_owned();
         }
@@ -726,7 +900,28 @@ pub(crate) fn parse_audio(address: &str, dump: &serde_json::Value) -> BtAudio {
     out
 }
 
-/// "High Fidelity Playback (A2DP Sink, codec LDAC)" → "LDAC".
+/// PipeWire's codec id as people write it.
+fn codec_name(id: &str) -> String {
+    match id {
+        "sbc" => "SBC".into(),
+        "sbc_xq" => "SBC-XQ".into(),
+        "aac" | "aac_eld" => "AAC".into(),
+        "ldac" => "LDAC".into(),
+        "aptx" => "aptX".into(),
+        "aptx_hd" => "aptX HD".into(),
+        "aptx_ll" | "aptx_ll_duplex" => "aptX Low Latency".into(),
+        "faststream" | "faststream_duplex" => "FastStream".into(),
+        "lc3" | "lc3plus_h3" => "LC3".into(),
+        "msbc" => "mSBC".into(),
+        "cvsd" => "CVSD".into(),
+        "lc3_swb" => "LC3-SWB".into(),
+        id if id.starts_with("opus") => "Opus".into(),
+        id => id.to_uppercase(),
+    }
+}
+
+/// "High Fidelity Playback (A2DP Sink, codec LDAC)" → "LDAC" (when the
+/// output gives no codec of its own).
 fn codec_of(description: &str) -> String {
     description
         .split("codec ")
@@ -756,6 +951,17 @@ mod tests {
         sort_devices(&mut v);
         let order: Vec<&str> = v.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(order, ["mouse", "alpha", "Zeta", "stranger"]);
+    }
+
+    #[test]
+    fn the_codec_is_the_output_s_own_word() {
+        assert_eq!(codec_name("aac"), "AAC");
+        assert_eq!(codec_name("sbc_xq"), "SBC-XQ");
+        assert_eq!(codec_name("aptx_hd"), "aptX HD");
+        assert_eq!(codec_name("opus_05"), "Opus");
+        assert_eq!(codec_name("newthing"), "NEWTHING");
+        // A Spanish session's profile text says "códec", not "codec".
+        assert_eq!(codec_of("Reproducción de alta fidelidad (sumidero A2DP, códec AAC)"), "");
     }
 
     #[test]

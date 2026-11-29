@@ -3307,8 +3307,18 @@ pub(crate) fn apply(key: &str, value: &str, zone: &mut ZonePick) -> Applied {
         "wifi" => {
             run("nmcli", &["radio", "wifi", value]);
         }
+        // As the Bluetooth page's switch does (bt.rs `Power`): a radio switched
+        // off is BLOCKED too, so it stays off across restarts, and one that is
+        // blocked must be lifted before BlueZ powers it.
         "bluetooth" => {
-            run("bluetoothctl", &["power", value]);
+            if on {
+                run("rfkill", &["unblock", "bluetooth"]);
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                run("bluetoothctl", &["power", "on"]);
+            } else {
+                run("bluetoothctl", &["power", "off"]);
+                run("rfkill", &["block", "bluetooth"]);
+            }
         }
         "sink" | "source" => {
             run("wpctl", &["set-default", value]);

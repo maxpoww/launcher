@@ -2631,5 +2631,14 @@
  "Model {model} · firmware {version}": "Modelo {model} · firmware {version}",
  "Left {n}%": "Esquerdo {n}%",
  "Right {n}%": "Direito {n}%",
- "Case {n}%": "Estojo {n}%"
+ "Case {n}%": "Estojo {n}%",
+ "It is in {folder}": "Está em {folder}",
+ "Drawing tablet": "Mesa digitalizadora",
+ "Media player": "Reprodutor de mídia",
+ "Network device": "Dispositivo de rede",
+ "Could not pair. Try again": "Não foi possível parear. Tente de novo",
+ "Wants to pair with this computer": "Quer parear com este computador",
+ "Wants to connect to this computer": "Quer se conectar a este computador",
+ "Pair": "Parear",
+ "Allow": "Permitir"
 }

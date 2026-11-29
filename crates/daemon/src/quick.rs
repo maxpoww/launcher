@@ -382,12 +382,18 @@ impl App {
         if shown.is_empty() {
             items.push(Item::Empty(tr("Nothing to play sound through").into()));
         }
+        let known: Vec<crate::bt_reach::Dev> =
+            self.gear.reach.as_ref().and_then(|r| r.shared.lock().ok().map(|s| s.devices.clone())).unwrap_or_default();
+        let icon_of = |name: &str| {
+            let address = crate::sound_names::bt_address(name)?;
+            known.iter().find(|d| d.address == address).and_then(|d| crate::sound_names::bt_glyph(&d.icon))
+        };
         for o in shown {
             let on = picked.map_or(o.is_default, |id| id == o.id);
             items.push(Item::Row {
                 hit: quick(QuickHit::OutputPick(o.id)),
                 more: None,
-                tile: Some(crate::sound_names::glyph(&o.kind, &o.description)),
+                tile: Some(icon_of(&o.name).unwrap_or_else(|| crate::sound_names::glyph(&o.kind, &o.description))),
                 title: self.sound_label(&o),
                 sub: String::new(),
                 tone: Tone::Normal,
@@ -410,7 +416,7 @@ impl App {
             items.push(Item::Row {
                 hit: quick(QuickHit::Reach(n)),
                 more: None,
-                tile: Some(crate::sound_names::glyph("bluetooth", &name)),
+                tile: Some(crate::sound_names::bt_glyph(&d.icon).unwrap_or_else(|| crate::sound_names::glyph("bluetooth", &name))),
                 title: name,
                 sub: tr("Not connected · click to connect and play").into(),
                 tone: Tone::Normal,

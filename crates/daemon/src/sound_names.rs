@@ -40,6 +40,25 @@ pub(crate) fn tidy(description: &str) -> String {
     s.to_owned()
 }
 
+/// The symbol for a Bluetooth device by BlueZ's own icon name, when it
+/// says: headphones or a speaker (the name had been guessed from "pods",
+/// "buds", "head", "ear" in it, so "Sony WH-1000XM5" drew a speaker — the
+/// round-2 study's R9).
+pub(crate) fn bt_glyph(icon: &str) -> Option<&'static str> {
+    match icon {
+        "audio-headphones" | "audio-headset" => Some(crate::quick::G_HEADPHONES),
+        "audio-card" | "audio-speakers" | "multimedia-player" => Some(crate::quick::G_SPEAKER),
+        _ => None,
+    }
+}
+
+/// "bluez_output.38_C4_3A_49_7B_19.1" → "38:C4:3A:49:7B:19".
+pub(crate) fn bt_address(node_name: &str) -> Option<String> {
+    let rest = node_name.strip_prefix("bluez_output.").or_else(|| node_name.strip_prefix("bluez_input."))?;
+    let addr = rest.split('.').next()?.replace('_', ":");
+    (addr.len() == 17).then_some(addr)
+}
+
 /// The symbol for a kind (the gear box's glyph names).
 pub(crate) fn glyph(kind: &str, description: &str) -> &'static str {
     match kind {
@@ -99,6 +118,15 @@ mod tests {
         assert_eq!(label("screen", "sof-hda-dsp HDMI / DisplayPort 1 Output", Some(1), &tv, 1), "LG TV SSCR2");
         assert_eq!(label("screen", "x", Some(2), &tv, 2), "Screen 2", "two screen outputs: which one is not known");
         assert_eq!(label("screen", "x", None, &[], 1), "Screen");
+    }
+
+    #[test]
+    fn bluetooth_outputs_take_bluez_s_icon() {
+        assert_eq!(bt_glyph("audio-headphones"), Some(crate::quick::G_HEADPHONES), "Sony WH-1000XM5 is headphones");
+        assert_eq!(bt_glyph("audio-card"), Some(crate::quick::G_SPEAKER), "the JBL");
+        assert_eq!(bt_glyph(""), None, "no icon: the name decides");
+        assert_eq!(bt_address("bluez_output.38_C4_3A_49_7B_19.1").as_deref(), Some("38:C4:3A:49:7B:19"));
+        assert_eq!(bt_address("alsa_output.pci-0000_00_1f.3.HiFi__Speaker__sink"), None);
     }
 
     #[test]
