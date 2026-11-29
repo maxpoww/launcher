@@ -418,6 +418,8 @@ pub(crate) struct GearState {
     bt: Option<BtHandle>,
     /// Reaching, banners, the battery notice: always on (`bt_reach.rs`).
     pub(crate) reach: Option<crate::bt_reach::ReachHandle>,
+    /// AirPods' own channel (battery per bud, noise control…): `airpods.rs`.
+    pub(crate) pods: Option<crate::airpods::PodsHandle>,
     files: Option<FileHandle>,
     /// The device a file is going to, and what its row says meanwhile.
     sending: Option<(String, String)>,
@@ -1112,10 +1114,23 @@ impl App {
         let (tx, rx) = calloop::channel::channel::<()>();
         let _ = self.loop_handle.insert_source(rx, |ev, _, app: &mut App| {
             if let calloop::channel::Event::Msg(()) = ev {
+                app.pods_follow();
                 app.gear_changed();
             }
         });
         self.gear.reach = crate::bt_reach::spawn(tx);
+        // AirPods: a channel to each pair BlueZ has connected (told by the
+        // reach worker's list); what they say redraws.
+        if self.gear.reach.is_some() {
+            let (tx, rx) = calloop::channel::channel::<()>();
+            let _ = self.loop_handle.insert_source(rx, |ev, _, app: &mut App| {
+                if let calloop::channel::Event::Msg(()) = ev {
+                    app.gear_changed();
+                }
+            });
+            self.gear.pods = Some(crate::airpods::PodsHandle::new(tx));
+            self.pods_follow();
+        }
         if self.settings.bt_receive {
             self.files_send(FileCommand::Receive(true));
         }

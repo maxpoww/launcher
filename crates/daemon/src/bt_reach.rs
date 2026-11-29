@@ -94,6 +94,8 @@ pub(crate) struct Dev {
     pub(crate) battery: Option<u8>,
     /// It plays or takes sound (a headset, headphones, a speaker).
     pub(crate) audio: bool,
+    /// Apple's (its Modalias): AirPods and Beats speak AAP (`airpods.rs`).
+    pub(crate) apple: bool,
 }
 
 impl Dev {
@@ -677,6 +679,9 @@ fn apply_device(dev: &mut Dev, p: &Props) {
     }
     if let Some(b) = p.get("Paired").and_then(|v| v.downcast_ref::<bool>().ok()) {
         dev.paired = b;
+    }
+    if let Some(m) = p.get("Modalias").and_then(as_str) {
+        dev.apple = crate::airpods::is_apple(&m);
     }
     if let Some(b) = p.get("Connected").and_then(|v| v.downcast_ref::<bool>().ok()) {
         dev.connected = b;

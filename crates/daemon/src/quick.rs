@@ -23,7 +23,8 @@ use std::time::{Duration, Instant};
 use tracing::{info, warn};
 
 use crate::gear::{Hit, Item, Tone, Trail, View};
-use crate::i18n::tr;
+use crate::airpods::{Charge, Ear, Noise, Pods};
+use crate::i18n::{fill, tr};
 use crate::App;
 
 const G_VOLUME: &str = "\u{f057e}";
@@ -74,6 +75,13 @@ pub(crate) enum QuickHit {
     EqTone(u8),
     EqPreset(u8),
     EqMore,
+    /// AIRPODS (`airpods.rs`): their row under the output (its page), on that
+    /// page a noise control mode, how much noise Adaptive takes out (a
+    /// level), and a switch by its control id.
+    Pods,
+    PodsNoise(u8),
+    PodsAdaptive,
+    PodsSwitch(u8),
     Bright,
     BrightAuto,
     Mic,
@@ -89,6 +97,8 @@ pub(crate) enum Level {
     Bright,
     /// A tone control of the equalizer's page (0 bass, 1 mids, 2 treble).
     Tone(u8),
+    /// How much noise AirPods' Adaptive takes out.
+    Adaptive,
 }
 
 impl Level {
@@ -97,6 +107,7 @@ impl Level {
             Level::Volume => QuickHit::Volume,
             Level::Bright => QuickHit::Bright,
             Level::Tone(i) => QuickHit::EqTone(i),
+            Level::Adaptive => QuickHit::PodsAdaptive,
         })
     }
 }
@@ -120,6 +131,8 @@ pub(crate) struct QuickState {
     pub(crate) output_page: bool,
     /// The equalizer's page is up (likewise).
     pub(crate) eq_page: bool,
+    /// The AirPods' page is up (likewise).
+    pub(crate) pods_page: bool,
     /// The default output's equalizer as the hand set it lately (its node).
     eq: Option<((String, crate::eq::Eq), Instant)>,
     /// …and as last read from its file (the row's words; read again a
@@ -264,6 +277,19 @@ impl App {
                     tile: Some(""),
                     title: name,
                     sub: String::new(),
+                    tone: Tone::Normal,
+                    trail: Trail::None,
+                    sel: false,
+                });
+            }
+            // AirPods playing: their noise control and batteries, their page.
+            if let Some((_, pods)) = self.quick_pods() {
+                items.push(Item::Row {
+                    hit: quick(QuickHit::Pods),
+                    more: Some((quick(QuickHit::Pods), crate::gear::G_GO)),
+                    tile: Some(""),
+                    title: pods.noise.map_or_else(|| tr("Noise control").to_owned(), |n| tr(n.words()).to_owned()),
+                    sub: batteries_line(&pods),
                     tone: Tone::Normal,
                     trail: Trail::None,
                     sel: false,
@@ -424,6 +450,111 @@ impl App {
         }
     }
 
+    /// The AirPods the sound plays through now (their address), and what they
+    /// have told.
+    pub(crate) fn quick_pods(&self) -> Option<(String, Pods)> {
+        let out = self.brain.as_ref().and_then(|c| c.default_output())?;
+        let address = bluez_address(&out.name)?;
+        let pods = self.gear.pods.as_ref()?.pods(&address)?;
+        Some((address, pods))
+    }
+
+    /// Tell the AirPods' worker which Apple headphones BlueZ has connected.
+    pub(crate) fn pods_follow(&mut self) {
+        let Some(reach) = self.gear.reach.as_ref() else { return };
+        let list: Vec<String> = reach
+            .shared
+            .lock()
+            .map(|s| s.devices.iter().filter(|d| d.connected && d.audio && d.apple).map(|d| d.address.clone()).collect())
+            .unwrap_or_default();
+        if let Some(p) = self.gear.pods.as_mut() {
+            p.watch(&list);
+        }
+    }
+
+    /// THE AIRPODS' PAGE: each bud's and the case's battery and where each
+    /// bud is, the noise control (the mode in use ticked; Adaptive's level
+    /// under it while it is the mode), the listening switches, the model.
+    pub(crate) fn quick_pods_view(&self) -> View {
+        let back = vec![crate::gear::btn(Hit::Back, crate::gear::G_BACK)];
+        let Some((_, pods)) = self.quick_pods() else {
+            return View { strip: back, items: vec![Item::Empty(tr("Not connected").into())], ..View::default() };
+        };
+        let name = if pods.name.is_empty() { "AirPods".to_owned() } else { pods.name.clone() };
+        let mut items = vec![Item::Heading { text: name, busy: false }];
+        for (key, charge, ear) in [
+            (tr("Left"), pods.left, pods.ear(false)),
+            (tr("Right"), pods.right, pods.ear(true)),
+            (tr("Case"), pods.case, None),
+        ] {
+            if charge.is_none() && ear.is_none() {
+                continue;
+            }
+            items.push(Item::Kv { hit: None, key: key.to_owned(), value: bud_words(charge, ear) });
+        }
+        items.push(Item::Heading { text: tr("Noise control").into(), busy: false });
+        for n in Noise::ALL {
+            items.push(Item::Row {
+                hit: quick(QuickHit::PodsNoise(n.byte())),
+                more: None,
+                tile: Some(""),
+                title: tr(n.words()).to_owned(),
+                sub: String::new(),
+                tone: Tone::Normal,
+                trail: if pods.noise == Some(n) { Trail::Glyph(G_CHECK) } else { Trail::None },
+                sel: false,
+            });
+            if n == Noise::Adaptive && pods.noise == Some(Noise::Adaptive) {
+                if let Some(level) = pods.adaptive_level {
+                    items.push(Item::Level {
+                        hit: quick(QuickHit::PodsAdaptive),
+                        glyph: "",
+                        glyph_hit: Hit::None,
+                        value: f32::from(level) / 100.0,
+                        word: fill(tr("Noise reduction {n}%"), &[("n", &level)]),
+                        word_hit: Hit::None,
+                        word_on: false,
+                        quiet: false,
+                        middle: false,
+                    });
+                }
+            }
+        }
+        let switches = [
+            (crate::airpods::CONVERSATION, "Conversation awareness", "Lowers the sound when you speak"),
+            (crate::airpods::PERSONAL_VOLUME, "Personalized volume", "Sets the volume by what is around you"),
+            (crate::airpods::ONE_BUD, "Noise cancelling with one AirPod", "Also with only one in"),
+        ];
+        if switches.iter().any(|(id, _, _)| pods.switch(*id).is_some()) {
+            items.push(Item::Heading { text: tr("Listening").into(), busy: false });
+        }
+        for (id, title, sub) in switches {
+            if let Some(on) = pods.switch(id) {
+                items.push(switch_row("", tr(title), tr(sub).to_owned(), on, quick(QuickHit::PodsSwitch(id))));
+            }
+        }
+        if !pods.model.is_empty() {
+            items.push(Item::Note(fill(tr("Model {model} · firmware {version}"), &[("model", &pods.model), ("version", &pods.firmware)])));
+        }
+        View { strip: back, items, ..View::default() }
+    }
+
+    /// The hand set one of the AirPods' settings.
+    fn pods_set(&mut self, id: u8, v: u8) {
+        let Some((address, pods)) = self.quick_pods() else { return };
+        let same = match id {
+            crate::airpods::NOISE => pods.noise.map(Noise::byte) == Some(v),
+            crate::airpods::ADAPTIVE_LEVEL => pods.adaptive_level == Some(v),
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        if let Some(p) = self.gear.pods.as_mut() {
+            p.set(&address, id, v);
+        }
+    }
+
     /// The default output's node name and id, and its equalizer — as the
     /// hand set it lately, else as kept.
     fn quick_eq(&self) -> Option<(String, u32, crate::eq::Eq)> {
@@ -572,6 +703,18 @@ impl App {
                 self.set_stats_box(false);
                 self.show_control("Equalizer");
             }
+            QuickHit::Pods => {
+                self.gear.quick.pods_page = true;
+                self.gear.arm = None;
+                self.gear_show_view();
+            }
+            QuickHit::PodsNoise(b) => self.pods_set(crate::airpods::NOISE, b),
+            QuickHit::PodsAdaptive => self.quick_level_to_ptr(Level::Adaptive),
+            QuickHit::PodsSwitch(id) => {
+                if let Some(on) = self.quick_pods().and_then(|(_, p)| p.switch(id)) {
+                    self.pods_set(id, if on { 2 } else { 1 });
+                }
+            }
             QuickHit::BrightAuto => self.sys_click(crate::gear_pages::SysHit::AutoBright),
             QuickHit::Mic => {
                 let muted = self.quick_mic_muted().unwrap_or(false);
@@ -600,7 +743,8 @@ impl App {
     pub(crate) fn quick_back(&mut self) -> bool {
         let output = std::mem::take(&mut self.gear.quick.output_page);
         let eq = std::mem::take(&mut self.gear.quick.eq_page);
-        output || eq
+        let pods = std::mem::take(&mut self.gear.quick.pods_page);
+        output || eq || pods
     }
 
     // --- a level in the hand ---------------------------------------------------
@@ -627,6 +771,9 @@ impl App {
                 self.quick_eq_set(|eq| eq.set_tone(usize::from(i), g), "tone", format!("{i}:{g}"));
                 return;
             }
+            Level::Adaptive => {
+                self.pods_set(crate::airpods::ADAPTIVE_LEVEL, (v * 100.0).round() as u8);
+            }
         }
         self.gear_changed();
     }
@@ -644,6 +791,7 @@ impl App {
             Hit::Quick(QuickHit::Volume) => Level::Volume,
             Hit::Quick(QuickHit::Bright) => Level::Bright,
             Hit::Quick(QuickHit::EqTone(i)) => Level::Tone(i),
+            Hit::Quick(QuickHit::PodsAdaptive) => Level::Adaptive,
             _ => return false,
         };
         self.gear.quick.drag = Some(level);
@@ -673,10 +821,71 @@ impl App {
                 let g = self.quick_eq().map(|(_, _, eq)| eq.tone()[usize::from(i).min(2)]);
                 (Level::Tone(i), g.map(|g| (g + crate::eq::G_MAX) / (2.0 * crate::eq::G_MAX)))
             }
+            Hit::Quick(QuickHit::PodsAdaptive) => {
+                (Level::Adaptive, self.quick_pods().and_then(|(_, p)| p.adaptive_level).map(|l| f32::from(l) / 100.0))
+            }
             _ => return false,
         };
         let Some(now) = now else { return true };
         self.quick_level_set(level, now.min(1.0) - value / NOTCH_UNITS * NOTCH);
         true
+    }
+}
+
+/// A Bluetooth output's node ("bluez_output.38_C4_3A_49_7B_19.1") → its
+/// device's address ("38:C4:3A:49:7B:19").
+fn bluez_address(node: &str) -> Option<String> {
+    let rest = node.strip_prefix("bluez_output.")?;
+    let a = rest.get(..17)?.replace('_', ":");
+    (a.len() == 17 && a.split(':').all(|h| h.len() == 2 && h.chars().all(|c| c.is_ascii_hexdigit()))).then_some(a)
+}
+
+/// "Left 100% · Right 98% · Case 17%" (what is there of it).
+fn batteries_line(p: &Pods) -> String {
+    let parts: Vec<String> = [("Left {n}%", p.left), ("Right {n}%", p.right), ("Case {n}%", p.case)]
+        .into_iter()
+        .filter_map(|(words, c)| c.map(|c| fill(tr(words), &[("n", &c.level)])))
+        .collect();
+    parts.join(" · ")
+}
+
+/// A bud's line on the page: "100% · Charging · In the case".
+fn bud_words(c: Option<Charge>, ear: Option<Ear>) -> String {
+    let mut parts = Vec::new();
+    if let Some(c) = c {
+        parts.push(format!("{}%", c.level));
+        if c.charging {
+            parts.push(tr("Charging").to_owned());
+        }
+    }
+    match ear {
+        Some(Ear::In) => parts.push(tr("In ear").to_owned()),
+        Some(Ear::Out) => parts.push(tr("Out of ear").to_owned()),
+        Some(Ear::Case) => parts.push(tr("In the case").to_owned()),
+        None => {}
+    }
+    if parts.is_empty() {
+        tr("Not connected").to_owned()
+    } else {
+        parts.join(" · ")
+    }
+}
+
+#[cfg(test)]
+mod pods_tests {
+    use super::*;
+
+    #[test]
+    fn a_bluetooth_output_names_its_device() {
+        assert_eq!(bluez_address("bluez_output.38_C4_3A_49_7B_19.1").as_deref(), Some("38:C4:3A:49:7B:19"));
+        assert_eq!(bluez_address("bluez_output.38_C4_3A_49_7B_19.a2dp-sink").as_deref(), Some("38:C4:3A:49:7B:19"));
+        assert_eq!(bluez_address("alsa_output.pci-0000_00_1f.3.analog-stereo"), None);
+    }
+
+    #[test]
+    fn the_batteries_line_says_what_is_there() {
+        let p = Pods { left: Some(Charge { level: 100, charging: false }), case: Some(Charge { level: 17, charging: true }), ..Pods::default() };
+        assert_eq!(batteries_line(&p), "Left 100% · Case 17%");
+        assert_eq!(bud_words(Some(Charge { level: 9, charging: true }), Some(Ear::Case)), "9% · Charging · In the case");
     }
 }
