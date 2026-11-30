@@ -145,6 +145,8 @@ pub(crate) enum Moment {
     Disconnected,
     Joined,
     ChargerIn,
+    /// The charger out, with no charging pill to say it in place.
+    ChargerOut,
     /// A key pressed (Golem's binds: `level volume|mic|brightness`): the new
     /// level, said for a moment, the bar called over a full screen for it.
     Volume,
@@ -153,7 +155,7 @@ pub(crate) enum Moment {
 }
 
 impl Moment {
-    const ALL: [Moment; 16] = [
+    const ALL: [Moment; 17] = [
         Moment::BatteryOut,
         Moment::AppClosed,
         Moment::MemFull,
@@ -167,6 +169,7 @@ impl Moment {
         Moment::Disconnected,
         Moment::Joined,
         Moment::ChargerIn,
+        Moment::ChargerOut,
         Moment::Volume,
         Moment::Brightness,
         Moment::Mic,
@@ -190,6 +193,7 @@ impl Moment {
             Moment::Brightness => 14,
             Moment::Mic => 15,
             Moment::Disconnected => 16,
+            Moment::ChargerOut => 17,
         }
     }
 
@@ -201,6 +205,7 @@ impl Moment {
                 | Moment::Disconnected
                 | Moment::Joined
                 | Moment::ChargerIn
+                | Moment::ChargerOut
                 | Moment::Volume
                 | Moment::Brightness
                 | Moment::Mic
@@ -222,7 +227,7 @@ impl Moment {
             Moment::Volume | Moment::Brightness | Moment::Mic => 1200,
             Moment::Connected | Moment::Disconnected | Moment::BatteryOut => 3000,
             Moment::Joined => 2500,
-            Moment::ChargerIn => 2200,
+            Moment::ChargerIn | Moment::ChargerOut => 2200,
             Moment::MemFull | Moment::NetLost | Moment::BatteryLow | Moment::Load | Moment::Hot => 2600,
         })
     }
@@ -239,6 +244,7 @@ impl Moment {
             | Moment::BudsLow
             | Moment::Connected
             | Moment::Disconnected
+            | Moment::ChargerOut
             | Moment::Joined
             | Moment::Volume
             | Moment::Brightness
@@ -249,7 +255,7 @@ impl Moment {
     /// The reading (and the page) it is about.
     fn kind(self) -> PageKind {
         match self {
-            Moment::BatteryOut | Moment::BatteryLow | Moment::ChargerIn => PageKind::Battery,
+            Moment::BatteryOut | Moment::BatteryLow | Moment::ChargerIn | Moment::ChargerOut => PageKind::Battery,
             Moment::MemFull | Moment::AppClosed => PageKind::Ram,
             Moment::NetLost | Moment::Joined => PageKind::Net,
             Moment::DiskFull => PageKind::Disk,
@@ -273,6 +279,7 @@ impl Moment {
             | Moment::Volume
             | Moment::Brightness
             | Moment::Mic => Signal::Blue,
+            Moment::ChargerOut => Signal::Green,
         }
     }
 
@@ -292,6 +299,7 @@ impl Moment {
             Moment::Disconnected => "disconnected",
             Moment::Joined => "joined",
             Moment::ChargerIn => "charger",
+            Moment::ChargerOut => "charger-out",
             Moment::Volume => "volume",
             Moment::Brightness => "brightness",
             Moment::Mic => "mic",
@@ -378,6 +386,9 @@ struct Item {
     pin_at: Option<Instant>,
     leaving: Option<(Leave, Instant)>,
     settled: bool,
+    /// Its live state was true as it came (the charger in at a full battery
+    /// is not: nothing to settle, its whole hold all the same).
+    was_live: bool,
     look: Look,
     words_w: f32,
     measured: String,
@@ -595,6 +606,14 @@ impl App {
         if f.on_ac && !p.on_ac {
             said.push(Moment::ChargerIn);
         }
+        // …and out: said by the charging pill in place when there is one;
+        // else for a moment (not under 10 %, where the battery's pill speaks).
+        if !f.on_ac && p.on_ac {
+            let charging_pill = self.moments.live.iter().any(|s| s.key == Live::Bat && !s.ending);
+            if !charging_pill && f.bat.is_none_or(|b| b > crate::battery::LOW_PCT) {
+                said.push(Moment::ChargerOut);
+            }
+        }
         // The battery running down (the bell's ladder's own rungs) — off the
         // wall only, as the ladder (a dead battery on AC reads 0 %).
         if let (Some(b), Some(pb)) = (f.bat, p.bat) {
@@ -789,6 +808,11 @@ impl App {
                 self.moments.force_warn = !self.moments.force_warn;
                 self.schedule_moments_frame();
                 return format!("warn {}", self.moments.force_warn);
+            }
+            // The charger in, as the machine reads it now (no charge forced).
+            "plugged" => {
+                self.moment_arrives(Moment::ChargerIn);
+                return "plugged".into();
             }
             // Do not disturb, as the bell's click turns it.
             "dnd" => {
@@ -1031,6 +1055,7 @@ impl App {
             }
             Moment::BatteryLow => fill(tr("Battery {pct}%"), &[("pct", &self.moment_bat())]),
             Moment::BatteryOut => fill(tr("Battery {pct}% · sleeping soon"), &[("pct", &self.moment_bat())]),
+            Moment::ChargerOut => fill(tr("On battery · {pct}%"), &[("pct", &self.moment_bat())]),
             Moment::MemFull => fill(tr("Memory {pct}%"), &[("pct", &self.moment_ram())]),
             Moment::Load => fill(tr("CPU {pct}%"), &[("pct", &self.moment_cpu())]),
             Moment::DiskFull => fill(tr("Disk {pct}%"), &[("pct", &face.value.trim_end_matches('%').to_owned())]),
@@ -1376,6 +1401,7 @@ impl App {
                 pin_at: None,
                 leaving: None,
                 settled: false,
+                was_live: id.live().is_some_and(|k| self.moment_live_look(k).is_some()),
                 look,
                 words_w: 0.0,
                 measured: String::new(),
@@ -1658,9 +1684,11 @@ impl App {
         let mut all_held = true;
         let mut any_live = false;
         for i in 0..self.moments.row.len() {
+            // A live state that WAS true as it came and ended meanwhile: the
+            // moment goes at once (never one that was not to begin with).
             let gone_live = {
                 let it = &self.moments.row[i];
-                it.id.live().is_some_and(|k| self.moment_live_look(k).is_none())
+                it.was_live && it.id.live().is_some_and(|k| self.moment_live_look(k).is_none())
             };
             let it = &mut self.moments.row[i];
             if now < it.enter_at {
@@ -2297,6 +2325,7 @@ mod tests {
                     | Moment::Disconnected
                     | Moment::Joined
                     | Moment::ChargerIn
+                    | Moment::ChargerOut
                     | Moment::Volume
                     | Moment::Brightness
                     | Moment::Mic
