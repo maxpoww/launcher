@@ -1353,6 +1353,10 @@ impl App {
             if !self.stats.open && self.stats.e <= 0.0 {
                 self.sync_options_input();
             }
+            // Settled: moments that waited for the readout come now (`moments.rs`).
+            if self.moments_busy() {
+                self.schedule_moments_frame();
+            }
         }
     }
 

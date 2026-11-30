@@ -96,6 +96,10 @@ const HOT_UNDER_MAX: f32 = 5.0;
 const HOT_AFTER: Duration = Duration::from_secs(30);
 const COOL_UNDER_MAX: f32 = 15.0;
 const COOL_AFTER: Duration = Duration::from_secs(10);
+/// After the dock starts, its first readings come layer by layer (Bluetooth
+/// and the network a moment after the rest): no arrival is said meanwhile —
+/// what goes on stands beside the gear without one.
+const STARTUP_QUIET: Duration = Duration::from_secs(8);
 /// The keys' symbols (`quick.rs`'s) and the warning sign (`notif.rs`'s).
 const G_VOLUME: &str = "\u{f057e}";
 const G_VOLUME_LOW: &str = "\u{f0580}";
@@ -384,6 +388,8 @@ struct Facts {
     bt_bat: Option<u8>,
     link_up: bool,
     charging: bool,
+    /// On wall power (a dead battery on AC reads "Not charging", not a drain).
+    on_ac: bool,
     bat: Option<u8>,
     cpu: f32,
     ram: f32,
@@ -425,17 +431,21 @@ pub(crate) struct Moments {
     /// Too hot: since when near the limit and slowing, since when cooled,
     /// the processor's last temperature and the throttle count before it.
     hot: bool,
-    hot_since: Option<Instant>,
     cool_since: Option<Instant>,
     temp: Option<f32>,
-    throttle: Option<u64>,
     /// A key's answer called the bar over a full screen: it goes back after.
     called_bar: bool,
+    /// `debug-gear moment warn`: the battery's last warning, by hand.
+    force_warn: bool,
     /// `debug-gear moment …`: live states stood up by hand (the rig has no
     /// battery, no load), and the figure they show.
     forced: Vec<(Live, u8)>,
     /// The live pill the hand rests on, and since when.
-    rest: Option<(usize, Instant)>,
+    rest: Option<(Live, Instant)>,
+    /// The first reading (the start's quiet runs from it).
+    started: Option<Instant>,
+    /// Near the limit since when, and the throttle count then.
+    hot_window: Option<(Instant, Option<u64>)>,
     last: Option<Instant>,
     frame_pending: bool,
     wake_pending: bool,
@@ -471,6 +481,7 @@ impl App {
             bt_bat: bt.battery.or_else(|| self.stats_pods_battery()),
             link_up: ctx.network.link != options_engine::NetworkLink::Down,
             charging: m.is_charging,
+            on_ac: m.on_ac,
             bat: m.battery_pct,
             cpu: m.cpu_usage_pct,
             ram: m.ram_usage_pct,
@@ -480,6 +491,11 @@ impl App {
 
     /// A fresh snapshot from the Brain: what changed, said.
     pub(crate) fn moments_observe(&mut self) {
+        // (A rig can be told to leave the machine's own readings out, so its
+        // tests are not met by this computer's real heat or charge.)
+        if crate::palette::rig() && std::env::var_os("WAVERUNNER_MOMENTS_FACTS").is_some_and(|v| v == "off") {
+            return;
+        }
         let Some(f) = self.moment_facts() else {
             return;
         };
@@ -495,6 +511,7 @@ impl App {
             self.moments_seed(&f, now);
             return;
         };
+        let quiet = self.moments.started.is_some_and(|t| now.duration_since(t) < STARTUP_QUIET);
         let mut said: Vec<Moment> = Vec::new();
         // Headphones (anything connected) on; at their end once.
         if f.bt_n > 0 && (p.bt_n == 0 || f.bt_dev != p.bt_dev) {
@@ -512,6 +529,9 @@ impl App {
             }
             self.moments.down_since = None;
             self.moments.net_lost = false;
+        } else if quiet {
+            // (The network's own reading may not be in yet.)
+            self.moments.down_since = None;
         } else {
             let since = *self.moments.down_since.get_or_insert(now);
             if !self.moments.net_lost && now.duration_since(since) >= NET_DOWN_HOLD {
@@ -519,13 +539,15 @@ impl App {
                 said.push(Moment::NetLost);
             }
         }
-        // The charger.
-        if f.charging && !p.charging {
+        // The charger: plugged in (by the wall, not by "Charging", which
+        // flaps Full ↔ Charging while topped up).
+        if f.on_ac && !p.on_ac {
             said.push(Moment::ChargerIn);
         }
-        // The battery running down (the bell's ladder's own rungs).
+        // The battery running down (the bell's ladder's own rungs) — off the
+        // wall only, as the ladder (a dead battery on AC reads 0 %).
         if let (Some(b), Some(pb)) = (f.bat, p.bat) {
-            if !f.charging {
+            if !f.charging && !f.on_ac {
                 if b <= crate::battery::SLEEP_PCT && pb > crate::battery::SLEEP_PCT {
                     said.push(Moment::BatteryOut);
                 } else if b <= crate::battery::LOW_PCT && pb > crate::battery::LOW_PCT {
@@ -566,28 +588,26 @@ impl App {
                 self.moments.mem = false;
             }
         }
-        // The processor slowing itself for heat: near its limit and its
-        // throttle count going up (where the machine has one), a while.
+        // The processor slowing itself for heat: near its limit for a while,
+        // and its throttle count higher than when that began (where the
+        // machine keeps one) — not between two readings, which come often.
         let temp = crate::sys::cpu_temp();
         self.moments.temp = temp;
-        let throttle = throttle_count();
-        let slowing = match (throttle, self.moments.throttle) {
-            (Some(now_n), Some(before)) => now_n > before,
-            (None, _) => true,
-            _ => false,
-        };
-        self.moments.throttle = throttle;
         let limit = temp_limit();
         if let Some(t) = temp {
-            if t >= limit - HOT_UNDER_MAX && slowing {
+            if t >= limit - HOT_UNDER_MAX {
                 self.moments.cool_since = None;
-                let since = *self.moments.hot_since.get_or_insert(now);
-                if !self.moments.hot && now.duration_since(since) >= HOT_AFTER {
+                let (since, count) = *self.moments.hot_window.get_or_insert((now, throttle_count()));
+                let slowed = match (count, throttle_count()) {
+                    (Some(then), Some(n)) => n > then,
+                    _ => true,
+                };
+                if !self.moments.hot && now.duration_since(since) >= HOT_AFTER && slowed {
                     self.moments.hot = true;
                     said.push(Moment::Hot);
                 }
             } else {
-                self.moments.hot_since = None;
+                self.moments.hot_window = None;
                 if self.moments.hot && t < limit - COOL_UNDER_MAX {
                     let since = *self.moments.cool_since.get_or_insert(now);
                     if now.duration_since(since) >= COOL_AFTER {
@@ -602,6 +622,9 @@ impl App {
             self.moments.disk_said = true;
             said.push(Moment::DiskFull);
         }
+        if quiet {
+            said.clear();
+        }
         for id in said {
             self.moment_arrives(id);
         }
@@ -611,24 +634,13 @@ impl App {
 
     /// What already goes on when the dock starts: there, without an arrival.
     fn moments_seed(&mut self, f: &Facts, now: Instant) {
-        if !f.link_up {
-            self.moments.net_lost = true;
-            self.moments.down_since = Some(now);
-        }
+        // (What stands beside the gear comes by itself, from the levels:
+        // `moments_logic`. The network is judged only after the quiet.)
+        self.moments.started = Some(now);
         if f.ram >= MEM_PCT {
             self.moments.mem = true;
         }
-        for key in Live::ALL {
-            if let Some(look) = self.moment_live_look(key) {
-                self.moments.live.push(Slot::new(key, look, now, true));
-            }
-        }
-        if !self.moments.live.is_empty() {
-            self.moments.l = 1.0;
-            self.moments_measure();
-            self.sync_options_input();
-            self.draw_options();
-        }
+        self.schedule_moments_frame();
     }
 
     /// `debug-gear moment <name>` (the rig has no battery, no load): a moment
@@ -636,6 +648,23 @@ impl App {
     pub(crate) fn moments_debug(&mut self, arg: &str) -> String {
         let (name, pct) = arg.split_once(' ').unwrap_or((arg, ""));
         let pct: Option<u8> = pct.trim().parse().ok();
+        match name {
+            // Everything the moments hold, on one line (the rig's tests read it).
+            "state" => return self.moments_state(),
+            // The battery's last warning stood up by hand (a rig has no
+            // battery ladder): again = gone.
+            "warn" => {
+                self.moments.force_warn = !self.moments.force_warn;
+                self.schedule_moments_frame();
+                return format!("warn {}", self.moments.force_warn);
+            }
+            // Do not disturb, as the bell's click turns it.
+            "dnd" => {
+                self.toggle_notif_mute();
+                return format!("dnd {}", self.notif_muted());
+            }
+            _ => {}
+        }
         let Some(id) = Moment::ALL.into_iter().find(|m| m.name() == name) else {
             let names: Vec<&str> = Moment::ALL.iter().map(|m| m.name()).collect();
             return format!("moments: {}", names.join(" "));
@@ -692,6 +721,67 @@ impl App {
         }
         self.moment_arrives(id);
         format!("{}: arrives", id.name())
+    }
+
+    /// The moments' whole state on one line, for the rig's tests.
+    fn moments_state(&self) -> String {
+        let m = &self.moments;
+        let row: Vec<String> = m
+            .row
+            .iter()
+            .map(|it| {
+                format!(
+                    "{}:p{:.2}:g{:.2}:{}:{}",
+                    it.id.name(),
+                    it.p,
+                    it.g,
+                    match it.leaving {
+                        None => "stay",
+                        Some((Leave::Fold, _)) => "fold",
+                        Some((Leave::Settle, _)) => "settle",
+                    },
+                    it.look.words
+                )
+            })
+            .collect();
+        let live: Vec<String> = self
+            .moments_order()
+            .iter()
+            .map(|&k| {
+                let s = &m.live[k];
+                format!(
+                    "{}:q{:.2}:on{}:end{}:open{}:said{}:{}:{}",
+                    s.key.name(),
+                    s.q,
+                    u8::from(s.on),
+                    u8::from(s.ending),
+                    u8::from(s.open),
+                    u8::from(s.said_until.is_some()),
+                    if s.look.glyph == G_WARN { "warn" } else { "-" },
+                    s.look.words
+                )
+            })
+            .collect();
+        let pending: Vec<String> = m.pending.iter().map(|(id, _, w)| format!("{}{}", id.name(), if *w { "(hand)" } else { "" })).collect();
+        format!(
+            "state row=[{}] live=[{}] pending=[{}] l={:.2} handed={} pinned={} called={} hidden={} readout={}/{} t={:.2} e={:.2} frame={} dnd={} ptr={} hover={:?}",
+            row.join(" "),
+            live.join(" "),
+            pending.join(" "),
+            m.l,
+            u8::from(m.handed),
+            u8::from(m.pinned),
+            u8::from(m.called_bar),
+            u8::from(self.options_hidden),
+            u8::from(self.stats.reveal),
+            u8::from(self.stats.open),
+            self.stats.t,
+            self.stats_open_t(),
+            u8::from(m.frame_pending || m.last.is_some()),
+            u8::from(self.notif_muted()),
+            self.options_ptr.map_or_else(|| "none".to_owned(), |(x, y)| format!("{x:.0},{y:.0}")),
+            self.options_hover,
+        )
     }
 
     /// A level key was pressed (`level volume|mic|brightness`, Golem's binds):
@@ -775,7 +865,14 @@ impl App {
         let words = match id {
             Moment::Connected | Moment::BudsLow | Moment::Joined => face.hover.clone(),
             Moment::NetLost => self.lost_words(),
-            Moment::ChargerIn => fill(tr("Charging · {pct}%"), &[("pct", &self.moment_bat())]),
+            Moment::ChargerIn => {
+                let charging = self.forced(Live::Bat).is_some() || self.brain.as_ref().is_some_and(|c| c.metrics.is_charging);
+                if charging {
+                    fill(tr("Charging · {pct}%"), &[("pct", &self.moment_bat())])
+                } else {
+                    fill(tr("Plugged in · {pct}%"), &[("pct", &self.moment_bat())])
+                }
+            }
             Moment::BatteryLow => fill(tr("Battery {pct}%"), &[("pct", &self.moment_bat())]),
             Moment::BatteryOut => fill(tr("Battery {pct}% · sleeping soon"), &[("pct", &self.moment_bat())]),
             Moment::MemFull => fill(tr("Memory {pct}%"), &[("pct", &self.moment_ram())]),
@@ -868,9 +965,12 @@ impl App {
             Live::Bat => {
                 let ctx = self.brain.as_ref();
                 let charging = forced.map_or_else(|| ctx.is_some_and(|c| c.metrics.is_charging), |f| f > crate::battery::LOW_PCT);
+                // On the wall and not charging (full, or a dead battery that
+                // reads 0 %): nothing to say.
+                let on_ac = forced.is_none() && ctx.is_some_and(|c| c.metrics.on_ac);
                 let pct = self.moment_bat();
                 let short = format!("{pct}%");
-                if !charging && self.battery_warning() {
+                if !charging && !on_ac && (self.battery_warning() || self.moments.force_warn) {
                     // The end: the warning sign before the machine sleeps deep
                     // (the bell wore it until 2026-11-30).
                     let mut l = Look::of(&face, Some(Signal::Red), 1, short, fill(tr("Battery {pct}% · going to sleep"), &[("pct", &pct)]));
@@ -885,12 +985,12 @@ impl App {
                     // forced in the rig, the face is the plain battery.)
                     return Some(Look::of(&face, Some(Signal::Blue), 12, short, fill(tr("Charging · {pct}%"), &[("pct", &pct)])));
                 }
-                if !charging && pct <= crate::battery::SLEEP_PCT {
+                if !charging && !on_ac && pct <= crate::battery::SLEEP_PCT {
                     let mut l = Look::of(&face, Some(Signal::Red), 1, short, fill(tr("Battery {pct}% · sleeping soon"), &[("pct", &pct)]));
                     l.beat = true;
                     return Some(l);
                 }
-                if !charging && pct <= crate::battery::LOW_PCT {
+                if !charging && !on_ac && pct <= crate::battery::LOW_PCT {
                     return Some(Look::of(&face, Some(Signal::Yellow), 5, short, fill(tr("Battery {pct}%"), &[("pct", &pct)])));
                 }
                 None
@@ -971,9 +1071,11 @@ impl App {
         self.options_hidden
     }
 
-    /// The hand anywhere on the bar's surface (its boxes too).
+    /// The hand on the bar's own band. (Not anywhere on its surface: a hand
+    /// left still where a box just closed is no leave event, and the moments
+    /// would wait for it forever.)
     fn moment_hand_on_bar(&self) -> bool {
-        !self.options_hidden && self.options_ptr.is_some()
+        !self.options_hidden && self.options_ptr_on_bar()
     }
 
     fn moment_readout_out(&self) -> bool {
@@ -982,7 +1084,7 @@ impl App {
 
     fn moment_arrives(&mut self, id: Moment) {
         let now = Instant::now();
-        if id.keyed() && self.options_hidden && !self.moments.called_bar {
+        if (id.keyed() || id == Moment::BatteryOut) && self.options_hidden && !self.moments.called_bar {
             // Over a full screen: the bar is called for it, and goes back after.
             self.moments.called_bar = true;
             self.set_options_hidden(false);
@@ -1076,6 +1178,17 @@ impl App {
             });
             at += STAGGER;
         }
+        // Arrivals a few frames apart are still "together": while no pill of
+        // the row is half in yet (nothing of it seen but a tint coming), they
+        // take their places by rank, the most important nearest the gear.
+        let row = &mut self.moments.row;
+        if row.iter().all(|it| it.leaving.is_none() && it.p < 0.5) && row.len() > 1 {
+            let base = row.iter().map(|it| it.enter_at).min().unwrap_or(now);
+            row.sort_by_key(|it| it.id.rank());
+            for (k, it) in row.iter_mut().enumerate() {
+                it.enter_at = base + STAGGER * k as u32;
+            }
+        }
         self.moments_measure();
     }
 
@@ -1148,22 +1261,22 @@ impl App {
                 }
             }
         }
+        // (By its key, not its place: the strip can reorder under a still hand.)
         let on_live = match hover {
-            Some(PillId::Live(i)) => Some(usize::from(i)),
+            Some(PillId::Live(i)) => self.moments_order().get(usize::from(i)).map(|&k| self.moments.live[k].key),
             _ => None,
         };
-        if on_live != self.moments.rest.map(|(i, _)| i) {
+        if on_live != self.moments.rest.map(|(k, _)| k) {
             let now = Instant::now();
-            self.moments.rest = on_live.map(|i| (i, now));
+            self.moments.rest = on_live.map(|k| (k, now));
             for s in &mut self.moments.live {
                 s.open = false;
             }
-            if let Some(i) = on_live {
+            if let Some(key) = on_live {
                 let _ = self.loop_handle.insert_source(Timer::from_duration(OPEN_AFTER), move |_, _, app: &mut App| {
-                    if app.moments.rest == Some((i, now)) {
-                        let order = app.moments_order();
-                        if let Some(&k) = order.get(i) {
-                            app.moments.live[k].open = true;
+                    if app.moments.rest == Some((key, now)) {
+                        if let Some(s) = app.moments.live.iter_mut().find(|s| s.key == key) {
+                            s.open = true;
                         }
                         app.schedule_moments_frame();
                     }
@@ -1240,6 +1353,10 @@ impl App {
             s.sh = sh;
             moving |= m1 || m2 || m3;
         }
+        // Something eased all the way out this frame: one more tick removes it
+        // (the logic ran before the easing).
+        moving |= self.moments.row.iter().any(|it| it.leaving.is_some_and(|(_, at)| now >= at) && it.p < 0.02 && it.g < 0.03)
+            || self.moments.live.iter().any(|s| s.ending && !s.on && s.q < 0.02);
         let want_l = f32::from(u8::from(self.moments.live.iter().any(|s| s.on)));
         let (l, ml) = ease_toward(self.moments.l, want_l, dt, MORPH_RATE, snap);
         self.moments.l = l;
@@ -1273,7 +1390,14 @@ impl App {
     /// turn, a pill's words said long enough) wakes the frames again.
     fn moments_wake_later(&mut self, now: Instant) {
         let mut due: Option<Instant> = None;
-        let mut at = |t: Instant| due = Some(due.map_or(t, |d| d.min(t)));
+        // (Only what is still ahead: a deadline past that the logic keeps on
+        // purpose — the hand on the bar, a longer hold in the row, a hovered
+        // pill — is woken by its own event, never by spinning.)
+        let mut at = |t: Instant| {
+            if t > now {
+                due = Some(due.map_or(t, |d| d.min(t)));
+            }
+        };
         for it in &self.moments.row {
             if it.leaving.is_none() {
                 if let (Some(open), None) = (it.opened_at, it.pin_at) {
@@ -1287,7 +1411,7 @@ impl App {
             }
         }
         for (id, t, waited) in &self.moments.pending {
-            if !id.warns() && !*waited {
+            if !id.warns() && !id.keyed() && !*waited {
                 at(*t + STALE);
             }
         }
@@ -1371,10 +1495,6 @@ impl App {
         if self.moments.row.is_empty() {
             self.moments.handed = false;
             self.moments.pinned = false;
-            // The bar called for a key over a full screen goes back as it came.
-            if std::mem::take(&mut self.moments.called_bar) && self.options_fullscreen && self.options_ptr.is_none() {
-                self.schedule_options_hide();
-            }
         }
         // The row's looks follow what they show (the charge, the name coming in).
         for i in 0..self.moments.row.len() {
@@ -1407,11 +1527,24 @@ impl App {
                 }
             }
         }
+        // What goes on with no slot yet stands beside the gear by itself
+        // (its arrival dropped, or none: unplugged under 10 %, the start) —
+        // unless it is arriving now.
+        for key in Live::ALL {
+            let has = self.moments.live.iter().any(|s| s.key == key)
+                || self.moments.row.iter().any(|it| it.id.live() == Some(key))
+                || self.moments.pending.iter().any(|(id, _, _)| id.live() == Some(key));
+            if !has {
+                if let Some(look) = self.moment_live_look(key) {
+                    self.moments.live.push(Slot::new(key, look, now, false));
+                }
+            }
+        }
         let order = self.moments_order();
-        let hovered = self.moments.rest.map(|(i, _)| i);
-        for (pos, &k) in order.iter().enumerate() {
+        let hovered = self.moments.rest.map(|(k, _)| k);
+        for &k in &order {
             let s = &mut self.moments.live[k];
-            if s.said_until.is_some_and(|u| now >= u) && hovered != Some(pos) {
+            if s.said_until.is_some_and(|u| now >= u) && hovered != Some(s.key) {
                 s.said_until = None;
             }
             let rank = order.iter().filter(|&&j| !self.moments.live[j].ending).position(|&j| j == k);
@@ -1424,6 +1557,16 @@ impl App {
         }
         self.moments.live.retain(|s| !(s.ending && !s.on && s.q < 0.02));
         self.moments_schedule(now);
+        // The bar called for a key over a full screen goes back as it came —
+        // once nothing is out or on its way (not before its pill came out).
+        if self.moments.row.is_empty()
+            && self.moments.pending.is_empty()
+            && std::mem::take(&mut self.moments.called_bar)
+            && self.options_fullscreen
+            && !self.options_ptr_on_bar()
+        {
+            self.schedule_options_hide();
+        }
     }
 
     /// The live pills in their order on the strip: by rank, then by age.
@@ -1793,7 +1936,10 @@ impl App {
             let sl = &self.moments.live[sg.i];
             let slot = Rect::new(sg.x, r.y, sg.w, r.h);
             let open = sl.g.max(sl.sh).clamp(0.0, 1.0);
-            self.push_moment_ground(scene, slot, &sl.look, sl.q.clamp(0.0, 1.0) * ga, sl.g.clamp(0.0, 1.0), now);
+            // (Its colour by its strength squared, as a row's later pill: no
+            // empty tinted pill before its symbol comes.)
+            let q2 = sl.q.clamp(0.0, 1.0).powi(2);
+            self.push_moment_ground(scene, slot, &sl.look, q2 * ga, sl.g.clamp(0.0, 1.0), now);
             let q = back(sl.q.clamp(0.0, 1.0)) * a;
             self.push_moment_symbol(scene, &sl.look, sg.c, r.y, q, r);
             let wx = sg.c + words_off(sg.ink, s);

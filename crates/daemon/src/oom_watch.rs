@@ -23,7 +23,6 @@ use zbus::{Connection, MatchRule, MessageStream, Proxy};
 const SYSTEMD: &str = "org.freedesktop.systemd1";
 const PATH: &str = "/org/freedesktop/systemd1";
 const MANAGER: &str = "org.freedesktop.systemd1.Manager";
-const UNIT: &str = "org.freedesktop.systemd1.Unit";
 const PROPS: &str = "org.freedesktop.DBus.Properties";
 /// Again after the bus went away (a restarted user manager).
 const AGAIN: Duration = Duration::from_secs(5);
@@ -83,12 +82,9 @@ async fn watch(closed: &calloop::channel::Sender<String>) -> zbus::Result<()> {
             continue;
         }
         let Some(path) = msg.header().path().map(|p| p.to_string()) else { continue };
-        // Its name (a unit collected at once may be gone: then from its path).
-        let id = match Proxy::new(&conn, SYSTEMD, path.as_str(), UNIT).await {
-            Ok(p) => p.get_property::<String>("Id").await.ok(),
-            Err(_) => None,
-        }
-        .unwrap_or_else(|| unescape(path.rsplit('/').next().unwrap_or_default()));
+        // Its name, from its object path (no call made here: the stream must
+        // keep being read, and a unit collected at once is gone anyway).
+        let id = unescape(path.rsplit('/').next().unwrap_or_default());
         let app = app_of(&id);
         info!("oom watch: {id} closed for memory ({app})");
         if closed.send(app).is_err() {
@@ -121,7 +117,9 @@ fn unescape(s: &str) -> String {
 /// → "Firefox", `app-Hyprland-org.gnome.Nautilus@3.service` → "Nautilus",
 /// `app-golem-seam-12.scope` → "Seam".
 pub(crate) fn app_of(unit: &str) -> String {
-    let mut s = unit;
+    // (uwsm escapes a desktop id's `-` as `\x2d`.)
+    let plain = unit.replace("\\x2d", "-");
+    let mut s = plain.as_str();
     for end in [".scope", ".service"] {
         s = s.strip_suffix(end).unwrap_or(s);
     }
@@ -160,6 +158,7 @@ mod tests {
         assert_eq!(app_of("app-golem-seam-1234.scope"), "Seam");
         assert_eq!(app_of("golem-oom-test.service"), "Golem-oom-test");
         assert_eq!(app_of("app-studio@abc.service"), "Studio");
+        assert_eq!(app_of("app-Hyprland-signal\\x2ddesktop@2.service"), "Signal-desktop");
     }
 
     #[test]

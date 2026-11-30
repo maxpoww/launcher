@@ -4958,6 +4958,8 @@ impl App {
                 // — otherwise the hover is dropped as before.
                 if !self.arm_sticky() {
                     self.options_hover = None;
+                    // (The gear's moments: held no more, a live pill shut.)
+                    self.moments_on_hover();
                 }
             } else {
                 // Back from fullscreen: the bar itself is the way back now.
@@ -5323,6 +5325,8 @@ impl App {
             return;
         }
         self.options_hidden = hidden;
+        // (Moments waiting for the bar look again: `moments.rs`.)
+        self.schedule_moments_frame();
         if animation::reduce_motion() {
             self.options_show.t = if hidden { 0.0 } else { 1.0 };
             return;
@@ -5746,6 +5750,11 @@ impl App {
                 // re-flows at the door, never under the hand that pressed it.
                 self.sync_module();
                 self.sync_window_state();
+                // The gear's moments: the hand is off the bar, whatever its state.
+                if self.options_hidden {
+                    self.options_hover = None;
+                    self.moments_on_hover();
+                }
                 if !self.options_hidden {
                     self.options_hover = None;
                     self.update_ctrl_reveal(); // fade the buttons out
@@ -6235,7 +6244,7 @@ impl App {
     /// Whether the pointer is on the bar strip itself — not merely somewhere on
     /// the OPTIONS surface, which extends down over an open box. This is what
     /// "until the pointer leaves the bar" measures, gaps between pills included.
-    fn options_ptr_on_bar(&self) -> bool {
+    pub(crate) fn options_ptr_on_bar(&self) -> bool {
         self.options_ptr
             .is_some_and(|(_, y)| (0.0..=self.options_bar_h()).contains(&y))
     }
