@@ -136,6 +136,56 @@ pub fn ease_toward(current: f32, target: f32, dt: f32, rate: f32, snap: f32) -> 
     }
 }
 
+/// THE GLIDE — a morph with weight: two of the one material's exponential
+/// approaches in series, at the same rate. The first chases the target, the
+/// body chases the first; so the body leaves its rest with no jolt (no speed
+/// at its first frame, where a plain approach is fastest) and lands as every
+/// morph does. A critically damped spring, in the bar's own tempo.
+///
+/// For a body that turns into another — the gear into a moment, a moment
+/// into its pill — where a shape that jumps off its mark reads as swapped,
+/// not changed. Takes ~1.6× a plain approach to arrive (95 % in ≈ 4.7/rate s).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Glide {
+    pub pos: f32,
+    lead: f32,
+}
+
+impl Glide {
+    /// At rest on `v`.
+    pub fn at(v: f32) -> Self {
+        Self { pos: v, lead: v }
+    }
+
+    /// Chase `target` for `dt` seconds at `rate`, landing on it once both
+    /// stages are within `snap`; whether it still moves. Substepped, so its
+    /// path does not depend on the frame rate. Under reduce-motion it lands.
+    pub fn step(&mut self, target: f32, dt: f32, rate: f32, snap: f32) -> bool {
+        if reduce_motion() {
+            *self = Self::at(target);
+            return false;
+        }
+        let mut left = dt.min(0.25);
+        while left > 0.0 {
+            let h = left.min(MAX_SUBSTEP);
+            let k = 1.0 - (-h * rate).exp();
+            self.lead += (target - self.lead) * k;
+            self.pos += (self.lead - self.pos) * k;
+            left -= h;
+        }
+        if (self.lead - target).abs() <= snap && (self.pos - target).abs() <= snap {
+            *self = Self::at(target);
+            return false;
+        }
+        true
+    }
+
+    /// Already there and still.
+    pub fn rests_on(&self, target: f32) -> bool {
+        self.pos == target && self.lead == target
+    }
+}
+
 /// A small underdamped follower chasing a moving target with its own
 /// tempo, carrying momentum between frames — an AGUA water body. Each
 /// body (card silhouette, dock icons, box content) runs its own
@@ -519,6 +569,31 @@ mod tests {
         a.step(0.2);
         assert!(a.is_settled());
         assert!((a.step(0.016) - 1.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_glide_leaves_rest_gently_and_keeps_the_tempo_at_any_rate() {
+        let _g = hold_flag();
+        let at = |hz: f32, secs: f32| {
+            let mut g = Glide::at(0.0);
+            for _ in 0..(secs * hz).round() as usize {
+                g.step(1.0, 1.0 / hz, MORPH_RATE, 0.001);
+            }
+            g.pos
+        };
+        assert!((at(60.0, 0.2) - at(144.0, 0.2)).abs() < 0.01);
+        // Its first frame barely moves (a plain approach moves ~20 % there).
+        assert!(at(60.0, 1.0 / 60.0) < 0.03);
+        // Half way in ~1.7 time constants; there by ~4.7.
+        assert!((at(60.0, 1.68 / MORPH_RATE) - 0.5).abs() < 0.04);
+        assert!(at(60.0, 4.8 / MORPH_RATE) > 0.95);
+        let mut g = Glide::at(0.0);
+        let mut n = 0;
+        while g.step(1.0, 1.0 / 60.0, MORPH_RATE, 0.001) {
+            n += 1;
+            assert!(g.pos <= 1.0, "no overshoot");
+        }
+        assert!(n < 60 && g.rests_on(1.0));
     }
 
     #[test]

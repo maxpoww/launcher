@@ -2670,8 +2670,8 @@ impl App {
         }
         // The gear grown into its moments: the same rule over what it covers
         // (a live pill too — its glyphs would land on the row).
-        if self.moments_row_out() && self.moments_row_rect().w > 0.5 {
-            clear_under(&mut pills, self.moments_row_rect(), |id| {
+        if let Some(cover) = self.moments_cover_rect() {
+            clear_under(&mut pills, cover, |id| {
                 matches!(id, PillId::Settings | PillId::SettingsStats | PillId::Moment)
             });
         }
@@ -4197,7 +4197,7 @@ impl App {
             }
             // The gear grown into its moments draws the whole row; the row's
             // own pill is only for the hand. The first live pill draws the strip.
-            if pill.id == PillId::Settings && self.moments_row_out() {
+            if pill.id == PillId::Settings && self.moments_draw_gear() {
                 self.push_moment_row(scene, pill.rect, GLYPH_GEAR);
                 continue;
             }
@@ -4205,9 +4205,7 @@ impl App {
                 continue;
             }
             if let PillId::Live(i) = pill.id {
-                if i == 0 {
-                    self.push_live_strip(scene);
-                }
+                self.push_live_pill(scene, i);
                 continue;
             }
             // The clipboard box draws itself (slides out from behind the small

@@ -8,28 +8,40 @@
 //! the same time"). The study: Claude Doc "Gear moments: study"; the mockup the
 //! motion was tuned in: artifact 8zTkEbTpZQaJuZHwzoWHzP.
 //!
-//! THREE KINDS, ONE MATERIAL — the readout's own pills:
+//! THREE KINDS, ONE BODY — the gear's own pill, changing (Max, 2026-11-30:
+//! "I want to see a real mutation of the gear pill into the other pill and
+//! then the other pill mutates into the one that goes to the right revealing
+//! the new gear from behind… really smooth… really satisfactory"):
 //!
 //! - A **moment** (something just happened: headphones on, the Wi-Fi joined)
-//!   is the gear's own pill grown into that reading's open slot for a few
-//!   seconds: the gear's symbol leaves on the front half of the bar's one
-//!   tempo, the reading's comes in on the back half, then its words open as a
-//!   slot of the readout opens (95 % in 120 ms) — and all of it back again.
-//! - A **warning** is a moment in the bell's alarm ground: its colour at 33 %
+//!   is the gear's pill CHANGING into that reading's: the gear's symbol
+//!   shrinks away as the reading's grows into its place, and the body
+//!   stretches open to the words as it does, uncovering them — one motion,
+//!   on a GLIDE (`animation::Glide`: the bar's tempo with no jolt at its
+//!   start). Folding is the same backwards. A key's answer (volume, light,
+//!   microphone) follows the hand on the plain approach instead: at once.
+//! - A **warning** is a moment in the bell's alarm ground: its colour at 25 %
 //!   with a soft glow (the battery at its end beating, as the bell does).
 //! - A **live pill** (what goes on for a while: charging, the CPU overloaded,
-//!   memory nearly full, the network lost) arrives as a moment, then SETTLES
-//!   beside the gear — sliding out from behind it as the readout does — and
-//!   stands there as a slot of a strip of its own, symbol and figure, until
-//!   it is over; a change or its end is said in place, in its own words, and
-//!   it goes back behind the gear. At most two at once.
+//!   memory nearly full, the network lost) arrives as a moment; when its time
+//!   is over the moment's body TURNS INTO ITS PILL — the words giving way to
+//!   the figure as it shrinks — and sets off to its place beside the gear,
+//!   the gear born again behind it (a dot growing into the circle, its edge
+//!   on the pill's, never under it). It stands there, a pill of its own,
+//!   symbol and figure, until it is over; a change or its end is said in
+//!   place, and it comes HOME the same way backwards: back over the gear's
+//!   place (the gear giving way under it) and changing into the gear. The
+//!   newest stands nearest the gear and the others make room — nothing ever
+//!   passes over another. At most two at once; one that cannot go home (one
+//!   nearer the gear, the gear busy) closes into a dot where it stands.
 //!
 //! Several arriving together share ONE row out of the gear, up to three,
 //! 60 ms apart (the window controls' stagger), the most important nearest
-//! the gear; they leave outermost first.
+//! the gear; they leave outermost first — folding into the one before, and a
+//! live one turns into its pill once those after it have folded into it.
 //!
 //! UNDER THE HAND. The gear's circle is always the gear: the pointer on it and
-//! the row folds (the live ones settling) while the readout slides out with
+//! the row folds (the live ones standing up beside it by themselves) while the readout slides out with
 //! the first one's slot open — nothing is lost and the gear works as it always
 //! does. On a moment's words it holds (its clock stops; at least a second more
 //! once the hand leaves), and a click opens its page in the gear's box. On a
@@ -48,14 +60,14 @@ use std::time::{Duration, Instant};
 
 use calloop::timer::{TimeoutAction, Timer};
 
-use crate::animation::{ease_toward, lerp, settle_t, MORPH_RATE};
+use crate::animation::{ease_toward, lerp, lerp4, settle_t, Glide, MORPH_RATE};
 use crate::content::{Label, Rect, RectInst, Scene, ShadowInst};
 use crate::gear::PageKind;
 use crate::i18n::{fill, tr};
 use crate::options::{push_neumorph, PillId, EDGE_PAD, LINE_PX, NERD, PILL_MARGIN_Y};
 use crate::stats::{
     pastel, stats_lit_wash, words_off, Face, Signal, CLOSE_RATE, ICON_PX, OPEN_AFTER, OPEN_RATE, READING_GAP,
-    READING_PAD, SLOT_AIR, STRIP_PAD, VALUE_PX,
+    READING_PAD, SLOT_AIR, VALUE_PX,
 };
 use crate::App;
 
@@ -118,6 +130,17 @@ const G_BT: &str = "\u{f00af}";
 /// The bell's alarm ground (`notif.rs` `push_notif_mute`): the colour's
 /// strength over the wash, its fill alpha, its glow — and the battery's. A
 /// little softer than the bell's 0.33: on a long pill that much read muddy.
+/// A symbol changing into another leaves shrinking to this and the new one
+/// grows from it (a body changing, not two pictures swapped).
+const MORPH_SIZE: f32 = 0.6;
+/// A moment turning into its pill starts on its way once its body is this far
+/// changed; a pill coming home starts turning into the gear once this far
+/// on its way (one motion, never two in a row).
+const FLY_AFTER: f32 = 0.45;
+/// A body changing: its old words are gone by this much of the change, and
+/// its new ones come in over as much again (never both over each other).
+const WORDS_HALF: f32 = 0.42;
+const HOME_AFTER: f32 = 0.55;
 const ALARM_MIX: f32 = 0.25;
 const ALARM_FILL: f32 = 0.72;
 const ALARM_GLOW: f32 = 0.22;
@@ -377,15 +400,15 @@ enum Leave {
 struct Item {
     id: Moment,
     enter_at: Instant,
-    /// Its place in the row, 0 (none) → 1; its words, 0 → 1.
-    p: f32,
-    g: f32,
+    /// Its place in the row, 0 (none) → 1 — the gear's symbol turning into
+    /// its own — and its body stretched open to its words, 0 → 1.
+    p: Glide,
+    g: Glide,
     opened_at: Option<Instant>,
     /// Time the hand held it (its clock stopped).
     paused: Duration,
     pin_at: Option<Instant>,
     leaving: Option<(Leave, Instant)>,
-    settled: bool,
     /// Its live state was true as it came (the charger in at a full battery
     /// is not: nothing to settle, its whole hold all the same).
     was_live: bool,
@@ -400,9 +423,12 @@ struct Slot {
     key: Live,
     born: Instant,
     look: Look,
-    /// Its place in the strip, 0 → 1, and whether it is wanted there.
-    q: f32,
+    /// Its room beside the gear, 0 → 1 (the others making it, or closing
+    /// it), and whether it is wanted there.
+    q: Glide,
     on: bool,
+    /// On its way out of the gear or back into it.
+    flight: Option<Flight>,
     /// Its words open under a resting hand (`g`), or saying a change or its
     /// end (`sh`, until `said_until`).
     g: f32,
@@ -413,6 +439,28 @@ struct Slot {
     short_w: f32,
     long_w: f32,
     measured: (String, String),
+}
+
+/// A pill on its way: a moment that turns into its pill as it leaves the gear
+/// for its place beside it (the gear reborn behind it, its edge on the
+/// pill's), or a pill whose time is over coming back into the gear (the gear
+/// giving way under it) and turning into it.
+#[derive(Debug)]
+struct Flight {
+    /// Back into the gear, else out of it.
+    home: bool,
+    /// Where it set off: its left edge, its width, its symbol's centre (from
+    /// its left edge).
+    x0: f32,
+    w0: f32,
+    c0: f32,
+    /// What it was as it set off (out: the moment, its words' width).
+    was: Look,
+    was_w: f32,
+    /// Its body changing, 0 → 1 (out: the moment's into the pill's; home:
+    /// the pill's into the gear's), and its way, 0 → 1.
+    m: Glide,
+    f: Glide,
 }
 
 /// What the Brain said last, as far as moments care.
@@ -438,8 +486,6 @@ pub(crate) struct Moments {
     /// the hand to leave the bar (that one is not dropped as stale).
     pending: Vec<(Moment, Instant, bool)>,
     live: Vec<Slot>,
-    /// The live strip out from behind the gear, 0 → 1.
-    l: f32,
     /// The hand took the gear back: the row is going.
     handed: bool,
     /// The hand on a moment's words: its clock stopped.
@@ -506,6 +552,12 @@ fn front(v: f32) -> f32 {
     (v * 2.0 - 1.0).clamp(0.0, 1.0)
 }
 
+/// A rig told to leave the machine's own facts out (`WAVERUNNER_MOMENTS_FACTS=off`):
+/// only what `debug-gear moment …` says happens.
+fn moments_facts_off() -> bool {
+    crate::palette::rig() && std::env::var_os("WAVERUNNER_MOMENTS_FACTS").is_some_and(|v| v == "off")
+}
+
 /// The battery's beat, 0.35 → 1, as the bell breathes (`battery.rs`).
 fn beat(now: Instant) -> f32 {
     thread_local! { static ZERO: Instant = Instant::now(); }
@@ -540,7 +592,7 @@ impl App {
     pub(crate) fn moments_observe(&mut self) {
         // (A rig can be told to leave the machine's own readings out, so its
         // tests are not met by this computer's real heat or charge.)
-        if crate::palette::rig() && std::env::var_os("WAVERUNNER_MOMENTS_FACTS").is_some_and(|v| v == "off") {
+        if moments_facts_off() {
             return;
         }
         let Some(f) = self.moment_facts() else {
@@ -769,7 +821,7 @@ impl App {
     /// The reach watcher's list changed (`gear.rs`): said at once, not at the
     /// next Brain reading.
     pub(crate) fn moments_bt_changed(&mut self) {
-        if crate::palette::rig() && std::env::var_os("WAVERUNNER_MOMENTS_FACTS").is_some_and(|v| v == "off") {
+        if moments_facts_off() {
             return;
         }
         let now = Instant::now();
@@ -900,8 +952,8 @@ impl App {
                 format!(
                     "{}:p{:.2}:g{:.2}:{}:{}",
                     it.id.name(),
-                    it.p,
-                    it.g,
+                    it.p.pos,
+                    it.g.pos,
                     match it.leaving {
                         None => "stay",
                         Some((Leave::Fold, _)) => "fold",
@@ -919,7 +971,7 @@ impl App {
                 format!(
                     "{}:q{:.2}:on{}:end{}:open{}:said{}:{}:{}",
                     s.key.name(),
-                    s.q,
+                    s.q.pos,
                     u8::from(s.on),
                     u8::from(s.ending),
                     u8::from(s.open),
@@ -930,12 +982,20 @@ impl App {
             })
             .collect();
         let pending: Vec<String> = m.pending.iter().map(|(id, _, w)| format!("{}{}", id.name(), if *w { "(hand)" } else { "" })).collect();
+        let fly: Vec<String> = m
+            .live
+            .iter()
+            .filter_map(|s| {
+                let f = s.flight.as_ref()?;
+                Some(format!("{}:{}:m{:.2}:f{:.2}", s.key.name(), if f.home { "home" } else { "out" }, f.m.pos, f.f.pos))
+            })
+            .collect();
         format!(
-            "state row=[{}] live=[{}] pending=[{}] l={:.2} handed={} pinned={} called={} hidden={} readout={}/{} t={:.2} e={:.2} frame={} dnd={} ptr={} hover={:?}",
+            "state row=[{}] live=[{}] pending=[{}] fly=[{}] handed={} pinned={} called={} hidden={} readout={}/{} t={:.2} e={:.2} frame={} dnd={} ptr={} hover={:?}",
             row.join(" "),
             live.join(" "),
             pending.join(" "),
-            m.l,
+            fly.join(" "),
             u8::from(m.handed),
             u8::from(m.pinned),
             u8::from(m.called_bar),
@@ -1193,6 +1253,12 @@ impl App {
     fn moment_live_look(&self, key: Live) -> Option<Look> {
         let face = self.face_or(key.kind())?;
         let forced = self.forced(key);
+        // (A rig with the machine's facts off stands only what it was told:
+        // the machine it runs on may be charging, loaded, anything.)
+        let told = forced.is_some() || (key == Live::Bat && self.moments.force_warn) || (key == Live::Cpu && self.moments.hot);
+        if !told && moments_facts_off() {
+            return None;
+        }
         match key {
             Live::Bat => {
                 let ctx = self.brain.as_ref();
@@ -1379,7 +1445,9 @@ impl App {
             !stale
         });
         let mut ready: Vec<usize> = (0..self.moments.pending.len()).filter(|&i| self.moment_may(i)).collect();
-        if ready.is_empty() {
+        // (A pill on its way out of the gear or into it has the gear: what
+        // comes next comes out once it is through, a moment later.)
+        if ready.is_empty() || self.moments_flying() {
             return;
         }
         ready.sort_by_key(|&i| (self.moments.pending[i].0.rank(), self.moments.pending[i].1));
@@ -1400,13 +1468,12 @@ impl App {
             self.moments.row.push(Item {
                 id,
                 enter_at: at,
-                p: 0.0,
-                g: 0.0,
+                p: Glide::at(0.0),
+                g: Glide::at(0.0),
                 opened_at: None,
                 paused: Duration::ZERO,
                 pin_at: None,
                 leaving: None,
-                settled: false,
                 was_live: id.live().is_some_and(|k| self.moment_live_look(k).is_some()),
                 look,
                 words_w: 0.0,
@@ -1418,7 +1485,7 @@ impl App {
         // the row is half in yet (nothing of it seen but a tint coming), they
         // take their places by rank, the most important nearest the gear.
         let row = &mut self.moments.row;
-        if row.iter().all(|it| it.leaving.is_none() && it.p < 0.5) && row.len() > 1 {
+        if row.iter().all(|it| it.leaving.is_none() && it.p.pos < 0.5) && row.len() > 1 {
             let base = row.iter().map(|it| it.enter_at).min().unwrap_or(now);
             row.sort_by_key(|it| it.id.rank());
             for (k, it) in row.iter_mut().enumerate() {
@@ -1426,12 +1493,6 @@ impl App {
             }
         }
         self.moments_measure();
-    }
-
-    fn moment_leave(it: &mut Item, at: Instant) {
-        if it.leaving.is_none() {
-            it.leaving = Some((if it.id.live().is_some() { Leave::Settle } else { Leave::Fold }, at));
-        }
     }
 
     /// The hand took the gear back: the row folds (outermost first, the live
@@ -1445,8 +1506,14 @@ impl App {
         let now = Instant::now();
         let n = self.moments.row.len();
         let first = self.moments.row.iter().find(|it| it.leaving.is_none()).map(|it| it.id.kind());
+        // (All fold: the readout is coming out of the gear, nothing flies over
+        // it; a live one stands beside the gear by itself after.)
         for (i, it) in self.moments.row.iter_mut().enumerate() {
-            Self::moment_leave(it, now + STAGGER * (n - 1 - i) as u32);
+            let at = now + STAGGER * (n - 1 - i) as u32;
+            match &mut it.leaving {
+                None => it.leaving = Some((Leave::Fold, at)),
+                Some((how, _)) => *how = Leave::Fold,
+            }
         }
         if let Some(kind) = first {
             self.stats_hold_open(kind);
@@ -1455,19 +1522,51 @@ impl App {
         self.schedule_moments_frame();
     }
 
-    fn moment_settle(&mut self, id: Moment) {
-        let Some(key) = id.live() else {
+    /// The row's last moment, a live one whose time is over: it leaves the
+    /// row as itself and turns into its pill on its way to its place (only
+    /// when nothing stands after it in the row — the others fold first).
+    fn moment_fly_out(&mut self, now: Instant) {
+        let ph = self.options_pill_h();
+        let geom = self.moments_row_geom();
+        let n = self.moments.row.len();
+        let Some(sg) = geom.slots.last() else {
             return;
         };
-        if self.moments.live.iter().any(|s| s.key == key && !s.ending) {
+        let (x0, w0, c0) = (sg.x, if n == 1 { sg.w.max(ph) } else { sg.w }, sg.c - sg.x);
+        let Some(mut it) = self.moments.row.pop() else {
             return;
+        };
+        let key = it.id.live();
+        let standing = self.moments.live.iter().any(|s| Some(s.key) == key && !s.ending);
+        match key.and_then(|k| self.moment_live_look(k)).filter(|_| !standing) {
+            Some(look) => {
+                let key = key.unwrap_or(Live::Bat);
+                tracing::info!("moments: {} turns into its pill beside the gear", key.name());
+                let mut slot = Slot::new(key, look, now, false);
+                slot.on = true;
+                slot.flight = Some(Flight { home: false, x0, w0, c0, was: it.look.clone(), was_w: it.words_w, m: Glide::at(0.0), f: Glide::at(0.0) });
+                self.moments.live.push(slot);
+                self.moments_measure();
+            }
+            // Nothing to stand (its state over meanwhile, or already standing):
+            // it folds back into the gear like any other.
+            None => {
+                it.leaving = Some((Leave::Fold, now));
+                self.moments.row.push(it);
+            }
         }
-        let Some(look) = self.moment_live_look(key) else {
+    }
+
+    /// A pill whose time is over goes back into the gear it came out of.
+    fn moment_fly_home(&mut self, k: usize) {
+        let geom = self.moments_live_geom();
+        let Some(sg) = geom.slots.iter().find(|g| g.i == k) else {
             return;
         };
-        tracing::info!("moments: {} settles beside the gear", key.name());
-        self.moments.live.push(Slot::new(key, look, Instant::now(), false));
-        self.moments_measure();
+        let (x0, w0) = (sg.x, sg.w);
+        let s = &mut self.moments.live[k];
+        tracing::info!("moments: {} back into the gear", s.key.name());
+        s.flight = Some(Flight { home: true, x0, w0, c0: 0.0, was: s.look.clone(), was_w: 0.0, m: Glide::at(0.0), f: Glide::at(0.0) });
     }
 
     // --- the hand ---------------------------------------------------------------
@@ -1499,7 +1598,7 @@ impl App {
         }
         // (By its key, not its place: the strip can reorder under a still hand.)
         let on_live = match hover {
-            Some(PillId::Live(i)) => self.moments_order().get(usize::from(i)).map(|&k| self.moments.live[k].key),
+            Some(PillId::Live(i)) => self.moments_shown().get(usize::from(i)).map(|&k| self.moments.live[k].key),
             _ => None,
         };
         if on_live != self.moments.rest.map(|(k, _)| k) {
@@ -1541,7 +1640,7 @@ impl App {
 
     /// A click on a live pill: its page.
     pub(crate) fn live_click(&mut self, i: u8) {
-        let order = self.moments_order();
+        let order = self.moments_shown();
         if let Some(&k) = order.get(usize::from(i)) {
             let kind = self.moments.live[k].key.kind();
             self.stats_show_page(kind);
@@ -1562,44 +1661,89 @@ impl App {
         let mut moving = false;
         let ph = self.options_pill_h();
         let snap = settle_t(ph * 4.0);
-        for it in &mut self.moments.row {
-            let target_p = if it.leaving.is_some_and(|(_, at)| now >= at) {
-                if it.g < 0.03 { 0.0 } else { it.p }
+        // The row: the gear's symbol turning into the moment's, the body
+        // stretching open to its words as it does (one motion), and the other
+        // way round as it folds.
+        for (i, it) in self.moments.row.iter_mut().enumerate() {
+            // (A live one settling stays open until the others have folded
+            // into it: then it leaves the row as itself, `moment_fly_out`.)
+            let leaving = matches!(it.leaving, Some((Leave::Fold, at)) if now >= at);
+            // Folding, the first closes its words and then turns back into
+            // the gear; one after it folds into the one before in one motion.
+            let target_p = if leaving {
+                if i > 0 || it.g.pos < 0.45 { 0.0 } else { 1.0 }
             } else if now >= it.enter_at {
                 1.0
             } else {
                 0.0
             };
-            let target_g = if it.leaving.is_some_and(|(_, at)| now >= at) || it.p < 0.6 { 0.0 } else { 1.0 };
-            let (p, m1) = ease_toward(it.p, target_p, dt, MORPH_RATE, snap);
-            let rate = if target_g > it.g { OPEN_RATE } else { CLOSE_RATE };
-            let (g, m2) = ease_toward(it.g, target_g, dt, rate, snap);
-            it.p = p;
-            it.g = g;
-            moving |= m1 || m2;
+            let target_g = if leaving || now < it.enter_at || it.p.pos < 0.3 { 0.0 } else { 1.0 };
+            if it.id.keyed() {
+                // A key's answer follows the hand: the plain approach, fastest
+                // at once (a glide's gentle start would read as lag).
+                for (v, t) in [(&mut it.p, target_p), (&mut it.g, target_g)] {
+                    let (pos, m) = ease_toward(v.pos, t, dt, MORPH_RATE, snap);
+                    *v = Glide::at(pos);
+                    moving |= m;
+                }
+            } else {
+                moving |= it.p.step(target_p, dt, MORPH_RATE, snap);
+                moving |= it.g.step(target_g, dt, MORPH_RATE, snap);
+            }
         }
         for s in &mut self.moments.live {
-            let (q, m1) = ease_toward(s.q, f32::from(u8::from(s.on)), dt, MORPH_RATE, snap);
+            if !s.flight.as_ref().is_some_and(|f| f.home) {
+                moving |= s.q.step(f32::from(u8::from(s.on)), dt, MORPH_RATE, snap);
+            }
             let tg = f32::from(u8::from(s.open));
             let (g, m2) = ease_toward(s.g, tg, dt, if tg > s.g { OPEN_RATE } else { CLOSE_RATE }, snap);
             let ts = f32::from(u8::from(s.said_until.is_some()));
             let (sh, m3) = ease_toward(s.sh, ts, dt, if ts > s.sh { OPEN_RATE } else { CLOSE_RATE }, snap);
-            s.q = q;
             s.g = g;
             s.sh = sh;
-            moving |= m1 || m2 || m3;
+            moving |= m2 || m3;
+            // On its way: out, its body changes first and it sets off as it
+            // does; home, it comes first and turns into the gear as it lands.
+            if let Some(fl) = s.flight.as_mut() {
+                let (first, then, after) = if fl.home { (&mut fl.f, &mut fl.m, HOME_AFTER) } else { (&mut fl.m, &mut fl.f, FLY_AFTER) };
+                moving |= first.step(1.0, dt, MORPH_RATE, snap);
+                let go = first.pos > after;
+                moving |= then.step(f32::from(u8::from(go)), dt, MORPH_RATE, snap);
+            }
+        }
+        // Landed: out, it is its pill now; home, it is the gear again.
+        for s in &mut self.moments.live {
+            if s.flight.as_ref().is_some_and(|f| !f.home && f.m.rests_on(1.0) && f.f.rests_on(1.0)) {
+                s.flight = None;
+                tracing::info!("moments: {} stands beside the gear", s.key.name());
+            }
+        }
+        self.moments.live.retain(|s| !s.flight.as_ref().is_some_and(|f| f.home && f.m.rests_on(1.0) && f.f.rests_on(1.0)));
+        // Coming home, the others follow it, close behind (they give its room
+        // back as it goes, never run into it).
+        let following: Vec<(usize, f32)> = {
+            let geom = self.moments_live_geom();
+            let gap = READING_GAP * self.options_scale();
+            (0..self.moments.live.len())
+                .filter(|&k| self.moments.live[k].flight.as_ref().is_some_and(|f| f.home))
+                .filter_map(|k| {
+                    let (r, _) = self.flyer_at(k, &geom)?;
+                    let fl = self.moments.live[k].flight.as_ref()?;
+                    let short = self.live_short_w(&self.moments.live[k]);
+                    Some((k, ((r.x + r.w + gap - fl.x0) / (short + gap)).clamp(0.0, 1.0)))
+                })
+                .collect()
+        };
+        for (k, q) in following {
+            self.moments.live[k].q = Glide::at(q);
         }
         // Something eased all the way out this frame: one more tick removes it
         // (the logic ran before the easing).
-        moving |= self.moments.row.iter().any(|it| it.leaving.is_some_and(|(_, at)| now >= at) && it.p < 0.02 && it.g < 0.03)
-            || self.moments.live.iter().any(|s| s.ending && !s.on && s.q < 0.02);
-        let want_l = f32::from(u8::from(self.moments.live.iter().any(|s| s.on)));
-        let (l, ml) = ease_toward(self.moments.l, want_l, dt, MORPH_RATE, snap);
-        self.moments.l = l;
-        moving |= ml;
+        moving |= self.moments.row.iter().any(|it| it.leaving.is_some_and(|(_, at)| now >= at) && it.p.pos < 0.02 && it.g.pos < 0.03)
+            || self.moments.live.iter().any(|s| s.ending && !s.on && s.q.pos < 0.02);
         // The battery's beat keeps drawing while it stands.
-        let beating = self.moments.row.iter().any(|it| it.look.beat && it.p > 0.01)
-            || self.moments.live.iter().any(|s| s.look.beat && s.q > 0.01);
+        let beating = self.moments.row.iter().any(|it| it.look.beat && it.p.pos > 0.01)
+            || self.moments.live.iter().any(|s| s.look.beat && (s.q.pos > 0.01 || s.flight.is_some()));
         self.moments_measure();
         self.sync_options_input();
         self.draw_options();
@@ -1684,8 +1828,10 @@ impl App {
         // time (a live one settling as the row folds back into the gear: seen
         // going, not under the others); only one whose state ended, or that
         // the full screen blocks, leaves on its own.
-        let mut expired: Vec<usize> = Vec::new();
-        let mut settle: Vec<Moment> = Vec::new();
+        // (Each with how it goes: one leaving on its own — its state over,
+        // or the full screen — folds; a row whose time is over, its live ones
+        // settle.)
+        let mut expired: Vec<(usize, Leave)> = Vec::new();
         let absorbed = self.moment_absorbed();
         let mut all_held = true;
         let mut any_live = false;
@@ -1700,50 +1846,48 @@ impl App {
                 it.was_live && it.id != Moment::ChargerIn && it.id.live().is_some_and(|k| self.moment_live_look(k).is_none())
             };
             let it = &mut self.moments.row[i];
-            if now < it.enter_at {
+            if now < it.enter_at || it.leaving.is_some() {
                 continue;
             }
-            match it.leaving {
-                None => {
-                    if it.opened_at.is_none() && it.g > 0.95 {
-                        it.opened_at = Some(now);
-                    }
-                    let blocked = absorbed && it.id.rank() != 1 && !it.id.keyed();
-                    let held = it.opened_at.is_some_and(|o| now.duration_since(o).saturating_sub(it.paused) > it.id.hold());
-                    if it.pin_at.is_none() && (gone_live || blocked) {
-                        expired.push(i);
-                        continue;
-                    }
-                    all_held &= held && it.pin_at.is_none();
-                    any_live |= it.id.live().is_some();
-                }
-                Some((how, at)) => {
-                    if now >= at && it.g < 0.03 && how == Leave::Settle && !it.settled {
-                        it.settled = true;
-                        settle.push(it.id);
-                    }
-                }
+            if it.opened_at.is_none() && it.g.pos > 0.95 {
+                it.opened_at = Some(now);
             }
+            let blocked = absorbed && it.id.rank() != 1 && !it.id.keyed();
+            let held = it.opened_at.is_some_and(|o| now.duration_since(o).saturating_sub(it.paused) > it.id.hold());
+            if it.pin_at.is_none() && (gone_live || blocked) {
+                expired.push((i, Leave::Fold));
+                continue;
+            }
+            all_held &= held && it.pin_at.is_none();
+            any_live |= it.id.live().is_some();
         }
         // The whole row, its time over — settling moves the bar: never while
         // the hand is on it.
         let waiting = self.moments.row.iter().any(|it| it.leaving.is_none() && now < it.enter_at);
         if all_held && !waiting && !(any_live && on_bar) {
             for (i, it) in self.moments.row.iter().enumerate() {
-                if it.leaving.is_none() && !expired.contains(&i) {
-                    expired.push(i);
+                if it.leaving.is_none() && !expired.iter().any(|(j, _)| *j == i) {
+                    let settles = it.id.live().is_some_and(|k| {
+                        self.moment_live_look(k).is_some() && !self.moments.live.iter().any(|s| s.key == k && !s.ending)
+                    });
+                    expired.push((i, if settles { Leave::Settle } else { Leave::Fold }));
                 }
             }
         }
         // Several leaving together go outermost first.
-        expired.sort_unstable_by(|a, b| b.cmp(a));
-        for (k, i) in expired.into_iter().enumerate() {
-            Self::moment_leave(&mut self.moments.row[i], now + STAGGER * k as u32);
+        expired.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
+        for (k, (i, how)) in expired.into_iter().enumerate() {
+            let it = &mut self.moments.row[i];
+            if it.leaving.is_none() {
+                it.leaving = Some((how, now + STAGGER * k as u32));
+            }
         }
-        for id in settle {
-            self.moment_settle(id);
+        self.moments.row.retain(|it| !(it.leaving.is_some() && it.p.pos < 0.02 && it.g.pos < 0.03 && it.leaving.is_some_and(|(_, at)| now >= at)));
+        // A live one settling leaves the row as itself once nothing stands
+        // after it (those fold first, into it).
+        while self.moments.row.last().is_some_and(|it| matches!(it.leaving, Some((Leave::Settle, at)) if now >= at)) {
+            self.moment_fly_out(now);
         }
-        self.moments.row.retain(|it| !(it.leaving.is_some() && it.p < 0.02 && it.g < 0.03 && it.leaving.is_some_and(|(_, at)| now >= at)));
         if self.moments.row.is_empty() {
             self.moments.handed = false;
             self.moments.pinned = false;
@@ -1794,20 +1938,44 @@ impl App {
         }
         let order = self.moments_order();
         let hovered = self.moments.rest.map(|(k, _)| k);
+        // Who stands when more want to than there is room for: the most
+        // important (their places stay by age, newest nearest the gear).
+        let mut by_rank: Vec<usize> = (0..self.moments.live.len()).filter(|&k| !self.moments.live[k].ending).collect();
+        by_rank.sort_by(|&a, &b| {
+            let (sa, sb) = (&self.moments.live[a], &self.moments.live[b]);
+            sa.look.rank.cmp(&sb.look.rank).then(sb.born.cmp(&sa.born))
+        });
+        // A pill whose time is over goes back into the gear when nothing is
+        // between them and the gear is free; else it goes where it stands.
+        let gear_free = self.moments.row.is_empty() && !self.moments_flying() && !self.moment_absorbed();
+        let first = order.iter().copied().find(|&k| self.moments.live[k].q.pos > 0.001);
+        let mut home = None;
         for &k in &order {
             let s = &mut self.moments.live[k];
+            if s.flight.is_some() {
+                continue;
+            }
             if s.said_until.is_some_and(|u| now >= u) && hovered != Some(s.key) {
                 s.said_until = None;
             }
-            let rank = order.iter().filter(|&&j| !self.moments.live[j].ending).position(|&j| j == k);
-            let s = &mut self.moments.live[k];
-            let want = if s.ending { s.said_until.is_some() || s.sh > 0.03 } else { rank.is_some_and(|r| r < LIVE_MAX) };
+            let want = if s.ending {
+                s.said_until.is_some() || s.sh > 0.03
+            } else {
+                by_rank.iter().position(|&j| j == k).is_some_and(|r| r < LIVE_MAX)
+            };
             // Coming, going, making room: all move the bar — not under the hand.
             if want != s.on && !on_bar {
-                s.on = want;
+                if !want && s.ending && gear_free && first == Some(k) && home.is_none() && s.q.pos > 0.98 {
+                    home = Some(k);
+                } else {
+                    s.on = want;
+                }
             }
         }
-        self.moments.live.retain(|s| !(s.ending && !s.on && s.q < 0.02));
+        if let Some(k) = home {
+            self.moment_fly_home(k);
+        }
+        self.moments.live.retain(|s| !(s.flight.is_none() && s.ending && !s.on && s.q.pos < 0.02));
         self.moments_schedule(now);
         // The bar called for a key over a full screen goes back as it came —
         // once nothing is out or on its way (not before its pill came out).
@@ -1821,14 +1989,25 @@ impl App {
         }
     }
 
-    /// The live pills in their order on the strip: by rank, then by age.
+    /// The live pills in their order beside the gear: the newest nearest it.
+    /// (Each comes out of the gear and the others make room — nothing ever
+    /// passes over another on its way.)
     fn moments_order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.moments.live.len()).collect();
-        order.sort_by(|&a, &b| {
-            let (sa, sb) = (&self.moments.live[a], &self.moments.live[b]);
-            sa.look.rank.cmp(&sb.look.rank).then(sa.born.cmp(&sb.born))
-        });
+        order.sort_by(|&a, &b| self.moments.live[b].born.cmp(&self.moments.live[a].born));
         order
+    }
+
+    /// The live pills the bar lists, in order (`PillId::Live(i)` is the i-th):
+    /// those standing — one on its way is the gear's to draw.
+    fn moments_shown(&self) -> Vec<usize> {
+        self.moments_order()
+            .into_iter()
+            .filter(|&k| {
+                let sl = &self.moments.live[k];
+                sl.flight.is_none() && sl.q.pos > 0.001
+            })
+            .collect()
     }
 
     /// Words measured as they change (the renderer measures through `&mut`).
@@ -1860,6 +2039,17 @@ impl App {
         !self.moments.row.is_empty()
     }
 
+    /// Whether a pill is on its way between the gear and its place.
+    pub(crate) fn moments_flying(&self) -> bool {
+        self.moments.live.iter().any(|s| s.flight.is_some())
+    }
+
+    /// The gear draws the moments: its row out, or a pill on its way (the gear
+    /// reborn behind it, or giving way under it).
+    pub(crate) fn moments_draw_gear(&self) -> bool {
+        self.moments_row_out() || self.moments_flying()
+    }
+
     /// The row as the gear's pill grown: one slot per moment, the first one's
     /// symbol on the gear's centre (its square handing to the next as it goes).
     fn moments_row_geom(&self) -> RowGeom {
@@ -1870,8 +2060,8 @@ impl App {
         let mut first = 1.0;
         let mut slots = Vec::with_capacity(self.moments.row.len());
         for (i, it) in self.moments.row.iter().enumerate() {
-            let p = it.p.clamp(0.0, 1.0);
-            let g = it.g.clamp(0.0, 1.0);
+            let p = it.p.pos.clamp(0.0, 1.0);
+            let g = it.g.pos.clamp(0.0, 1.0);
             let area = lerp(slot, ph, first);
             let ink = ICON_PX * it.look.scale * it.look.ink * s;
             let open = area / 2.0 + words_off(ink, s) + it.words_w + READING_PAD * s;
@@ -1883,13 +2073,25 @@ impl App {
         RowGeom { w: (x - EDGE_PAD).max(ph), slots, face: first }
     }
 
-    /// What the row covers PAST the gear's circle (what stands there leaves
-    /// the bar; a live pill sliding out from behind the circle does not — it
-    /// is drawn under it, its symbols in only once clear of it).
-    pub(crate) fn moments_row_rect(&self) -> Rect {
+    /// What the moments cover PAST the gear's circle: the row, and a pill on
+    /// its way (what stands there leaves the bar meanwhile, as under the
+    /// readout — a fade would put its symbol over the cover).
+    pub(crate) fn moments_cover_rect(&self) -> Option<Rect> {
         let ph = self.options_pill_h();
-        let w = self.moments_row_geom().w - ph;
-        Rect::new(EDGE_PAD + ph, PILL_MARGIN_Y, w.max(0.0), ph)
+        let start = EDGE_PAD + ph;
+        let mut end = start;
+        if self.moments_row_out() {
+            end = end.max(EDGE_PAD + self.moments_row_geom().w);
+        }
+        if self.moments_flying() {
+            let geom = self.moments_live_geom();
+            for k in 0..self.moments.live.len() {
+                if let Some((r, _)) = self.flyer_at(k, &geom) {
+                    end = end.max(r.x + r.w);
+                }
+            }
+        }
+        (end - start > 0.5).then(|| Rect::new(start, PILL_MARGIN_Y, end - start, ph))
     }
 
     /// Where the row is the moments' and not the gear's (a pill of its own,
@@ -1930,38 +2132,36 @@ impl App {
         (area / 2.0 + words_off(ink, s) + sl.long_w + READING_PAD * s).max(self.live_short_w(sl))
     }
 
-    /// The live strip: out from behind the gear as the readout comes, its
-    /// pills side by side; `right` is where it ends SHUT (what stands after it
-    /// is placed from that — words opening go over, not push).
+    /// The live pills beside the gear, each a pill of its own, the newest
+    /// nearest the gear: each one's place now — the room before it made by
+    /// those before it (by their `q`), their words open pushing it — and
+    /// where they end SHUT (what stands after them is placed from that: words
+    /// opening go over, never push). A pill on its way has its place here too.
     fn moments_live_geom(&self) -> LiveGeom {
         let s = self.options_scale();
         let ph = self.options_pill_h();
-        let l = self.moments.l.clamp(0.0, 1.0);
-        let full_x = EDGE_PAD + ph + READING_GAP * s + self.power_room();
-        let x = lerp(EDGE_PAD, full_x, l);
-        let mut off = 0.0;
-        let mut off_short = 0.0;
+        let gap = READING_GAP * s;
+        let start = EDGE_PAD + ph + self.power_room();
+        let mut x = start + gap;
+        let mut shut = start;
+        let mut reach = start;
         let mut slots = Vec::new();
         for k in self.moments_order() {
             let sl = &self.moments.live[k];
-            let q = sl.q.clamp(0.0, 1.0);
+            let q = sl.q.pos.clamp(0.0, 1.0);
             let short = self.live_short_w(sl);
             let open = sl.g.max(sl.sh).clamp(0.0, 1.0);
-            let w = lerp(short, self.live_long_w(sl), open) * q;
-            let sx = x + STRIP_PAD * s + off * l;
+            let w = lerp(short, self.live_long_w(sl), open);
             let area = self.live_area(&sl.look);
             let ink = ICON_PX * sl.look.scale * sl.look.ink * s;
-            slots.push(SlotGeom { i: k, x: sx, w, c: sx + area / 2.0, ink });
-            off += w;
-            off_short += short * q;
+            slots.push(SlotGeom { i: k, x, w, c: x + area / 2.0, ink });
+            if sl.flight.is_none() && q > 0.001 {
+                reach = reach.max(x + w);
+            }
+            x += (w + gap) * q;
+            shut += (short + gap) * q;
         }
-        let pad = 2.0 * STRIP_PAD * s;
-        LiveGeom {
-            x,
-            w: lerp(ph, pad + off, l).max(ph),
-            right: x + lerp(ph, pad + off_short, l),
-            slots,
-        }
+        LiveGeom { start, shut, reach, slots }
     }
 
     /// How much of the bar right of the gear the live pills take now (what
@@ -1970,58 +2170,93 @@ impl App {
         if self.moments.live.is_empty() {
             return 0.0;
         }
-        let ph = self.options_pill_h();
         let g = self.moments_live_geom();
-        (g.right - (EDGE_PAD + ph + self.power_room())).max(0.0) * self.moments.l.clamp(0.0, 1.0).min(1.0)
+        (g.shut - g.start).max(0.0)
     }
 
-    /// Where a live pill's open words reach past the strip's shut end: what
-    /// stands there leaves the bar meanwhile (words open over, never push).
+    /// Where a live pill's open words reach past where the pills end shut:
+    /// what stands there leaves the bar meanwhile (words open over, never push).
     pub(crate) fn moments_live_spill(&self) -> Option<Rect> {
-        if self.moments.live.is_empty() || self.moments.l <= 0.001 {
+        if self.moments.live.is_empty() {
             return None;
         }
         let g = self.moments_live_geom();
-        let over = g.x + g.w - g.right;
-        (over > 0.5).then(|| Rect::new(g.right, PILL_MARGIN_Y, over, self.options_pill_h()))
+        let over = g.reach - g.shut;
+        (over > 0.5).then(|| Rect::new(g.shut, PILL_MARGIN_Y, over, self.options_pill_h()))
     }
 
-    /// The live pills as the bar's pills: one per slot, for the hand and the
-    /// draw (the first draws the strip).
+    /// The live pills as the bar's pills: one per pill standing, for the hand
+    /// and the draw.
     pub(crate) fn moments_live_rects(&self) -> Vec<(PillId, Rect)> {
-        if self.moments.live.is_empty() || self.moments.l <= 0.001 {
+        if self.moments.live.is_empty() {
             return Vec::new();
         }
         let g = self.moments_live_geom();
         let ph = self.options_pill_h();
-        g.slots
-            .iter()
+        self.moments_shown()
+            .into_iter()
             .enumerate()
-            .map(|(pos, sg)| (PillId::Live(pos as u8), Rect::new(sg.x, PILL_MARGIN_Y, sg.w.max(1.0), ph)))
+            .filter_map(|(pos, k)| {
+                let sg = g.slots.iter().find(|sg| sg.i == k)?;
+                Some((PillId::Live(pos as u8), Rect::new(sg.x, PILL_MARGIN_Y, sg.w.max(1.0), ph)))
+            })
             .collect()
     }
 
-    /// The live strip's whole rect (the first slot's pill draws it).
-    fn moments_strip_rect(&self) -> Rect {
-        let g = self.moments_live_geom();
-        Rect::new(g.x, PILL_MARGIN_Y, g.w, self.options_pill_h())
+    pub(crate) fn live_reachable(&self, i: u8) -> bool {
+        self.moments_shown().get(usize::from(i)).is_some_and(|&k| self.moments.live[k].q.pos > 0.5)
     }
 
-    pub(crate) fn live_reachable(&self, i: u8) -> bool {
-        let order = self.moments_order();
-        self.moments.l > 0.5 && order.get(usize::from(i)).is_some_and(|&k| self.moments.live[k].q > 0.5)
+    /// Where a pill on its way is now: its body, and its symbol's centre.
+    fn flyer_at(&self, k: usize, geom: &LiveGeom) -> Option<(Rect, f32)> {
+        let sl = self.moments.live.get(k)?;
+        let fl = sl.flight.as_ref()?;
+        let sg = geom.slots.iter().find(|g| g.i == k)?;
+        let ph = self.options_pill_h();
+        let area = self.live_area(&sl.look);
+        let (m, f) = (fl.m.pos.clamp(0.0, 1.0), fl.f.pos.clamp(0.0, 1.0));
+        let (x, w, c) = if fl.home {
+            let x = lerp(fl.x0, EDGE_PAD, f);
+            (x, lerp(fl.w0, ph, m), lerp(area, ph, m) / 2.0)
+        } else {
+            let x = lerp(fl.x0, sg.x, f);
+            (x, lerp(fl.w0, self.live_short_w(sl), m), lerp(fl.c0, area / 2.0, m))
+        };
+        Some((Rect::new(x, PILL_MARGIN_Y, w, ph), x + c))
+    }
+
+    /// How much of the gear is there, 0 → 1: born behind a pill leaving its
+    /// place, its edge on the pill's as it goes (never under it), or giving
+    /// way the same way under one coming home.
+    fn moments_gear_k(&self, geom: &LiveGeom) -> f32 {
+        let ph = self.options_pill_h();
+        (0..self.moments.live.len())
+            .filter_map(|k| self.flyer_at(k, geom))
+            .map(|(r, _)| (2.0 * (r.x - EDGE_PAD) / ph - 1.0).clamp(0.0, 1.0))
+            .fold(1.0, f32::min)
     }
 
     // --- drawing --------------------------------------------------------------------
+
+    /// The bar's plain pill: its soft edge and its rest wash.
+    fn push_plain_pill(&self, scene: &mut Scene, r: Rect, a: f32) {
+        if r.w <= 0.5 || a <= 0.004 {
+            return;
+        }
+        let radius = r.h.min(r.w) / 2.0;
+        push_neumorph(scene, r, radius, self.options_bar_is_bright(), a);
+        let wash = self.options_rest_wash();
+        scene.rects.push(RectInst { rect: r, radius, color: [wash[0], wash[1], wash[2], wash[3] * a], glass: 0.0, border: 0.0 });
+    }
 
     /// One slot's ground over the plain pill: a warning's alarm (the bell's),
     /// else the lighter wash only as far as `open` says — a live pill under a
     /// resting hand (a moment passes 0: the plain pill, not the hover's).
     fn push_moment_ground(&self, scene: &mut Scene, r: Rect, look: &Look, presence: f32, open: f32, now: Instant) {
-        if r.w <= 0.5 {
+        if r.w <= 0.5 || presence <= 0.002 {
             return;
         }
-        let radius = r.h / 2.0;
+        let radius = r.h.min(r.w) / 2.0;
         let bright = self.options_bar_is_bright();
         match look.signal {
             Some(sig @ (Signal::Red | Signal::Yellow)) => {
@@ -2044,22 +2279,27 @@ impl App {
             _ => {
                 let wash = stats_lit_wash(bright);
                 if open > 0.001 {
-                    scene.rects.push(RectInst { rect: r, radius, color: [wash[0], wash[1], wash[2], wash[3] * open], glass: 0.0, border: 0.0 });
+                    scene.rects.push(RectInst { rect: r, radius, color: [wash[0], wash[1], wash[2], wash[3] * open * presence], glass: 0.0, border: 0.0 });
                 }
             }
         }
     }
 
-    fn push_moment_symbol(&self, scene: &mut Scene, look: &Look, c: f32, y: f32, alpha: f32, clip: Rect) {
+    /// A symbol's colour: the bar's ink, a reading's pastel of its signal.
+    fn symbol_tint(&self, look: &Look) -> [f32; 4] {
+        let ink = self.options_text_color();
+        let bright = self.options_bar_is_bright();
+        look.signal.map_or(ink, |sig| pastel(ink, sig.srgb(bright), bright))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push_moment_symbol(&self, scene: &mut Scene, look: &Look, tint: [f32; 4], c: f32, y: f32, alpha: f32, size: f32, clip: Rect) {
         if alpha <= 0.004 {
             return;
         }
         let s = self.options_scale();
         let ph = self.options_pill_h();
-        let px = ICON_PX * look.scale * s;
-        let bright = self.options_bar_is_bright();
-        let ink = self.options_text_color();
-        let tint = look.signal.map_or(ink, |sig| pastel(ink, sig.srgb(bright), bright));
+        let px = ICON_PX * look.scale * s * size;
         scene.labels.push(Label {
             text: look.glyph.to_owned(),
             pos: (c, y + (ph - px * 1.2) / 2.0),
@@ -2072,6 +2312,30 @@ impl App {
             family: Some(NERD),
             color: Some([tint[0], tint[1], tint[2], tint[3] * alpha]),
             clip: Some(clip),
+        });
+    }
+
+    /// The gear's own symbol, as the bar draws it, at `size` (it shrinks out
+    /// as a moment's comes, and grows back as it goes).
+    fn push_gear_glyph(&self, scene: &mut Scene, gear: Rect, glyph: &str, cx: f32, size: f32, alpha: f32) {
+        if alpha <= 0.004 {
+            return;
+        }
+        let s = self.options_scale();
+        let ink = self.options_text_color();
+        let (font_px, line_px) = (crate::options::FONT_PX * s * size, LINE_PX * s * size);
+        scene.labels.push(Label {
+            text: glyph.to_owned(),
+            pos: (cx, gear.y + (gear.h - line_px) / 2.0),
+            max_w: gear.w + 4.0,
+            font_px,
+            line_px,
+            centered: true,
+            dim: false,
+            cache: size >= 1.0,
+            family: Some(NERD),
+            color: Some([ink[0], ink[1], ink[2], ink[3] * alpha]),
+            clip: None,
         });
     }
 
@@ -2098,111 +2362,156 @@ impl App {
         });
     }
 
-    /// The gear, grown into its row of moments: one ground, a slot per moment
-    /// with its alarm or its light, the symbols and the words; the gear's own
-    /// symbol fading back as the last one goes.
+    /// The gear and what it is doing: grown into its row of moments (one
+    /// body: its symbol turning into the first moment's, stretching open to
+    /// the words), or reborn behind a pill leaving it / giving way under one
+    /// coming home — and those pills on their way, over it.
     pub(crate) fn push_moment_row(&self, scene: &mut Scene, gear: Rect, gear_glyph: &str) {
         let now = Instant::now();
-        let geom = self.moments_row_geom();
-        let r = Rect::new(gear.x, gear.y, geom.w, gear.h);
-        let bright = self.options_bar_is_bright();
-        let radius = r.h / 2.0;
-        push_neumorph(scene, r, radius, bright, 1.0);
-        let wash = self.options_rest_wash();
-        scene.rects.push(RectInst { rect: r, radius, color: wash, glass: 0.0, border: 0.0 });
         let ph = self.options_pill_h();
-        for (k, sg) in geom.slots.iter().enumerate() {
-            let it = &self.moments.row[sg.i];
-            let p = it.p.clamp(0.0, 1.0);
-            // (The first fills the gear's circle from its first frame and
-            // comes in by its strength; a later one by its strength squared,
-            // so it is not a sliver while it is narrow.)
-            let (w, presence) = if k == 0 { (sg.w.max(ph), p) } else { (sg.w, p * p) };
-            let slot = Rect::new(sg.x, r.y, w, r.h);
-            // A moment wears the plain pill (Max, 2026-11-30: "it should use the
-            // plain pill color, not the hovered color"); only a warning its alarm.
-            self.push_moment_ground(scene, slot, &it.look, presence, 0.0, now);
-            // A key's level, filling the pill from its start as far as it goes.
-            if let Some(level) = it.look.level {
-                let g = it.g.clamp(0.0, 1.0);
-                let fw = sg.w * level;
-                if g > 0.001 && fw > 0.5 {
-                    let ink = self.options_text_color();
-                    scene.rects.push(RectInst {
-                        rect: Rect::new(sg.x, r.y, fw, r.h),
-                        radius: (r.h / 2.0).min(fw / 2.0),
-                        color: [ink[0], ink[1], ink[2], 0.10 * g],
-                        glass: 0.0,
-                        border: 0.0,
-                    });
+        let s = self.options_scale();
+        let live = self.moments_live_geom();
+        if self.moments.row.is_empty() {
+            let k = self.moments_gear_k(&live);
+            if k > 0.001 {
+                let d = gear.h * k;
+                let r = Rect::new(gear.x + (gear.w - d) / 2.0, gear.y + (gear.h - d) / 2.0, d, d);
+                self.push_plain_pill(scene, r, 1.0);
+                self.push_gear_glyph(scene, gear, gear_glyph, gear.x + gear.w / 2.0, k, k);
+            }
+        } else {
+            let geom = self.moments_row_geom();
+            let r = Rect::new(gear.x, gear.y, geom.w, gear.h);
+            self.push_plain_pill(scene, r, 1.0);
+            for (k, sg) in geom.slots.iter().enumerate() {
+                let it = &self.moments.row[sg.i];
+                let p = it.p.pos.clamp(0.0, 1.0);
+                // (The first fills the gear's circle from its first frame and
+                // comes in by its strength; a later one by its strength squared,
+                // so it is not a sliver while it is narrow.)
+                let (w, presence) = if k == 0 { (sg.w.max(ph), p) } else { (sg.w, p * p) };
+                let slot = Rect::new(sg.x, r.y, w, r.h);
+                // A moment wears the plain pill (Max, 2026-11-30: "it should use the
+                // plain pill color, not the hovered color"); only a warning its alarm.
+                self.push_moment_ground(scene, slot, &it.look, presence, 0.0, now);
+                // A key's level, filling the pill from its start as far as it goes.
+                if let Some(level) = it.look.level {
+                    let g = it.g.pos.clamp(0.0, 1.0);
+                    let fw = sg.w * level;
+                    if g > 0.001 && fw > 0.5 {
+                        let ink = self.options_text_color();
+                        scene.rects.push(RectInst {
+                            rect: Rect::new(sg.x, r.y, fw, r.h),
+                            radius: (r.h / 2.0).min(fw / 2.0),
+                            color: [ink[0], ink[1], ink[2], 0.10 * g],
+                            glass: 0.0,
+                            border: 0.0,
+                        });
+                    }
                 }
             }
+            for sg in &geom.slots {
+                let it = &self.moments.row[sg.i];
+                let slot = Rect::new(sg.x, r.y, sg.w, r.h);
+                let a = back(it.p.pos.clamp(0.0, 1.0));
+                self.push_moment_symbol(scene, &it.look, self.symbol_tint(&it.look), sg.c, r.y, a, lerp(MORPH_SIZE, 1.0, a), r);
+                // The words come in as the body's end uncovers them.
+                let wa = ((it.g.pos - 0.2) / 0.6).clamp(0.0, 1.0);
+                self.push_moment_words(scene, &it.look.words, sg.c + words_off(sg.ink, s), r.y, it.words_w, wa, slot);
+            }
+            // The gear's own symbol: out on the front half of the first
+            // arrival, shrinking, back on the back half of the last one's going.
+            let a = front(geom.face);
+            self.push_gear_glyph(scene, gear, gear_glyph, gear.x + gear.w / 2.0, lerp(MORPH_SIZE, 1.0, a), a);
         }
-        for sg in &geom.slots {
-            let it = &self.moments.row[sg.i];
-            let slot = Rect::new(sg.x, r.y, sg.w, r.h);
-            self.push_moment_symbol(scene, &it.look, sg.c, r.y, back(it.p.clamp(0.0, 1.0)), r);
-            let s = self.options_scale();
-            self.push_moment_words(scene, &it.look.words, sg.c + words_off(sg.ink, s), r.y, it.words_w, it.g.clamp(0.0, 1.0), slot);
-        }
-        // The gear's own symbol: out on the front half of the first arrival,
-        // back on the back half of the last one's going.
-        let a = front(geom.face);
-        if a > 0.004 {
-            let s = self.options_scale();
-            let ink = self.options_text_color();
-            let (font_px, line_px) = (crate::options::FONT_PX * s, LINE_PX * s);
-            scene.labels.push(Label {
-                text: gear_glyph.to_owned(),
-                pos: (gear.x + gear.w / 2.0, gear.y + (gear.h - line_px) / 2.0),
-                max_w: gear.w + 4.0,
-                font_px,
-                line_px,
-                centered: true,
-                dim: false,
-                cache: true,
-                family: Some(NERD),
-                color: Some([ink[0], ink[1], ink[2], ink[3] * a]),
-                clip: Some(gear),
-            });
+        for k in 0..self.moments.live.len() {
+            self.push_flyer(scene, k, &live, gear, gear_glyph, now);
         }
     }
 
-    /// The live strip: its ground out from behind the gear, a slot per pill
-    /// with its alarm or its light, the symbol, the figure, and its words over
-    /// the figure as they open.
-    pub(crate) fn push_live_strip(&self, scene: &mut Scene) {
-        let now = Instant::now();
-        let l = self.moments.l.clamp(0.0, 1.0);
-        if l <= 0.001 {
+    /// A pill on its way. Out: the moment's body shrinking to its pill's —
+    /// the words giving way to the figure — as it sets off for its place.
+    /// Home: on its way back, it shrinks into the gear's circle as it lands,
+    /// its symbol turning into the gear's.
+    #[allow(clippy::too_many_arguments)]
+    fn push_flyer(&self, scene: &mut Scene, k: usize, geom: &LiveGeom, gear: Rect, gear_glyph: &str, now: Instant) {
+        let sl = &self.moments.live[k];
+        let Some(fl) = sl.flight.as_ref() else {
+            return;
+        };
+        let Some((r, c)) = self.flyer_at(k, geom) else {
+            return;
+        };
+        let s = self.options_scale();
+        let m = fl.m.pos.clamp(0.0, 1.0);
+        let y = r.y;
+        self.push_plain_pill(scene, r, 1.0);
+        let ink = ICON_PX * sl.look.scale * sl.look.ink * s;
+        let tint = self.symbol_tint(&sl.look);
+        if fl.home {
+            self.push_moment_ground(scene, r, &sl.look, 1.0 - m, 0.0, now);
+            let out = 1.0 - (m * 2.0).min(1.0);
+            self.push_moment_symbol(scene, &sl.look, tint, c, y, out, lerp(MORPH_SIZE, 1.0, out), r);
+            let back_in = back(m);
+            self.push_gear_glyph(scene, gear, gear_glyph, c, lerp(MORPH_SIZE, 1.0, back_in), back_in);
+            self.push_moment_words(scene, &sl.look.short, c + words_off(ink, s), y, sl.short_w, (1.0 - m / WORDS_HALF).clamp(0.0, 1.0), r);
             return;
         }
-        let geom = self.moments_live_geom();
-        let r = self.moments_strip_rect();
-        let bright = self.options_bar_is_bright();
-        let radius = r.h / 2.0;
-        let ga = (l * 2.0).min(1.0);
-        push_neumorph(scene, r, radius, bright, ga);
-        let wash = self.options_rest_wash();
-        scene.rects.push(RectInst { rect: r, radius, color: [wash[0], wash[1], wash[2], wash[3] * ga], glass: 0.0, border: 0.0 });
-        let a = back(l);
-        let s = self.options_scale();
-        for sg in &geom.slots {
-            let sl = &self.moments.live[sg.i];
-            let slot = Rect::new(sg.x, r.y, sg.w, r.h);
-            let open = sl.g.max(sl.sh).clamp(0.0, 1.0);
-            // (Its colour by its strength squared, as a row's later pill: no
-            // empty tinted pill before its symbol comes.)
-            let q2 = sl.q.clamp(0.0, 1.0).powi(2);
-            self.push_moment_ground(scene, slot, &sl.look, q2 * ga, sl.g.clamp(0.0, 1.0), now);
-            let q = back(sl.q.clamp(0.0, 1.0)) * a;
-            self.push_moment_symbol(scene, &sl.look, sg.c, r.y, q, r);
-            let wx = sg.c + words_off(sg.ink, s);
-            // The figure leaves on the front half of the opening, the words
-            // come in on the back half (never both over each other).
-            self.push_moment_words(scene, &sl.look.short, wx, r.y, sl.short_w, q * (1.0 - open * 2.0).clamp(0.0, 1.0), slot);
-            self.push_moment_words(scene, &sl.look.words, wx, r.y, sl.long_w, q * back(open), slot);
+        // The moment's alarm giving way to its pill's (the same, for a warning
+        // that stays one).
+        self.push_moment_ground(scene, r, &fl.was, 1.0 - m, 0.0, now);
+        self.push_moment_ground(scene, r, &sl.look, m, 0.0, now);
+        let was_tint = self.symbol_tint(&fl.was);
+        if fl.was.glyph == sl.look.glyph && fl.was.scale == sl.look.scale {
+            // One symbol, its colour turning to the pill's.
+            self.push_moment_symbol(scene, &sl.look, lerp4(was_tint, tint, m), c, y, 1.0, 1.0, r);
+        } else {
+            let out = 1.0 - (m * 2.0).min(1.0);
+            self.push_moment_symbol(scene, &fl.was, was_tint, c, y, out, lerp(MORPH_SIZE, 1.0, out), r);
+            self.push_moment_symbol(scene, &sl.look, tint, c, y, back(m), lerp(MORPH_SIZE, 1.0, back(m)), r);
         }
+        let was_ink = ICON_PX * fl.was.scale * fl.was.ink * s;
+        // The words out, then the figure in, as the body shrinks to it.
+        self.push_moment_words(scene, &fl.was.words, c + words_off(was_ink, s), y, fl.was_w, (1.0 - m / WORDS_HALF).clamp(0.0, 1.0), r);
+        self.push_moment_words(scene, &sl.look.short, c + words_off(ink, s), y, sl.short_w, ((m - WORDS_HALF) / WORDS_HALF).clamp(0.0, 1.0), r);
+    }
+
+    /// The i-th live pill standing beside the gear: its ground with its alarm
+    /// or its light, the symbol, the figure, and its words over the figure as
+    /// they open. One that comes or goes by itself (not out of the gear) grows
+    /// from a dot at its left into its circle and opens into the pill — the
+    /// other way round as it goes.
+    pub(crate) fn push_live_pill(&self, scene: &mut Scene, i: u8) {
+        let now = Instant::now();
+        let Some(&k) = self.moments_shown().get(usize::from(i)) else {
+            return;
+        };
+        let geom = self.moments_live_geom();
+        let Some(sg) = geom.slots.iter().find(|g| g.i == k) else {
+            return;
+        };
+        let sl = &self.moments.live[k];
+        let s = self.options_scale();
+        let ph = self.options_pill_h();
+        let q = sl.q.pos.clamp(0.0, 1.0);
+        let d = (q / 0.4).min(1.0);
+        let open_up = ((q - 0.4) / 0.6).clamp(0.0, 1.0);
+        let wq = open_up * open_up * (3.0 - 2.0 * open_up);
+        let dw = ph * d;
+        let r = Rect::new(sg.x, PILL_MARGIN_Y + (ph - dw) / 2.0, if wq > 0.0 { lerp(ph, sg.w, wq) } else { dw }, dw);
+        self.push_plain_pill(scene, r, 1.0);
+        self.push_moment_ground(scene, r, &sl.look, q, sl.g.clamp(0.0, 1.0), now);
+        let area = self.live_area(&sl.look);
+        let c = sg.x + lerp(dw / 2.0, area / 2.0, wq);
+        let sa = ((q - 0.25) / 0.35).clamp(0.0, 1.0);
+        let row = Rect::new(sg.x, PILL_MARGIN_Y, sg.w, ph);
+        self.push_moment_symbol(scene, &sl.look, self.symbol_tint(&sl.look), c, row.y, sa, lerp(MORPH_SIZE, 1.0, sa), r);
+        let wx = c + words_off(sg.ink, s);
+        let open = sl.g.max(sl.sh).clamp(0.0, 1.0);
+        // The figure leaves on the front half of the opening, the words
+        // come in on the back half (never both over each other).
+        self.push_moment_words(scene, &sl.look.short, wx, row.y, sl.short_w, wq * (1.0 - open * 2.0).clamp(0.0, 1.0), r);
+        self.push_moment_words(scene, &sl.look.words, wx, row.y, sl.long_w, wq * back(open), r);
     }
 }
 
@@ -2278,8 +2587,9 @@ impl Slot {
             key,
             born: now,
             look,
-            q: f32::from(u8::from(there)),
+            q: Glide::at(f32::from(u8::from(there))),
             on: there,
+            flight: None,
             g: 0.0,
             open: false,
             sh: 0.0,
@@ -2309,9 +2619,11 @@ struct RowGeom {
 }
 
 struct LiveGeom {
-    x: f32,
-    w: f32,
-    right: f32,
+    /// Where the live pills begin (the gear's end), where they end shut, and
+    /// how far their bodies reach now (words open go over what is after).
+    start: f32,
+    shut: f32,
+    reach: f32,
     slots: Vec<SlotGeom>,
 }
 

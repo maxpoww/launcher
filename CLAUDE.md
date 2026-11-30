@@ -522,9 +522,13 @@ The big daemon files are cohesive but long — go straight to the function:
   over its slot (`stats_wheel_page` → the click's `stats_page_at`; Max, 2026-11-26). The open box's band keeps today's figures beside the tinted symbols (`band_w`, `stats_centres`).
   Rig: a nested compositor + `vptr.py` (real pointer moves), see scratchpad `gprig/`.
 - `moments.rs` — THE GEAR'S MOMENTS (Max, 2026-11-29/30; study Doc "Gear moments: study", mockup
-  https://claude.ai/artifact/8zTkEbTpZQaJuZHwzoWHzP): when something happens the GEAR'S OWN PILL GROWS INTO that reading's
-  open slot for a few seconds and folds back (the gear's symbol out on the front half of MORPH_RATE, the reading's in on
-  the back half, the words opening at the readout's OPEN_RATE/CLOSE_RATE). `Moment` (ranked: battery out, memory nearly
+  https://claude.ai/artifact/8zTkEbTpZQaJuZHwzoWHzP): when something happens the GEAR'S OWN PILL CHANGES INTO that
+  reading's for a few seconds and folds back — one body on `animation::Glide` (two MORPH_RATE approaches in series: no
+  jolt at the start): the gear's symbol shrinks out as the reading's grows in, the body stretching open to the words
+  (keys' answers on the plain approach: at once). A live one's body then TURNS INTO ITS PILL and flies to its place
+  (`Flight`, drawn by the gear's own draw, `push_moment_row`), the gear budding back behind it (`moments_gear_k`: its
+  edge on the pill's); its end flies HOME the same way backwards. Live pills are pills of their own (`push_live_pill`,
+  one per `PillId::Live(i)`), newest nearest the gear (`moments_order`; nothing ever crosses another). `Moment` (ranked: battery out, memory nearly
   full, network lost, battery low, disk nearly full, CPU overloaded, headphones low, connected, joined, charger in) —
   confirmations wear the slot's lit wash, WARNINGS the bell's alarm ground (`ALARM_MIX` 0.25, the battery's beat at
   the bell's 2 s and ~30 fps). What GOES ON (`Live`: charging/low/out, CPU overloaded ≥90 % for 60 s, memory ≥90 % for
