@@ -2674,5 +2674,6 @@
  "Microphone off": "Micrófono apagado",
  "Microphone on": "Micrófono encendido",
  "Battery {pct}% · going to sleep": "Batería {pct}% · se va a suspender",
- "Plugged in · {pct}%": "Enchufada · {pct}%"
+ "Plugged in · {pct}%": "Enchufada · {pct}%",
+ "Charged · {pct}%": "Cargada · {pct}%"
 }

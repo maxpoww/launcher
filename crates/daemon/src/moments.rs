@@ -1047,10 +1047,13 @@ impl App {
             Moment::NetLost => self.lost_words(),
             Moment::ChargerIn => {
                 let charging = self.forced(Live::Bat).is_some() || self.brain.as_ref().is_some_and(|c| c.metrics.is_charging);
+                // Plugged in on a full battery (or one the machine holds at
+                // 99 %, "Not charging"): it is charged, there is no pill to
+                // stand (Max, 2026-11-30: the pill only while it charges).
                 if charging {
                     fill(tr("Charging · {pct}%"), &[("pct", &self.moment_bat())])
                 } else {
-                    fill(tr("Plugged in · {pct}%"), &[("pct", &self.moment_bat())])
+                    fill(tr("Charged · {pct}%"), &[("pct", &self.moment_bat())])
                 }
             }
             Moment::BatteryLow => fill(tr("Battery {pct}%"), &[("pct", &self.moment_bat())]),
@@ -1265,9 +1268,12 @@ impl App {
             Live::Bat => {
                 let pct = self.moment_bat();
                 look.short = format!("{pct}%");
-                if pct >= 100 {
+                // Still on the charger and not charging any more (full, or held
+                // at 99 %): charged. Off it: on the battery.
+                let plugged = self.forced(Live::Bat).is_none() && self.brain.as_ref().is_some_and(|c| c.metrics.on_ac);
+                if pct >= 100 || plugged {
                     look.signal = Some(Signal::Blue);
-                    look.words = tr("Charged · 100%").to_owned();
+                    look.words = fill(tr("Charged · {pct}%"), &[("pct", &pct)]);
                 } else {
                     look.signal = Some(if pct <= 40 { Signal::Yellow } else { Signal::Green });
                     look.words = fill(tr("On battery · {pct}%"), &[("pct", &pct)]);
@@ -1688,7 +1694,10 @@ impl App {
             // moment goes at once (never one that was not to begin with).
             let gone_live = {
                 let it = &self.moments.row[i];
-                it.was_live && it.id.live().is_some_and(|k| self.moment_live_look(k).is_none())
+                // (The charger's own moment keeps its hold even so: it says
+                // what happened — plugged in — and turns to "Charged" if the
+                // battery stops charging meanwhile.)
+                it.was_live && it.id != Moment::ChargerIn && it.id.live().is_some_and(|k| self.moment_live_look(k).is_none())
             };
             let it = &mut self.moments.row[i];
             if now < it.enter_at {
