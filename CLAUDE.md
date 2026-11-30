@@ -521,6 +521,28 @@ The big daemon files are cohesive but long — go straight to the function:
   as its slot opens. THE WHEEL opens the box on the page of what the hand is on — the gear's over the gear, a reading's
   over its slot (`stats_wheel_page` → the click's `stats_page_at`; Max, 2026-11-26). The open box's band keeps today's figures beside the tinted symbols (`band_w`, `stats_centres`).
   Rig: a nested compositor + `vptr.py` (real pointer moves), see scratchpad `gprig/`.
+- `moments.rs` — THE GEAR'S MOMENTS (Max, 2026-11-29/30; study Doc "Gear moments: study", mockup
+  https://claude.ai/artifact/8zTkEbTpZQaJuZHwzoWHzP): when something happens the GEAR'S OWN PILL GROWS INTO that reading's
+  open slot for a few seconds and folds back (the gear's symbol out on the front half of MORPH_RATE, the reading's in on
+  the back half, the words opening at the readout's OPEN_RATE/CLOSE_RATE). `Moment` (ranked: battery out, memory nearly
+  full, network lost, battery low, disk nearly full, CPU overloaded, headphones low, connected, joined, charger in) —
+  confirmations wear the slot's lit wash, WARNINGS the bell's alarm ground (`ALARM_MIX` 0.25, the battery's beat at
+  the bell's 2 s and ~30 fps). What GOES ON (`Live`: charging/low/out, CPU overloaded ≥90 % for 60 s, memory ≥90 % for
+  10 s, network down 2 s) arrives as a moment and SETTLES beside the gear as a slot of a strip of its own (symbol +
+  figure; out from behind the gear as the readout comes, `moments_live_room` in `options_left_start`, timer and
+  capture pills after it); a change or its end is SAID IN PLACE (`SAID` 1.6 s) and it goes back; at most `LIVE_MAX` 2.
+  Several together share ONE ROW (`ROW_MAX` 3, `STAGGER` 60 ms, the most important nearest the gear) that LEAVES
+  TOGETHER once the last one's hold is over, outermost first (a live one settling as the row folds: seen going). THE
+  HAND: the gear's circle is always the gear (`PillId::Settings` → `moments_handover`: the row folds and the readout
+  comes out with that slot open, `stats_hold_open`); on a moment's words (`PillId::Moment`) its clock stops (≥ 1 s more
+  after); a click opens its page (`stats_show_page`); a live pill (`PillId::Live(i)`) opens its words after the 300 ms
+  rest, a click its page. §2: confirmations wait while the pointer is on the bar; nothing beside the gear comes, goes or
+  moves under it. §7: bar concealed → confirmations dropped, warnings wait; Do not disturb drops confirmations; a
+  confirmation that cannot play in 5 s is dropped. What a moment covers LEAVES THE BAR (`clear_under`: the row past the
+  gear's circle, a live pill's open words past the strip's shut end). Facts from every Brain snapshot
+  (`moments_observe`, edges + hold timers); nothing runs at rest (a timer only for the next deadline). Rig:
+  `debug-gear "moment <battery-out|memory|net-lost|battery-low|disk|cpu|buds-low|connected|joined|charger> [figure]"`
+  (a live one stood up by hand; again = it ends), `debug-gear "moment-figure <n>"`.
 - `quick.rs` — THE QUICK SETTINGS on the gear box's first page: Sound and screen (the volume — its symbol
   mutes, `Item::Level` — with its output › its page, the brightness with Auto, the microphone) and the
   Modes (night light, dark mode — `palette::colors_dark_all`: every surface's look, the sun stops

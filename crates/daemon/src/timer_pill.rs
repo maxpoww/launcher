@@ -80,7 +80,7 @@ impl App {
     /// Where the pill begins: right of the gear and of the power key's pills
     /// as far as they are there.
     fn timer_pill_x(&self) -> f32 {
-        EDGE_PAD + self.options_pill_h() + OPTION_GAP + self.power_room()
+        EDGE_PAD + self.options_pill_h() + OPTION_GAP + self.power_room() + self.moments_live_room()
     }
 
     /// How wide the words' part is: the pill's air before them and the words,

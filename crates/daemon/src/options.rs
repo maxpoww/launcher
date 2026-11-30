@@ -608,6 +608,8 @@ pub(crate) fn group_of(id: PillId) -> PillGroup {
         PillId::TermPill | PillId::TermTab(_) | PillId::TermTabClose(_) => PillGroup::Clipboard,
         // (The sleep timer's stand by the gear too.)
         PillId::Timer => PillGroup::Settings,
+        // (And the gear's moments, and its live pills.)
+        PillId::Moment | PillId::Live(_) => PillGroup::Settings,
         // The task pill stands by the bell and, like it, is led by nothing.
         PillId::Notif | PillId::NotifMute | PillId::Task | PillId::Phone | PillId::Drive(_) => PillGroup::Notif,
         PillId::Clock => PillGroup::Clock,
@@ -938,6 +940,10 @@ fn draw_z(id: PillId) -> u8 {
         // The gear is never covered: it is the one pill that must always be
         // findable, and its child emerges from under it.
         PillId::Settings => 13,
+        // The row of moments is the gear grown: under its circle, over all
+        // it covers; the live pills stand with the pills right of the gear.
+        PillId::Moment => 12,
+        PillId::Live(_) => 11,
         // Dynamic OPTION controls sit in the free left-centre band, overlapping
         // nothing — drawn first (lowest z).
         PillId::Option(_) | PillId::StageMode => 0,
@@ -1027,6 +1033,12 @@ pub(crate) enum PillId {
     /// The sleep timer on the banner while it runs (`timer_pill.rs`): its
     /// countdown (a click edits it) and its X (cancels) in one pill.
     Timer,
+    /// The gear's moments (`moments.rs`): the row the gear grows into, where
+    /// it is the moments' and not the gear's circle — the hand on it holds
+    /// them, a click opens the page of the one under it.
+    Moment,
+    /// …and the live pills standing beside the gear, by their place.
+    Live(u8),
     /// The clipboard OPTION's small fixed pill: a clipboard glyph, a gap right
     /// of the settings gear. The preview/history box slides out to its right
     /// from behind it — the left-side mirror of the bell + its box (see
@@ -1608,6 +1620,12 @@ fn presence(id: PillId) -> Presence {
             overview: true,
             stage: true,
         },
+        // So are the gear's moments and its live pills.
+        PillId::Moment | PillId::Live(_) => Presence {
+            desktop: true,
+            overview: true,
+            stage: true,
+        },
         // So is the time left before the machine goes off.
         PillId::Timer => Presence {
             desktop: true,
@@ -2043,6 +2061,14 @@ impl App {
         // what stands there begins after them (`options_left_start`).
         for (id, rect) in self.power_pill_rects(y, ph) {
             pills.push(Pill { id, rect, text: String::new(), family: None, glyph_color: None });
+        }
+        // THE GEAR'S MOMENTS (`moments.rs`): the row's words, under the gear's
+        // circle, and the live pills after the power key's.
+        if let Some(rect) = self.moments_words_rect() {
+            pills.push(Pill { id: PillId::Moment, rect: Rect::new(rect.x, y, rect.w, ph), text: String::new(), family: None, glyph_color: None });
+        }
+        for (id, rect) in self.moments_live_rects() {
+            pills.push(Pill { id, rect: Rect::new(rect.x, y, rect.w, ph), text: String::new(), family: None, glyph_color: None });
         }
         // The capture tool's pills (`capture_pill.rs`) after them, while it is
         // up: OVER what stands there (`options_pills` takes that off the bar).
@@ -2642,6 +2668,19 @@ impl App {
                 matches!(id, PillId::Settings | PillId::SettingsStats)
             });
         }
+        // The gear grown into its moments: the same rule over what it covers
+        // (a live pill too — its glyphs would land on the row).
+        if self.moments_row_out() && self.moments_row_rect().w > 0.5 {
+            clear_under(&mut pills, self.moments_row_rect(), |id| {
+                matches!(id, PillId::Settings | PillId::SettingsStats | PillId::Moment)
+            });
+        }
+        // …and a live pill's words, open over what stands after the strip.
+        if let Some(spill) = self.moments_live_spill() {
+            clear_under(&mut pills, spill, |id| {
+                matches!(id, PillId::Settings | PillId::SettingsStats | PillId::Moment | PillId::Live(_))
+            });
+        }
         if self.clip_covering() {
             clear_under(&mut pills, self.clip_rect(), |id| {
                 matches!(
@@ -2821,7 +2860,7 @@ impl App {
     }
 
     pub(crate) fn options_left_start(&self) -> f32 {
-        EDGE_PAD + self.options_pill_h() + OPTION_GAP + self.power_room() + self.timer_pill_room()
+        EDGE_PAD + self.options_pill_h() + OPTION_GAP + self.power_room() + self.moments_live_room() + self.timer_pill_room()
     }
 
     /// The clock pill's current left edge — where it is RIGHT NOW, mid-date-
@@ -4154,6 +4193,21 @@ impl App {
             }
             if pill.id == PillId::Timer {
                 self.push_timer_pill(scene, pill.rect);
+                continue;
+            }
+            // The gear grown into its moments draws the whole row; the row's
+            // own pill is only for the hand. The first live pill draws the strip.
+            if pill.id == PillId::Settings && self.moments_row_out() {
+                self.push_moment_row(scene, pill.rect, GLYPH_GEAR);
+                continue;
+            }
+            if pill.id == PillId::Moment {
+                continue;
+            }
+            if let PillId::Live(i) = pill.id {
+                if i == 0 {
+                    self.push_live_strip(scene);
+                }
                 continue;
             }
             // The clipboard box draws itself (slides out from behind the small
@@ -5700,6 +5754,7 @@ impl App {
                     self.update_clip_reveal(); // collapse the clipboard's peek
                     self.card_banner_check(); // and the card hung under its pill
                     self.update_stats_reveal(); // and the gear's stats child
+                    self.moments_on_hover(); // the gear's moments: held no more, a live pill shut
                                                // The playing box ends with the visit, like every other box
                                                // on this bar — it stays for as long as the hand is on the
                                                // surface (§2) and folds away when it leaves.
@@ -6029,6 +6084,7 @@ impl App {
         self.update_notif_reveal();
         self.update_clip_reveal();
         self.update_stats_reveal();
+        self.moments_on_hover();
         self.update_cava_reveal();
         // (The task pill's chips light under the pointer: a move on it redraws.)
         let on_task = self.update_task_hover()
@@ -6081,6 +6137,12 @@ impl App {
         }
         if id == PillId::Timer {
             return self.timer_pill_reachable();
+        }
+        if id == PillId::Moment {
+            return self.moments_row_out();
+        }
+        if let PillId::Live(i) = id {
+            return self.live_reachable(i);
         }
         if self.pin_rests(id) {
             return true;
@@ -7199,6 +7261,8 @@ impl App {
             Some(id @ (PillId::Capture | PillId::CaptureCtl(_))) => self.capture_pill_click(id),
             Some(id @ (PillId::TermPill | PillId::TermTab(_) | PillId::TermTabClose(_))) => self.term_pill_click(id),
             Some(PillId::Timer) => self.timer_pill_click(),
+            Some(PillId::Moment) => self.moment_click(),
+            Some(PillId::Live(i)) => self.live_click(i),
             // Clicking the clipboard element pastes the current clip into the
             // focused window. Both ids resolve here because the box overlaps the
             // small pill at rest (a scrollable history box will split these in a

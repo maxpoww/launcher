@@ -210,7 +210,7 @@ impl App {
     /// Where the round pill stands: right of the gear, after the power key's
     /// pills as far as they are there.
     fn capture_pill_x(&self) -> f32 {
-        EDGE_PAD + self.options_pill_h() + OPTION_GAP + self.power_room()
+        EDGE_PAD + self.options_pill_h() + OPTION_GAP + self.power_room() + self.moments_live_room()
     }
 
     /// Each child's whole width: its words and the pill's air at their ends.

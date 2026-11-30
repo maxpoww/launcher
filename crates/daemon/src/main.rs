@@ -178,6 +178,7 @@ mod screencopy;
 mod stage;
 mod state;
 mod module_box;
+mod moments;
 mod stats;
 mod surface;
 mod sys;
@@ -1152,6 +1153,7 @@ fn main() -> anyhow::Result<()> {
         module_shown: None,
         module_debug: None,
         stats: stats::StatsState::default(),
+        moments: moments::Moments::default(),
         gear: gear::GearState::default(),
         gear_host: None,
         sunset_acted: false,
@@ -2729,6 +2731,8 @@ pub struct App {
     /// The settings gear's hover child: CPU/RAM/DISK/BATTERY sliding out from
     /// behind it, the clipboard peek mirrored (see `stats.rs`).
     stats: stats::StatsState,
+    /// The gear's moments and live pills (`moments.rs`).
+    moments: moments::Moments,
     /// The gear box's pages with content (Wi-Fi, Bluetooth) — see `gear.rs`.
     gear: gear::GearState,
     /// The gear page the CONTROL PANEL hosts as its open setting (Wi-Fi,
@@ -4986,6 +4990,8 @@ impl App {
         self.brain = Some(ctx);
         // The lock screen's strip, while one is up (`stats.rs`).
         self.lock_pills_tick();
+        // What changed, said by the gear (`moments.rs`).
+        self.moments_observe();
         if printing_changed {
             self.printers_page_follow();
         }

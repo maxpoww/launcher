@@ -2655,5 +2655,16 @@
  "Other devices can find this computer at any time": "Otros dispositivos pueden encontrar esta computadora en cualquier momento",
  "Other devices find this computer for 3 minutes after this page opens": "Otros dispositivos encuentran esta computadora durante 3 minutos después de abrir esta página",
  "Pause while switching": "Pausar al cambiar",
- "Music waits a moment as the sound moves to another output, so nothing is lost": "La música espera un momento mientras el sonido pasa a otra salida, para no perder nada"
+ "Music waits a moment as the sound moves to another output, so nothing is lost": "La música espera un momento mientras el sonido pasa a otra salida, para no perder nada",
+ "Charging · {pct}%": "Cargando · {pct}%",
+ "Battery {pct}%": "Batería {pct}%",
+ "Battery {pct}% · sleeping soon": "Batería {pct}% · se suspende pronto",
+ "Memory {pct}%": "Memoria {pct}%",
+ "CPU {pct}%": "CPU {pct}%",
+ "Disk {pct}%": "Disco {pct}%",
+ "{name} · lost": "{name} · perdida",
+ "Charged · 100%": "Cargada · 100%",
+ "On battery · {pct}%": "Con batería · {pct}%",
+ "CPU back to {pct}%": "CPU de vuelta a {pct}%",
+ "Memory back to {pct}%": "Memoria de vuelta a {pct}%"
 }

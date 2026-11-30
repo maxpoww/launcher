@@ -1,0 +1,1624 @@
+//! THE GEAR'S MOMENTS (Max, 2026-11-29/30: "i want individual pills for each
+//! of the items on the gear, so each one can take the place of the gear in
+//! different cases… BT connect = the pill of the gear mutates into the BT one,
+//! showing the state… stays for a couple of seconds and then vanishes"; then
+//! "more always-on pills… the battery during charge, to see the percentage…
+//! the cpu overloaded, it can stay until it is resolved"; then "build it… the
+//! animations have to be perfect and satisfying… more than one triggered at
+//! the same time"). The study: Claude Doc "Gear moments: study"; the mockup the
+//! motion was tuned in: artifact 8zTkEbTpZQaJuZHwzoWHzP.
+//!
+//! THREE KINDS, ONE MATERIAL — the readout's own pills:
+//!
+//! - A **moment** (something just happened: headphones on, the Wi-Fi joined)
+//!   is the gear's own pill grown into that reading's open slot for a few
+//!   seconds: the gear's symbol leaves on the front half of the bar's one
+//!   tempo, the reading's comes in on the back half, then its words open as a
+//!   slot of the readout opens (95 % in 120 ms) — and all of it back again.
+//! - A **warning** is a moment in the bell's alarm ground: its colour at 33 %
+//!   with a soft glow (the battery at its end beating, as the bell does).
+//! - A **live pill** (what goes on for a while: charging, the CPU overloaded,
+//!   memory nearly full, the network lost) arrives as a moment, then SETTLES
+//!   beside the gear — sliding out from behind it as the readout does — and
+//!   stands there as a slot of a strip of its own, symbol and figure, until
+//!   it is over; a change or its end is said in place, in its own words, and
+//!   it goes back behind the gear. At most two at once.
+//!
+//! Several arriving together share ONE row out of the gear, up to three,
+//! 60 ms apart (the window controls' stagger), the most important nearest
+//! the gear; they leave outermost first.
+//!
+//! UNDER THE HAND. The gear's circle is always the gear: the pointer on it and
+//! the row folds (the live ones settling) while the readout slides out with
+//! the first one's slot open — nothing is lost and the gear works as it always
+//! does. On a moment's words it holds (its clock stops; at least a second more
+//! once the hand leaves), and a click opens its page in the gear's box. On a
+//! live pill, resting 300 ms opens its words as a reading's slot does; a click
+//! opens its page.
+//!
+//! THE LAWS. §2 The Still Bar: a moment that only confirms waits while the
+//! pointer is on the bar, and nothing beside the gear comes, goes or moves
+//! under it. §7 In Front of the User: with the bar concealed (full screen, a
+//! game) confirmations are dropped and warnings wait; Do not disturb drops
+//! confirmations. A confirmation that cannot play within 5 s is dropped, never
+//! replayed. What a moment covers leaves the bar while covered, as under the
+//! readout (`options_pills`: a fade would put its glyph over the cover).
+
+use std::time::{Duration, Instant};
+
+use calloop::timer::{TimeoutAction, Timer};
+
+use crate::animation::{ease_toward, lerp, settle_t, MORPH_RATE};
+use crate::content::{Label, Rect, RectInst, Scene, ShadowInst};
+use crate::gear::PageKind;
+use crate::i18n::{fill, tr};
+use crate::options::{push_neumorph, PillId, EDGE_PAD, LINE_PX, NERD, PILL_MARGIN_Y};
+use crate::stats::{
+    pastel, stats_lit_wash, words_off, Face, Signal, CLOSE_RATE, ICON_PX, OPEN_AFTER, OPEN_RATE, READING_GAP,
+    READING_PAD, SLOT_AIR, STRIP_PAD, VALUE_PX,
+};
+use crate::App;
+
+/// Arrivals together come out this far apart (the window controls' stagger).
+const STAGGER: Duration = Duration::from_millis(60);
+/// A confirmation that could not play in this long is dropped (§7: never
+/// replayed). One waiting for the hand to leave the bar is not.
+const STALE: Duration = Duration::from_secs(5);
+/// How long a live pill says a change or its end in place.
+const SAID: Duration = Duration::from_millis(1600);
+/// What the hand leaving a held moment gives it, at least.
+const RESUME_MIN: Duration = Duration::from_secs(1);
+/// One row out of the gear holds this many; more wait their turn.
+const ROW_MAX: usize = 3;
+/// Live pills standing beside the gear at once.
+const LIVE_MAX: usize = 2;
+/// The network down this long is "lost" (a blink is not).
+const NET_DOWN_HOLD: Duration = Duration::from_secs(2);
+/// The CPU at this or more for this long is overloaded…
+const LOAD_PCT: f32 = 90.0;
+const LOAD_AFTER: Duration = Duration::from_secs(60);
+/// …and has eased once under this for this long.
+const LOAD_EASED_PCT: f32 = 60.0;
+const LOAD_EASED_AFTER: Duration = Duration::from_secs(10);
+/// Memory at this or more for this long is nearly full; under the second, it eased.
+const MEM_PCT: f32 = 90.0;
+const MEM_AFTER: Duration = Duration::from_secs(10);
+const MEM_EASED_PCT: f32 = 85.0;
+/// The home disk crossing this is nearly full (said once a run).
+const DISK_PCT: f32 = 90.0;
+/// Headphones at or under this (said once a connection).
+const BUDS_LOW: u8 = 10;
+/// The battery's beat, as the bell's (`battery.rs`).
+const BEAT: f32 = 2.0;
+/// The bell's alarm ground (`notif.rs` `push_notif_mute`): the colour's
+/// strength over the wash, its fill alpha, its glow — and the battery's. A
+/// little softer than the bell's 0.33: on a long pill that much read muddy.
+const ALARM_MIX: f32 = 0.25;
+const ALARM_FILL: f32 = 0.72;
+const ALARM_GLOW: f32 = 0.22;
+const BEAT_MIX: f32 = 0.55;
+const BEAT_FILL: f32 = 0.78;
+const BEAT_GLOW: f32 = 0.30;
+
+/// What can make the gear speak, by rank (the study's table).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Moment {
+    BatteryOut,
+    MemFull,
+    NetLost,
+    BatteryLow,
+    DiskFull,
+    Load,
+    BudsLow,
+    Connected,
+    Joined,
+    ChargerIn,
+}
+
+impl Moment {
+    const ALL: [Moment; 10] = [
+        Moment::BatteryOut,
+        Moment::MemFull,
+        Moment::NetLost,
+        Moment::BatteryLow,
+        Moment::DiskFull,
+        Moment::Load,
+        Moment::BudsLow,
+        Moment::Connected,
+        Moment::Joined,
+        Moment::ChargerIn,
+    ];
+
+    fn rank(self) -> u8 {
+        match self {
+            Moment::BatteryOut => 1,
+            Moment::MemFull => 3,
+            Moment::NetLost => 4,
+            Moment::BatteryLow => 5,
+            Moment::DiskFull => 7,
+            Moment::Load => 8,
+            Moment::BudsLow => 9,
+            Moment::Connected => 10,
+            Moment::Joined => 11,
+            Moment::ChargerIn => 12,
+        }
+    }
+
+    /// A warning (as opposed to a confirmation of what you did or expected).
+    fn warns(self) -> bool {
+        !matches!(self, Moment::Connected | Moment::Joined | Moment::ChargerIn)
+    }
+
+    /// How long it stays open in the gear.
+    fn hold(self) -> Duration {
+        Duration::from_millis(match self {
+            Moment::DiskFull => 6000,
+            Moment::BudsLow => 4000,
+            Moment::Connected | Moment::BatteryOut => 3000,
+            Moment::Joined => 2500,
+            Moment::ChargerIn => 2200,
+            Moment::MemFull | Moment::NetLost | Moment::BatteryLow | Moment::Load => 2600,
+        })
+    }
+
+    /// The live pill it settles into, if it is one that goes on.
+    fn live(self) -> Option<Live> {
+        match self {
+            Moment::BatteryOut | Moment::BatteryLow | Moment::ChargerIn => Some(Live::Bat),
+            Moment::MemFull => Some(Live::Ram),
+            Moment::NetLost => Some(Live::Net),
+            Moment::Load => Some(Live::Cpu),
+            Moment::DiskFull | Moment::BudsLow | Moment::Connected | Moment::Joined => None,
+        }
+    }
+
+    /// The reading (and the page) it is about.
+    fn kind(self) -> PageKind {
+        match self {
+            Moment::BatteryOut | Moment::BatteryLow | Moment::ChargerIn => PageKind::Battery,
+            Moment::MemFull => PageKind::Ram,
+            Moment::NetLost | Moment::Joined => PageKind::Net,
+            Moment::DiskFull => PageKind::Disk,
+            Moment::Load => PageKind::Cpu,
+            Moment::BudsLow | Moment::Connected => PageKind::Bt,
+        }
+    }
+
+    fn signal(self) -> Signal {
+        match self {
+            Moment::BatteryOut | Moment::MemFull | Moment::NetLost | Moment::DiskFull => Signal::Red,
+            Moment::BatteryLow | Moment::Load | Moment::BudsLow => Signal::Yellow,
+            Moment::Connected | Moment::Joined | Moment::ChargerIn => Signal::Blue,
+        }
+    }
+
+    /// Its name for `debug-gear moment <name>` and the log.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Moment::BatteryOut => "battery-out",
+            Moment::MemFull => "memory",
+            Moment::NetLost => "net-lost",
+            Moment::BatteryLow => "battery-low",
+            Moment::DiskFull => "disk",
+            Moment::Load => "cpu",
+            Moment::BudsLow => "buds-low",
+            Moment::Connected => "connected",
+            Moment::Joined => "joined",
+            Moment::ChargerIn => "charger",
+        }
+    }
+}
+
+/// The live pills: what goes on for a while.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Live {
+    Bat,
+    Cpu,
+    Ram,
+    Net,
+}
+
+impl Live {
+    const ALL: [Live; 4] = [Live::Bat, Live::Cpu, Live::Ram, Live::Net];
+
+    fn kind(self) -> PageKind {
+        match self {
+            Live::Bat => PageKind::Battery,
+            Live::Cpu => PageKind::Cpu,
+            Live::Ram => PageKind::Ram,
+            Live::Net => PageKind::Net,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Live::Bat => "battery",
+            Live::Cpu => "cpu",
+            Live::Ram => "memory",
+            Live::Net => "network",
+        }
+    }
+}
+
+/// What a moment or a live pill shows: the reading's symbol, its colour, and
+/// its words (and, for a live pill, its figure).
+#[derive(Debug, Clone, PartialEq)]
+struct Look {
+    glyph: &'static str,
+    scale: f32,
+    ink: f32,
+    signal: Option<Signal>,
+    beat: bool,
+    rank: u8,
+    /// A live pill's figure ("64%"); empty: its symbol alone, a round pill.
+    short: String,
+    words: String,
+}
+
+impl Look {
+    fn of(face: &Face, signal: Option<Signal>, rank: u8, short: String, words: String) -> Self {
+        Self { glyph: face.glyph, scale: face.scale, ink: face.ink, signal, beat: false, rank, short, words }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Leave {
+    Fold,
+    Settle,
+}
+
+/// A moment in the row out of the gear.
+#[derive(Debug)]
+struct Item {
+    id: Moment,
+    enter_at: Instant,
+    /// Its place in the row, 0 (none) → 1; its words, 0 → 1.
+    p: f32,
+    g: f32,
+    opened_at: Option<Instant>,
+    /// Time the hand held it (its clock stopped).
+    paused: Duration,
+    pin_at: Option<Instant>,
+    leaving: Option<(Leave, Instant)>,
+    settled: bool,
+    look: Look,
+    words_w: f32,
+    measured: String,
+}
+
+/// A live pill beside the gear.
+#[derive(Debug)]
+struct Slot {
+    key: Live,
+    born: Instant,
+    look: Look,
+    /// Its place in the strip, 0 → 1, and whether it is wanted there.
+    q: f32,
+    on: bool,
+    /// Its words open under a resting hand (`g`), or saying a change or its
+    /// end (`sh`, until `said_until`).
+    g: f32,
+    open: bool,
+    sh: f32,
+    said_until: Option<Instant>,
+    ending: bool,
+    short_w: f32,
+    long_w: f32,
+    measured: (String, String),
+}
+
+/// What the Brain said last, as far as moments care.
+#[derive(Debug, Clone, Default)]
+struct Facts {
+    bt_n: usize,
+    bt_dev: String,
+    bt_bat: Option<u8>,
+    link_up: bool,
+    charging: bool,
+    bat: Option<u8>,
+    cpu: f32,
+    ram: f32,
+    disk: Option<f32>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Moments {
+    row: Vec<Item>,
+    /// Arrivals not out yet: what, since when, and whether one has waited for
+    /// the hand to leave the bar (that one is not dropped as stale).
+    pending: Vec<(Moment, Instant, bool)>,
+    live: Vec<Slot>,
+    /// The live strip out from behind the gear, 0 → 1.
+    l: f32,
+    /// The hand took the gear back: the row is going.
+    handed: bool,
+    /// The hand on a moment's words: its clock stopped.
+    pinned: bool,
+    prev: Option<Facts>,
+    down_since: Option<Instant>,
+    net_lost: bool,
+    hi_since: Option<Instant>,
+    lo_since: Option<Instant>,
+    load: bool,
+    mem_since: Option<Instant>,
+    mem: bool,
+    disk_said: bool,
+    buds_said: bool,
+    /// The network last joined, for "lost".
+    last_net: Option<String>,
+    /// `debug-gear moment …`: live states stood up by hand (the rig has no
+    /// battery, no load), and the figure they show.
+    forced: Vec<(Live, u8)>,
+    /// The live pill the hand rests on, and since when.
+    rest: Option<(usize, Instant)>,
+    last: Option<Instant>,
+    frame_pending: bool,
+    wake_pending: bool,
+}
+
+fn back(v: f32) -> f32 {
+    ((v - 0.5) * 2.0).clamp(0.0, 1.0)
+}
+
+fn front(v: f32) -> f32 {
+    (v * 2.0 - 1.0).clamp(0.0, 1.0)
+}
+
+/// The battery's beat, 0.35 → 1, as the bell breathes (`battery.rs`).
+fn beat(now: Instant) -> f32 {
+    thread_local! { static ZERO: Instant = Instant::now(); }
+    let t = ZERO.with(|z| now.duration_since(*z).as_secs_f32());
+    let phase = (t / BEAT).fract();
+    let tri = 1.0 - (phase * 2.0 - 1.0).abs();
+    0.35 + 0.65 * (tri * tri * (3.0 - 2.0 * tri))
+}
+
+impl App {
+    // --- what happened ------------------------------------------------------------
+
+    fn moment_facts(&self) -> Option<Facts> {
+        let ctx = self.brain.as_ref()?;
+        let m = &ctx.metrics;
+        let bt = &ctx.bluetooth;
+        Some(Facts {
+            bt_n: if bt.present && bt.powered { bt.connected } else { 0 },
+            bt_dev: bt.device.clone(),
+            bt_bat: bt.battery.or_else(|| self.stats_pods_battery()),
+            link_up: ctx.network.link != options_engine::NetworkLink::Down,
+            charging: m.is_charging,
+            bat: m.battery_pct,
+            cpu: m.cpu_usage_pct,
+            ram: m.ram_usage_pct,
+            disk: m.disk_usage_pct,
+        })
+    }
+
+    /// A fresh snapshot from the Brain: what changed, said.
+    pub(crate) fn moments_observe(&mut self) {
+        let Some(f) = self.moment_facts() else {
+            return;
+        };
+        let now = Instant::now();
+        if f.link_up {
+            if let Some(name) = self.stats_net_name() {
+                self.moments.last_net = Some(name);
+            }
+        }
+        let Some(p) = self.moments.prev.replace(f.clone()) else {
+            // The first snapshot: what is already going on stands beside the
+            // gear without an arrival (the dock starting with the charger in).
+            self.moments_seed(&f, now);
+            return;
+        };
+        let mut said: Vec<Moment> = Vec::new();
+        // Headphones (anything connected) on; at their end once.
+        if f.bt_n > 0 && (p.bt_n == 0 || f.bt_dev != p.bt_dev) {
+            said.push(Moment::Connected);
+            self.moments.buds_said = false;
+        }
+        if f.bt_n > 0 && f.bt_bat.is_some_and(|b| b <= BUDS_LOW) && !self.moments.buds_said {
+            self.moments.buds_said = true;
+            said.push(Moment::BudsLow);
+        }
+        // The network: lost once down a moment; joined when up after down.
+        if f.link_up {
+            if !p.link_up && !self.moments.net_lost {
+                said.push(Moment::Joined);
+            }
+            self.moments.down_since = None;
+            self.moments.net_lost = false;
+        } else {
+            let since = *self.moments.down_since.get_or_insert(now);
+            if !self.moments.net_lost && now.duration_since(since) >= NET_DOWN_HOLD {
+                self.moments.net_lost = true;
+                said.push(Moment::NetLost);
+            }
+        }
+        // The charger.
+        if f.charging && !p.charging {
+            said.push(Moment::ChargerIn);
+        }
+        // The battery running down (the bell's ladder's own rungs).
+        if let (Some(b), Some(pb)) = (f.bat, p.bat) {
+            if !f.charging {
+                if b <= crate::battery::SLEEP_PCT && pb > crate::battery::SLEEP_PCT {
+                    said.push(Moment::BatteryOut);
+                } else if b <= crate::battery::LOW_PCT && pb > crate::battery::LOW_PCT {
+                    said.push(Moment::BatteryLow);
+                }
+            }
+        }
+        // The CPU overloaded: long, not a burst.
+        if f.cpu >= LOAD_PCT {
+            let since = *self.moments.hi_since.get_or_insert(now);
+            self.moments.lo_since = None;
+            if !self.moments.load && now.duration_since(since) >= LOAD_AFTER && !self.options_hidden {
+                self.moments.load = true;
+                said.push(Moment::Load);
+            }
+        } else {
+            self.moments.hi_since = None;
+            if self.moments.load && f.cpu < LOAD_EASED_PCT {
+                let since = *self.moments.lo_since.get_or_insert(now);
+                if now.duration_since(since) >= LOAD_EASED_AFTER {
+                    self.moments.load = false;
+                    self.moments.lo_since = None;
+                }
+            } else {
+                self.moments.lo_since = None;
+            }
+        }
+        // Memory nearly full.
+        if f.ram >= MEM_PCT {
+            let since = *self.moments.mem_since.get_or_insert(now);
+            if !self.moments.mem && now.duration_since(since) >= MEM_AFTER {
+                self.moments.mem = true;
+                said.push(Moment::MemFull);
+            }
+        } else {
+            self.moments.mem_since = None;
+            if self.moments.mem && f.ram < MEM_EASED_PCT {
+                self.moments.mem = false;
+            }
+        }
+        // The disk crossing nearly full.
+        if f.disk.is_some_and(|d| d >= DISK_PCT) && p.disk.is_some_and(|d| d < DISK_PCT) && !self.moments.disk_said {
+            self.moments.disk_said = true;
+            said.push(Moment::DiskFull);
+        }
+        for id in said {
+            self.moment_arrives(id);
+        }
+        // The live pills follow what they show (a figure going up, an end).
+        self.schedule_moments_frame();
+    }
+
+    /// What already goes on when the dock starts: there, without an arrival.
+    fn moments_seed(&mut self, f: &Facts, now: Instant) {
+        if !f.link_up {
+            self.moments.net_lost = true;
+            self.moments.down_since = Some(now);
+        }
+        if f.ram >= MEM_PCT {
+            self.moments.mem = true;
+        }
+        for key in Live::ALL {
+            if let Some(look) = self.moment_live_look(key) {
+                self.moments.live.push(Slot::new(key, look, now, true));
+            }
+        }
+        if !self.moments.live.is_empty() {
+            self.moments.l = 1.0;
+            self.moments_measure();
+            self.sync_options_input();
+            self.draw_options();
+        }
+    }
+
+    /// `debug-gear moment <name>` (the rig has no battery, no load): a moment
+    /// set off by hand; for a live one its state stood up (again: ended).
+    pub(crate) fn moments_debug(&mut self, arg: &str) -> String {
+        let (name, pct) = arg.split_once(' ').unwrap_or((arg, ""));
+        let pct: Option<u8> = pct.trim().parse().ok();
+        let Some(id) = Moment::ALL.into_iter().find(|m| m.name() == name) else {
+            let names: Vec<&str> = Moment::ALL.iter().map(|m| m.name()).collect();
+            return format!("moments: {}", names.join(" "));
+        };
+        if let Some(key) = id.live() {
+            if let Some(i) = self.moments.forced.iter().position(|(k, _)| *k == key) {
+                self.moments.forced.remove(i);
+                self.schedule_moments_frame();
+                return format!("{}: ended", key.name());
+            }
+            let figure = pct.unwrap_or(match id {
+                Moment::BatteryOut => 6,
+                Moment::BatteryLow => 10,
+                Moment::ChargerIn => 64,
+                Moment::MemFull => 92,
+                Moment::Load => 98,
+                _ => 0,
+            });
+            self.moments.forced.push((key, figure));
+        }
+        self.moment_arrives(id);
+        format!("{}: arrives", id.name())
+    }
+
+    /// `debug-gear moment-figure <n>`: what a forced live pill shows changes
+    /// (the charge climbing).
+    pub(crate) fn moments_debug_figure(&mut self, n: u8) -> String {
+        for (_, f) in &mut self.moments.forced {
+            *f = n;
+        }
+        self.schedule_moments_frame();
+        format!("figure {n}")
+    }
+
+    fn forced(&self, key: Live) -> Option<u8> {
+        self.moments.forced.iter().find(|(k, _)| *k == key).map(|(_, f)| *f)
+    }
+
+    /// Whether any moment is out, waiting or standing (the network's name is
+    /// asked meanwhile).
+    pub(crate) fn moments_busy(&self) -> bool {
+        !self.moments.row.is_empty() || !self.moments.pending.is_empty() || !self.moments.live.is_empty()
+    }
+
+    // --- what each shows ---------------------------------------------------------
+
+    fn face_or(&self, kind: PageKind) -> Option<Face> {
+        self.stats_face(kind)
+    }
+
+    /// A moment as it shows in the gear.
+    fn moment_look(&self, id: Moment) -> Option<Look> {
+        let kind = id.kind();
+        let face = self.face_or(kind)?;
+        let rank = id.rank();
+        let sig = Some(id.signal());
+        let words = match id {
+            Moment::Connected | Moment::BudsLow | Moment::Joined => face.hover.clone(),
+            Moment::NetLost => self.lost_words(),
+            Moment::ChargerIn => fill(tr("Charging · {pct}%"), &[("pct", &self.moment_bat())]),
+            Moment::BatteryLow => fill(tr("Battery {pct}%"), &[("pct", &self.moment_bat())]),
+            Moment::BatteryOut => fill(tr("Battery {pct}% · sleeping soon"), &[("pct", &self.moment_bat())]),
+            Moment::MemFull => fill(tr("Memory {pct}%"), &[("pct", &self.moment_ram())]),
+            Moment::Load => fill(tr("CPU {pct}%"), &[("pct", &self.moment_cpu())]),
+            Moment::DiskFull => fill(tr("Disk {pct}%"), &[("pct", &face.value.trim_end_matches('%').to_owned())]),
+        };
+        let mut look = Look::of(&face, sig, rank, String::new(), words);
+        if let Some(key) = id.live() {
+            // A live arrival shows what its pill will (the battery's symbol
+            // at its state, the figure as it will read).
+            if let Some(l) = self.moment_live_look(key) {
+                look.glyph = l.glyph;
+                look.scale = l.scale;
+                look.ink = l.ink;
+            }
+        }
+        look.beat = id == Moment::BatteryOut;
+        Some(look)
+    }
+
+    fn lost_words(&self) -> String {
+        match &self.moments.last_net {
+            Some(name) => fill(tr("{name} · lost"), &[("name", name)]),
+            None => tr("Disconnected").to_owned(),
+        }
+    }
+
+    fn moment_bat(&self) -> u8 {
+        self.forced(Live::Bat)
+            .or_else(|| self.brain.as_ref().and_then(|c| c.metrics.battery_pct))
+            .unwrap_or(0)
+    }
+
+    fn moment_cpu(&self) -> u8 {
+        self.forced(Live::Cpu)
+            .unwrap_or_else(|| self.brain.as_ref().map_or(0, |c| c.metrics.cpu_usage_pct.round() as u8))
+    }
+
+    fn moment_ram(&self) -> u8 {
+        self.forced(Live::Ram)
+            .unwrap_or_else(|| self.brain.as_ref().map_or(0, |c| c.metrics.ram_usage_pct.round() as u8))
+    }
+
+    /// A live pill while its state goes on; `None`: it is over.
+    fn moment_live_look(&self, key: Live) -> Option<Look> {
+        let face = self.face_or(key.kind())?;
+        let forced = self.forced(key);
+        match key {
+            Live::Bat => {
+                let ctx = self.brain.as_ref();
+                let charging = forced.map_or_else(|| ctx.is_some_and(|c| c.metrics.is_charging), |f| f > crate::battery::LOW_PCT);
+                let pct = self.moment_bat();
+                let short = format!("{pct}%");
+                if charging && pct < 100 {
+                    // (The charging bolt: the face says so once the Brain does;
+                    // forced in the rig, the face is the plain battery.)
+                    return Some(Look::of(&face, Some(Signal::Blue), 12, short, fill(tr("Charging · {pct}%"), &[("pct", &pct)])));
+                }
+                if !charging && pct <= crate::battery::SLEEP_PCT {
+                    let mut l = Look::of(&face, Some(Signal::Red), 1, short, fill(tr("Battery {pct}% · sleeping soon"), &[("pct", &pct)]));
+                    l.beat = true;
+                    return Some(l);
+                }
+                if !charging && pct <= crate::battery::LOW_PCT {
+                    return Some(Look::of(&face, Some(Signal::Yellow), 5, short, fill(tr("Battery {pct}%"), &[("pct", &pct)])));
+                }
+                None
+            }
+            Live::Cpu => {
+                if forced.is_none() && !self.moments.load {
+                    return None;
+                }
+                let pct = self.moment_cpu();
+                Some(Look::of(&face, Some(Signal::Yellow), 8, format!("{pct}%"), fill(tr("CPU {pct}%"), &[("pct", &pct)])))
+            }
+            Live::Ram => {
+                if forced.is_none() && !self.moments.mem {
+                    return None;
+                }
+                let pct = self.moment_ram();
+                Some(Look::of(&face, Some(Signal::Red), 3, format!("{pct}%"), fill(tr("Memory {pct}%"), &[("pct", &pct)])))
+            }
+            Live::Net => {
+                if forced.is_none() && !self.moments.net_lost {
+                    return None;
+                }
+                Some(Look::of(&face, Some(Signal::Red), 4, String::new(), self.lost_words()))
+            }
+        }
+    }
+
+    /// What a live pill says as it ends.
+    fn moment_end_look(&self, key: Live, was: &Look) -> Look {
+        let face = self.face_or(key.kind());
+        let mut look = was.clone();
+        look.beat = false;
+        if let Some(face) = &face {
+            look.glyph = face.glyph;
+            look.scale = face.scale;
+            look.ink = face.ink;
+        }
+        match key {
+            Live::Bat => {
+                let pct = self.moment_bat();
+                look.short = format!("{pct}%");
+                if pct >= 100 {
+                    look.signal = Some(Signal::Blue);
+                    look.words = tr("Charged · 100%").to_owned();
+                } else {
+                    look.signal = Some(if pct <= 40 { Signal::Yellow } else { Signal::Green });
+                    look.words = fill(tr("On battery · {pct}%"), &[("pct", &pct)]);
+                }
+            }
+            Live::Cpu => {
+                let pct = self.moment_cpu();
+                look.signal = Some(Signal::Green);
+                look.short = format!("{pct}%");
+                look.words = fill(tr("CPU back to {pct}%"), &[("pct", &pct)]);
+            }
+            Live::Ram => {
+                let pct = self.moment_ram();
+                look.signal = Some(Signal::Green);
+                look.short = format!("{pct}%");
+                look.words = fill(tr("Memory back to {pct}%"), &[("pct", &pct)]);
+            }
+            Live::Net => {
+                look.signal = Some(Signal::Blue);
+                look.short = String::new();
+                look.words = face.map_or_else(|| tr("Connected").to_owned(), |f| f.hover);
+            }
+        }
+        look
+    }
+
+    // --- arrivals and the row ----------------------------------------------------
+
+    fn moment_absorbed(&self) -> bool {
+        self.options_hidden
+    }
+
+    /// The hand anywhere on the bar's surface (its boxes too).
+    fn moment_hand_on_bar(&self) -> bool {
+        !self.options_hidden && self.options_ptr.is_some()
+    }
+
+    fn moment_readout_out(&self) -> bool {
+        self.stats.reveal || self.stats.open || self.stats.t > 0.01 || self.stats_open_t() > 0.01
+    }
+
+    fn moment_arrives(&mut self, id: Moment) {
+        let now = Instant::now();
+        if !id.warns() && (self.moment_absorbed() || self.notif_muted()) {
+            tracing::info!("moments: {} dropped ({})", id.name(), if self.moment_absorbed() { "full screen" } else { "do not disturb" });
+            return;
+        }
+        // Already standing beside the gear: said there, in place.
+        if let Some(key) = id.live() {
+            if self.moments.live.iter().any(|s| s.key == key && !s.ending) {
+                self.schedule_moments_frame();
+                return;
+            }
+        }
+        if let Some(it) = self.moments.row.iter_mut().find(|it| it.id == id && it.leaving.is_none()) {
+            if it.opened_at.is_some() {
+                it.opened_at = Some(now);
+                it.paused = Duration::ZERO;
+            }
+            self.schedule_moments_frame();
+            return;
+        }
+        if let Some(q) = self.moments.pending.iter_mut().find(|(m, _, _)| *m == id) {
+            q.1 = now;
+        } else {
+            self.moments.pending.push((id, now, false));
+        }
+        self.stats_net_ask();
+        self.schedule_moments_frame();
+    }
+
+    /// Whether a waiting arrival may come out now (and note the one waiting
+    /// for the hand: it is not dropped as stale).
+    fn moment_may(&mut self, i: usize) -> bool {
+        let id = self.moments.pending[i].0;
+        if self.moment_absorbed() && id.rank() != 1 {
+            return false;
+        }
+        if !id.warns() && self.moment_hand_on_bar() {
+            self.moments.pending[i].2 = true;
+            return false;
+        }
+        true
+    }
+
+    fn moments_schedule(&mut self, now: Instant) {
+        // Confirmations that could not play in time: dropped, never replayed.
+        self.moments.pending.retain(|(id, at, waited)| {
+            let stale = !id.warns() && !*waited && now.duration_since(*at) > STALE;
+            if stale {
+                tracing::info!("moments: {} dropped, could not play within 5 s", id.name());
+            }
+            !stale
+        });
+        let mut ready: Vec<usize> = (0..self.moments.pending.len()).filter(|&i| self.moment_may(i)).collect();
+        if ready.is_empty() {
+            return;
+        }
+        ready.sort_by_key(|&i| (self.moments.pending[i].0.rank(), self.moments.pending[i].1));
+        let active = self.moments.row.iter().filter(|it| it.leaving.is_none()).count();
+        let joining = !self.moments.row.is_empty() && !self.moments.handed;
+        if !joining && (!self.moments.row.is_empty() || self.moment_readout_out()) {
+            return;
+        }
+        let room = if joining { ROW_MAX.saturating_sub(active) } else { ROW_MAX };
+        let mut at = self.moments.row.iter().map(|it| it.enter_at + STAGGER).max().unwrap_or(now).max(now);
+        let take: Vec<Moment> = ready.into_iter().take(room).map(|i| self.moments.pending[i].0).collect();
+        for id in take {
+            self.moments.pending.retain(|(m, _, _)| *m != id);
+            let Some(look) = self.moment_look(id) else {
+                continue;
+            };
+            tracing::info!("moments: {} {}", id.name(), if joining { "joins the row" } else { "out of the gear" });
+            self.moments.row.push(Item {
+                id,
+                enter_at: at,
+                p: 0.0,
+                g: 0.0,
+                opened_at: None,
+                paused: Duration::ZERO,
+                pin_at: None,
+                leaving: None,
+                settled: false,
+                look,
+                words_w: 0.0,
+                measured: String::new(),
+            });
+            at += STAGGER;
+        }
+        self.moments_measure();
+    }
+
+    fn moment_leave(it: &mut Item, at: Instant) {
+        if it.leaving.is_none() {
+            it.leaving = Some((if it.id.live().is_some() { Leave::Settle } else { Leave::Fold }, at));
+        }
+    }
+
+    /// The hand took the gear back: the row folds (outermost first, the live
+    /// ones settling under the readout) and the readout comes out with the
+    /// first one's slot open.
+    fn moments_handover(&mut self) {
+        if self.moments.row.is_empty() || self.moments.handed {
+            return;
+        }
+        self.moments.handed = true;
+        let now = Instant::now();
+        let n = self.moments.row.len();
+        let first = self.moments.row.iter().find(|it| it.leaving.is_none()).map(|it| it.id.kind());
+        for (i, it) in self.moments.row.iter_mut().enumerate() {
+            Self::moment_leave(it, now + STAGGER * (n - 1 - i) as u32);
+        }
+        if let Some(kind) = first {
+            self.stats_hold_open(kind);
+        }
+        tracing::info!("moments: the gear under the hand, the readout out");
+        self.schedule_moments_frame();
+    }
+
+    fn moment_settle(&mut self, id: Moment) {
+        let Some(key) = id.live() else {
+            return;
+        };
+        if self.moments.live.iter().any(|s| s.key == key && !s.ending) {
+            return;
+        }
+        let Some(look) = self.moment_live_look(key) else {
+            return;
+        };
+        tracing::info!("moments: {} settles beside the gear", key.name());
+        self.moments.live.push(Slot::new(key, look, Instant::now(), false));
+        self.moments_measure();
+    }
+
+    // --- the hand ---------------------------------------------------------------
+
+    /// The pointer moved over the bar (or off it): the gear's circle hands the
+    /// row back, a moment's words hold it, a live pill opens on rest.
+    pub(crate) fn moments_on_hover(&mut self) {
+        let hover = self.options_hover;
+        if hover == Some(PillId::Settings) && !self.moments.row.is_empty() && !self.moments.handed {
+            self.moments_handover();
+        }
+        let pin = hover == Some(PillId::Moment) && !self.moments.handed;
+        if pin != self.moments.pinned {
+            self.moments.pinned = pin;
+            let now = Instant::now();
+            for it in &mut self.moments.row {
+                if pin {
+                    it.pin_at = Some(now);
+                } else if let Some(at) = it.pin_at.take() {
+                    it.paused += now.duration_since(at);
+                    if let Some(open) = it.opened_at {
+                        let left = it.id.hold().saturating_sub(now.duration_since(open).saturating_sub(it.paused));
+                        if left < RESUME_MIN {
+                            it.paused += RESUME_MIN - left;
+                        }
+                    }
+                }
+            }
+        }
+        let on_live = match hover {
+            Some(PillId::Live(i)) => Some(usize::from(i)),
+            _ => None,
+        };
+        if on_live != self.moments.rest.map(|(i, _)| i) {
+            let now = Instant::now();
+            self.moments.rest = on_live.map(|i| (i, now));
+            for s in &mut self.moments.live {
+                s.open = false;
+            }
+            if let Some(i) = on_live {
+                let _ = self.loop_handle.insert_source(Timer::from_duration(OPEN_AFTER), move |_, _, app: &mut App| {
+                    if app.moments.rest == Some((i, now)) {
+                        let order = app.moments_order();
+                        if let Some(&k) = order.get(i) {
+                            app.moments.live[k].open = true;
+                        }
+                        app.schedule_moments_frame();
+                    }
+                    TimeoutAction::Drop
+                });
+            }
+        }
+        self.schedule_moments_frame();
+    }
+
+    /// A click on a moment's words: its page, in the gear's box.
+    pub(crate) fn moment_click(&mut self) {
+        let x = self.options_ptr.map_or(0.0, |p| p.0);
+        let geom = self.moments_row_geom();
+        let kind = geom
+            .slots
+            .iter()
+            .find(|s| x >= s.x && x <= s.x + s.w)
+            .or(geom.slots.first())
+            .map(|s| self.moments.row[s.i].id.kind());
+        self.moments_handover();
+        if let Some(kind) = kind {
+            self.stats_show_page(kind);
+        }
+    }
+
+    /// A click on a live pill: its page.
+    pub(crate) fn live_click(&mut self, i: u8) {
+        let order = self.moments_order();
+        if let Some(&k) = order.get(usize::from(i)) {
+            let kind = self.moments.live[k].key.kind();
+            self.stats_show_page(kind);
+        }
+    }
+
+    // --- each frame ----------------------------------------------------------------
+
+    pub(crate) fn schedule_moments_frame(&mut self) {
+        self.schedule_tick(|a| (&mut a.moments.frame_pending, &mut a.moments.last), App::tick_moments);
+    }
+
+    fn tick_moments(&mut self) {
+        let now = Instant::now();
+        let dt = self.moments.last.map_or(0.0, |l| now.duration_since(l).as_secs_f32().min(0.05));
+        self.moments.last = Some(now);
+        self.moments_logic(now);
+        let mut moving = false;
+        let ph = self.options_pill_h();
+        let snap = settle_t(ph * 4.0);
+        for it in &mut self.moments.row {
+            let target_p = if it.leaving.is_some_and(|(_, at)| now >= at) {
+                if it.g < 0.03 { 0.0 } else { it.p }
+            } else if now >= it.enter_at {
+                1.0
+            } else {
+                0.0
+            };
+            let target_g = if it.leaving.is_some_and(|(_, at)| now >= at) || it.p < 0.6 { 0.0 } else { 1.0 };
+            let (p, m1) = ease_toward(it.p, target_p, dt, MORPH_RATE, snap);
+            let rate = if target_g > it.g { OPEN_RATE } else { CLOSE_RATE };
+            let (g, m2) = ease_toward(it.g, target_g, dt, rate, snap);
+            it.p = p;
+            it.g = g;
+            moving |= m1 || m2;
+        }
+        for s in &mut self.moments.live {
+            let (q, m1) = ease_toward(s.q, f32::from(u8::from(s.on)), dt, MORPH_RATE, snap);
+            let tg = f32::from(u8::from(s.open));
+            let (g, m2) = ease_toward(s.g, tg, dt, if tg > s.g { OPEN_RATE } else { CLOSE_RATE }, snap);
+            let ts = f32::from(u8::from(s.said_until.is_some()));
+            let (sh, m3) = ease_toward(s.sh, ts, dt, if ts > s.sh { OPEN_RATE } else { CLOSE_RATE }, snap);
+            s.q = q;
+            s.g = g;
+            s.sh = sh;
+            moving |= m1 || m2 || m3;
+        }
+        let want_l = f32::from(u8::from(self.moments.live.iter().any(|s| s.on)));
+        let (l, ml) = ease_toward(self.moments.l, want_l, dt, MORPH_RATE, snap);
+        self.moments.l = l;
+        moving |= ml;
+        // The battery's beat keeps drawing while it stands.
+        let beating = self.moments.row.iter().any(|it| it.look.beat && it.p > 0.01)
+            || self.moments.live.iter().any(|s| s.look.beat && s.q > 0.01);
+        self.moments_measure();
+        self.sync_options_input();
+        self.draw_options();
+        if moving {
+            self.schedule_moments_frame();
+        } else if beating {
+            // The battery's beat, at the bell's own pace (~30 frames a second).
+            self.moments.last = None;
+            if !self.moments.wake_pending {
+                self.moments.wake_pending = true;
+                let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_millis(33)), |_, _, app: &mut App| {
+                    app.moments.wake_pending = false;
+                    app.schedule_moments_frame();
+                    TimeoutAction::Drop
+                });
+            }
+        } else {
+            self.moments.last = None;
+            self.moments_wake_later(now);
+        }
+    }
+
+    /// Nothing moving: the next thing due (a hold running out, an arrival's
+    /// turn, a pill's words said long enough) wakes the frames again.
+    fn moments_wake_later(&mut self, now: Instant) {
+        let mut due: Option<Instant> = None;
+        let mut at = |t: Instant| due = Some(due.map_or(t, |d| d.min(t)));
+        for it in &self.moments.row {
+            if it.leaving.is_none() {
+                if let (Some(open), None) = (it.opened_at, it.pin_at) {
+                    at(open + it.id.hold() + it.paused);
+                }
+            }
+        }
+        for s in &self.moments.live {
+            if let Some(u) = s.said_until {
+                at(u);
+            }
+        }
+        for (id, t, waited) in &self.moments.pending {
+            if !id.warns() && !*waited {
+                at(*t + STALE);
+            }
+        }
+        let Some(due) = due else {
+            return;
+        };
+        if self.moments.wake_pending {
+            return;
+        }
+        self.moments.wake_pending = true;
+        let wait = due.saturating_duration_since(now) + Duration::from_millis(5);
+        let _ = self.loop_handle.insert_source(Timer::from_duration(wait), |_, _, app: &mut App| {
+            app.moments.wake_pending = false;
+            app.schedule_moments_frame();
+            TimeoutAction::Drop
+        });
+    }
+
+    fn moments_logic(&mut self, now: Instant) {
+        let on_bar = self.moment_hand_on_bar();
+        // The row's moments: their words open, held, then folding or settling.
+        // A ROW LEAVES TOGETHER, when the last one in it has been held its
+        // time (a live one settling as the row folds back into the gear: seen
+        // going, not under the others); only one whose state ended, or that
+        // the full screen blocks, leaves on its own.
+        let mut expired: Vec<usize> = Vec::new();
+        let mut settle: Vec<Moment> = Vec::new();
+        let absorbed = self.moment_absorbed();
+        let mut all_held = true;
+        let mut any_live = false;
+        for i in 0..self.moments.row.len() {
+            let gone_live = {
+                let it = &self.moments.row[i];
+                it.id.live().is_some_and(|k| self.moment_live_look(k).is_none())
+            };
+            let it = &mut self.moments.row[i];
+            if now < it.enter_at {
+                continue;
+            }
+            match it.leaving {
+                None => {
+                    if it.opened_at.is_none() && it.g > 0.95 {
+                        it.opened_at = Some(now);
+                    }
+                    let blocked = absorbed && it.id.rank() != 1;
+                    let held = it.opened_at.is_some_and(|o| now.duration_since(o).saturating_sub(it.paused) > it.id.hold());
+                    if it.pin_at.is_none() && (gone_live || blocked) {
+                        expired.push(i);
+                        continue;
+                    }
+                    all_held &= held && it.pin_at.is_none();
+                    any_live |= it.id.live().is_some();
+                }
+                Some((how, at)) => {
+                    if now >= at && it.g < 0.03 && how == Leave::Settle && !it.settled {
+                        it.settled = true;
+                        settle.push(it.id);
+                    }
+                }
+            }
+        }
+        // The whole row, its time over — settling moves the bar: never while
+        // the hand is on it.
+        let waiting = self.moments.row.iter().any(|it| it.leaving.is_none() && now < it.enter_at);
+        if all_held && !waiting && !(any_live && on_bar) {
+            for (i, it) in self.moments.row.iter().enumerate() {
+                if it.leaving.is_none() && !expired.contains(&i) {
+                    expired.push(i);
+                }
+            }
+        }
+        // Several leaving together go outermost first.
+        expired.sort_unstable_by(|a, b| b.cmp(a));
+        for (k, i) in expired.into_iter().enumerate() {
+            Self::moment_leave(&mut self.moments.row[i], now + STAGGER * k as u32);
+        }
+        for id in settle {
+            self.moment_settle(id);
+        }
+        self.moments.row.retain(|it| !(it.leaving.is_some() && it.p < 0.02 && it.g < 0.03 && it.leaving.is_some_and(|(_, at)| now >= at)));
+        if self.moments.row.is_empty() {
+            self.moments.handed = false;
+            self.moments.pinned = false;
+        }
+        // The row's looks follow what they show (the charge, the name coming in).
+        for i in 0..self.moments.row.len() {
+            let id = self.moments.row[i].id;
+            if let Some(look) = self.moment_look(id) {
+                self.moments.row[i].look = look;
+            }
+        }
+        // The live pills: a change or an end said in place.
+        for i in 0..self.moments.live.len() {
+            if self.moments.live[i].ending {
+                continue;
+            }
+            let key = self.moments.live[i].key;
+            match self.moment_live_look(key) {
+                Some(look) => {
+                    let s = &mut self.moments.live[i];
+                    if s.look.glyph != look.glyph || s.look.signal != look.signal {
+                        s.said_until = Some(now + SAID);
+                    }
+                    s.look = look;
+                }
+                None => {
+                    let end = self.moment_end_look(key, &self.moments.live[i].look);
+                    let s = &mut self.moments.live[i];
+                    s.ending = true;
+                    s.look = end;
+                    s.said_until = Some(now + SAID);
+                    tracing::info!("moments: {} over, said in place", key.name());
+                }
+            }
+        }
+        let order = self.moments_order();
+        let hovered = self.moments.rest.map(|(i, _)| i);
+        for (pos, &k) in order.iter().enumerate() {
+            let s = &mut self.moments.live[k];
+            if s.said_until.is_some_and(|u| now >= u) && hovered != Some(pos) {
+                s.said_until = None;
+            }
+            let rank = order.iter().filter(|&&j| !self.moments.live[j].ending).position(|&j| j == k);
+            let s = &mut self.moments.live[k];
+            let want = if s.ending { s.said_until.is_some() || s.sh > 0.03 } else { rank.is_some_and(|r| r < LIVE_MAX) };
+            // Coming, going, making room: all move the bar — not under the hand.
+            if want != s.on && !on_bar {
+                s.on = want;
+            }
+        }
+        self.moments.live.retain(|s| !(s.ending && !s.on && s.q < 0.02));
+        self.moments_schedule(now);
+    }
+
+    /// The live pills in their order on the strip: by rank, then by age.
+    fn moments_order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.moments.live.len()).collect();
+        order.sort_by(|&a, &b| {
+            let (sa, sb) = (&self.moments.live[a], &self.moments.live[b]);
+            sa.look.rank.cmp(&sb.look.rank).then(sa.born.cmp(&sb.born))
+        });
+        order
+    }
+
+    /// Words measured as they change (the renderer measures through `&mut`).
+    fn moments_measure(&mut self) {
+        let s = self.options_scale();
+        let px = VALUE_PX * s;
+        let Some(rd) = self.options_renderer.as_mut() else {
+            return;
+        };
+        for it in &mut self.moments.row {
+            if it.measured != it.look.words {
+                it.words_w = rd.measure_text(&it.look.words, px, Some(NERD));
+                it.measured = it.look.words.clone();
+            }
+        }
+        for sl in &mut self.moments.live {
+            if sl.measured.0 != sl.look.short || sl.measured.1 != sl.look.words {
+                sl.short_w = if sl.look.short.is_empty() { 0.0 } else { rd.measure_text(&sl.look.short, px, Some(NERD)) };
+                sl.long_w = rd.measure_text(&sl.look.words, px, Some(NERD));
+                sl.measured = (sl.look.short.clone(), sl.look.words.clone());
+            }
+        }
+    }
+
+    // --- geometry -------------------------------------------------------------------
+
+    /// Whether the gear is out as a row of moments.
+    pub(crate) fn moments_row_out(&self) -> bool {
+        !self.moments.row.is_empty()
+    }
+
+    /// The row as the gear's pill grown: one slot per moment, the first one's
+    /// symbol on the gear's centre (its square handing to the next as it goes).
+    fn moments_row_geom(&self) -> RowGeom {
+        let s = self.options_scale();
+        let ph = self.options_pill_h();
+        let slot = ph + SLOT_AIR * s;
+        let mut x = EDGE_PAD;
+        let mut first = 1.0;
+        let mut slots = Vec::with_capacity(self.moments.row.len());
+        for (i, it) in self.moments.row.iter().enumerate() {
+            let p = it.p.clamp(0.0, 1.0);
+            let g = it.g.clamp(0.0, 1.0);
+            let area = lerp(slot, ph, first);
+            let ink = ICON_PX * it.look.scale * it.look.ink * s;
+            let open = area / 2.0 + words_off(ink, s) + it.words_w + READING_PAD * s;
+            let w = lerp(area, open.max(area), g) * p;
+            slots.push(SlotGeom { i, x, w, c: x + area / 2.0, ink });
+            x += w;
+            first *= 1.0 - p;
+        }
+        RowGeom { w: (x - EDGE_PAD).max(ph), slots, face: first }
+    }
+
+    /// What the row covers PAST the gear's circle (what stands there leaves
+    /// the bar; a live pill sliding out from behind the circle does not — it
+    /// is drawn under it, its symbols in only once clear of it).
+    pub(crate) fn moments_row_rect(&self) -> Rect {
+        let ph = self.options_pill_h();
+        let w = self.moments_row_geom().w - ph;
+        Rect::new(EDGE_PAD + ph, PILL_MARGIN_Y, w.max(0.0), ph)
+    }
+
+    /// Where the row is the moments' and not the gear's (a pill of its own,
+    /// under the gear's circle, for the hand).
+    pub(crate) fn moments_words_rect(&self) -> Option<Rect> {
+        if self.moments.row.is_empty() || self.moments.handed {
+            return None;
+        }
+        let ph = self.options_pill_h();
+        let w = self.moments_row_geom().w - ph;
+        (w > 1.0).then(|| Rect::new(EDGE_PAD + ph, PILL_MARGIN_Y, w, ph))
+    }
+
+    /// A live pill's symbol square: a slot's, or the round pill's alone.
+    fn live_area(&self, look: &Look) -> f32 {
+        let ph = self.options_pill_h();
+        if look.short.is_empty() {
+            ph
+        } else {
+            ph + SLOT_AIR * self.options_scale()
+        }
+    }
+
+    fn live_short_w(&self, sl: &Slot) -> f32 {
+        let s = self.options_scale();
+        let area = self.live_area(&sl.look);
+        if sl.look.short.is_empty() {
+            return area;
+        }
+        let ink = ICON_PX * sl.look.scale * sl.look.ink * s;
+        (area / 2.0 + words_off(ink, s) + sl.short_w + READING_PAD * s).max(area)
+    }
+
+    fn live_long_w(&self, sl: &Slot) -> f32 {
+        let s = self.options_scale();
+        let area = self.live_area(&sl.look);
+        let ink = ICON_PX * sl.look.scale * sl.look.ink * s;
+        (area / 2.0 + words_off(ink, s) + sl.long_w + READING_PAD * s).max(self.live_short_w(sl))
+    }
+
+    /// The live strip: out from behind the gear as the readout comes, its
+    /// pills side by side; `right` is where it ends SHUT (what stands after it
+    /// is placed from that — words opening go over, not push).
+    fn moments_live_geom(&self) -> LiveGeom {
+        let s = self.options_scale();
+        let ph = self.options_pill_h();
+        let l = self.moments.l.clamp(0.0, 1.0);
+        let full_x = EDGE_PAD + ph + READING_GAP * s + self.power_room();
+        let x = lerp(EDGE_PAD, full_x, l);
+        let mut off = 0.0;
+        let mut off_short = 0.0;
+        let mut slots = Vec::new();
+        for k in self.moments_order() {
+            let sl = &self.moments.live[k];
+            let q = sl.q.clamp(0.0, 1.0);
+            let short = self.live_short_w(sl);
+            let open = sl.g.max(sl.sh).clamp(0.0, 1.0);
+            let w = lerp(short, self.live_long_w(sl), open) * q;
+            let sx = x + STRIP_PAD * s + off * l;
+            let area = self.live_area(&sl.look);
+            let ink = ICON_PX * sl.look.scale * sl.look.ink * s;
+            slots.push(SlotGeom { i: k, x: sx, w, c: sx + area / 2.0, ink });
+            off += w;
+            off_short += short * q;
+        }
+        let pad = 2.0 * STRIP_PAD * s;
+        LiveGeom {
+            x,
+            w: lerp(ph, pad + off, l).max(ph),
+            right: x + lerp(ph, pad + off_short, l),
+            slots,
+        }
+    }
+
+    /// How much of the bar right of the gear the live pills take now (what
+    /// stands after them moves over by it).
+    pub(crate) fn moments_live_room(&self) -> f32 {
+        if self.moments.live.is_empty() {
+            return 0.0;
+        }
+        let ph = self.options_pill_h();
+        let g = self.moments_live_geom();
+        (g.right - (EDGE_PAD + ph + self.power_room())).max(0.0) * self.moments.l.clamp(0.0, 1.0).min(1.0)
+    }
+
+    /// Where a live pill's open words reach past the strip's shut end: what
+    /// stands there leaves the bar meanwhile (words open over, never push).
+    pub(crate) fn moments_live_spill(&self) -> Option<Rect> {
+        if self.moments.live.is_empty() || self.moments.l <= 0.001 {
+            return None;
+        }
+        let g = self.moments_live_geom();
+        let over = g.x + g.w - g.right;
+        (over > 0.5).then(|| Rect::new(g.right, PILL_MARGIN_Y, over, self.options_pill_h()))
+    }
+
+    /// The live pills as the bar's pills: one per slot, for the hand and the
+    /// draw (the first draws the strip).
+    pub(crate) fn moments_live_rects(&self) -> Vec<(PillId, Rect)> {
+        if self.moments.live.is_empty() || self.moments.l <= 0.001 {
+            return Vec::new();
+        }
+        let g = self.moments_live_geom();
+        let ph = self.options_pill_h();
+        g.slots
+            .iter()
+            .enumerate()
+            .map(|(pos, sg)| (PillId::Live(pos as u8), Rect::new(sg.x, PILL_MARGIN_Y, sg.w.max(1.0), ph)))
+            .collect()
+    }
+
+    /// The live strip's whole rect (the first slot's pill draws it).
+    fn moments_strip_rect(&self) -> Rect {
+        let g = self.moments_live_geom();
+        Rect::new(g.x, PILL_MARGIN_Y, g.w, self.options_pill_h())
+    }
+
+    pub(crate) fn live_reachable(&self, i: u8) -> bool {
+        let order = self.moments_order();
+        self.moments.l > 0.5 && order.get(usize::from(i)).is_some_and(|&k| self.moments.live[k].q > 0.5)
+    }
+
+    // --- drawing --------------------------------------------------------------------
+
+    /// One slot's ground: a warning's alarm (the bell's), else the lighter wash
+    /// as its words open.
+    fn push_moment_ground(&self, scene: &mut Scene, r: Rect, look: &Look, presence: f32, open: f32, now: Instant) {
+        if r.w <= 0.5 {
+            return;
+        }
+        let radius = r.h / 2.0;
+        let bright = self.options_bar_is_bright();
+        match look.signal {
+            Some(sig @ (Signal::Red | Signal::Yellow)) => {
+                let c = sig.srgb(bright);
+                let (mix, fill, glow) = if look.beat {
+                    let b = beat(now);
+                    (BEAT_MIX * b, BEAT_FILL, BEAT_GLOW * b)
+                } else {
+                    (ALARM_MIX, ALARM_FILL, ALARM_GLOW)
+                };
+                scene.rects.push(RectInst { rect: r, radius, color: [c[0], c[1], c[2], fill * mix * presence], glass: 0.0, border: 0.0 });
+                scene.overlay_shadows.push(ShadowInst {
+                    rect: r,
+                    radius,
+                    blur: 3.0,
+                    color: [c[0], c[1], c[2], glow * presence],
+                    edges: [1.0, 1.0, 1.0, 1.0],
+                });
+            }
+            _ => {
+                let wash = stats_lit_wash(bright);
+                if open > 0.001 {
+                    scene.rects.push(RectInst { rect: r, radius, color: [wash[0], wash[1], wash[2], wash[3] * open], glass: 0.0, border: 0.0 });
+                }
+            }
+        }
+    }
+
+    fn push_moment_symbol(&self, scene: &mut Scene, look: &Look, c: f32, y: f32, alpha: f32, clip: Rect) {
+        if alpha <= 0.004 {
+            return;
+        }
+        let s = self.options_scale();
+        let ph = self.options_pill_h();
+        let px = ICON_PX * look.scale * s;
+        let bright = self.options_bar_is_bright();
+        let ink = self.options_text_color();
+        let tint = look.signal.map_or(ink, |sig| pastel(ink, sig.srgb(bright), bright));
+        scene.labels.push(Label {
+            text: look.glyph.to_owned(),
+            pos: (c, y + (ph - px * 1.2) / 2.0),
+            max_w: px * 2.0,
+            font_px: px,
+            line_px: px * 1.2,
+            centered: true,
+            dim: false,
+            cache: false,
+            family: Some(NERD),
+            color: Some([tint[0], tint[1], tint[2], tint[3] * alpha]),
+            clip: Some(clip),
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push_moment_words(&self, scene: &mut Scene, text: &str, x: f32, y: f32, w: f32, alpha: f32, clip: Rect) {
+        if alpha <= 0.004 || text.is_empty() {
+            return;
+        }
+        let s = self.options_scale();
+        let ph = self.options_pill_h();
+        let ink = self.options_text_color();
+        scene.labels.push(Label {
+            text: text.to_owned(),
+            pos: (x, y + (ph - LINE_PX * s) / 2.0),
+            max_w: w + 1.0,
+            font_px: VALUE_PX * s,
+            line_px: LINE_PX * s,
+            centered: false,
+            dim: false,
+            cache: false,
+            family: Some(NERD),
+            color: Some([ink[0], ink[1], ink[2], ink[3] * alpha]),
+            clip: Some(clip),
+        });
+    }
+
+    /// The gear, grown into its row of moments: one ground, a slot per moment
+    /// with its alarm or its light, the symbols and the words; the gear's own
+    /// symbol fading back as the last one goes.
+    pub(crate) fn push_moment_row(&self, scene: &mut Scene, gear: Rect, gear_glyph: &str) {
+        let now = Instant::now();
+        let geom = self.moments_row_geom();
+        let r = Rect::new(gear.x, gear.y, geom.w, gear.h);
+        let bright = self.options_bar_is_bright();
+        let radius = r.h / 2.0;
+        push_neumorph(scene, r, radius, bright, 1.0);
+        let wash = self.options_rest_wash();
+        scene.rects.push(RectInst { rect: r, radius, color: wash, glass: 0.0, border: 0.0 });
+        let ph = self.options_pill_h();
+        for (k, sg) in geom.slots.iter().enumerate() {
+            let it = &self.moments.row[sg.i];
+            let p = it.p.clamp(0.0, 1.0);
+            // (The first fills the gear's circle from its first frame and
+            // comes in by its strength; a later one by its strength squared,
+            // so it is not a sliver while it is narrow.)
+            let (w, presence) = if k == 0 { (sg.w.max(ph), p) } else { (sg.w, p * p) };
+            let slot = Rect::new(sg.x, r.y, w, r.h);
+            self.push_moment_ground(scene, slot, &it.look, presence, it.g.clamp(0.0, 1.0), now);
+        }
+        for sg in &geom.slots {
+            let it = &self.moments.row[sg.i];
+            let slot = Rect::new(sg.x, r.y, sg.w, r.h);
+            self.push_moment_symbol(scene, &it.look, sg.c, r.y, back(it.p.clamp(0.0, 1.0)), r);
+            let s = self.options_scale();
+            self.push_moment_words(scene, &it.look.words, sg.c + words_off(sg.ink, s), r.y, it.words_w, it.g.clamp(0.0, 1.0), slot);
+        }
+        // The gear's own symbol: out on the front half of the first arrival,
+        // back on the back half of the last one's going.
+        let a = front(geom.face);
+        if a > 0.004 {
+            let s = self.options_scale();
+            let ink = self.options_text_color();
+            let (font_px, line_px) = (crate::options::FONT_PX * s, LINE_PX * s);
+            scene.labels.push(Label {
+                text: gear_glyph.to_owned(),
+                pos: (gear.x + gear.w / 2.0, gear.y + (gear.h - line_px) / 2.0),
+                max_w: gear.w + 4.0,
+                font_px,
+                line_px,
+                centered: true,
+                dim: false,
+                cache: true,
+                family: Some(NERD),
+                color: Some([ink[0], ink[1], ink[2], ink[3] * a]),
+                clip: Some(gear),
+            });
+        }
+    }
+
+    /// The live strip: its ground out from behind the gear, a slot per pill
+    /// with its alarm or its light, the symbol, the figure, and its words over
+    /// the figure as they open.
+    pub(crate) fn push_live_strip(&self, scene: &mut Scene) {
+        let now = Instant::now();
+        let l = self.moments.l.clamp(0.0, 1.0);
+        if l <= 0.001 {
+            return;
+        }
+        let geom = self.moments_live_geom();
+        let r = self.moments_strip_rect();
+        let bright = self.options_bar_is_bright();
+        let radius = r.h / 2.0;
+        let ga = (l * 2.0).min(1.0);
+        push_neumorph(scene, r, radius, bright, ga);
+        let wash = self.options_rest_wash();
+        scene.rects.push(RectInst { rect: r, radius, color: [wash[0], wash[1], wash[2], wash[3] * ga], glass: 0.0, border: 0.0 });
+        let a = back(l);
+        let s = self.options_scale();
+        for sg in &geom.slots {
+            let sl = &self.moments.live[sg.i];
+            let slot = Rect::new(sg.x, r.y, sg.w, r.h);
+            let open = sl.g.max(sl.sh).clamp(0.0, 1.0);
+            self.push_moment_ground(scene, slot, &sl.look, sl.q.clamp(0.0, 1.0) * ga, sl.g.clamp(0.0, 1.0), now);
+            let q = back(sl.q.clamp(0.0, 1.0)) * a;
+            self.push_moment_symbol(scene, &sl.look, sg.c, r.y, q, r);
+            let wx = sg.c + words_off(sg.ink, s);
+            // The figure leaves on the front half of the opening, the words
+            // come in on the back half (never both over each other).
+            self.push_moment_words(scene, &sl.look.short, wx, r.y, sl.short_w, q * (1.0 - open * 2.0).clamp(0.0, 1.0), slot);
+            self.push_moment_words(scene, &sl.look.words, wx, r.y, sl.long_w, q * back(open), slot);
+        }
+    }
+}
+
+impl Slot {
+    fn new(key: Live, look: Look, now: Instant, there: bool) -> Self {
+        Self {
+            key,
+            born: now,
+            look,
+            q: f32::from(u8::from(there)),
+            on: there,
+            g: 0.0,
+            open: false,
+            sh: 0.0,
+            said_until: None,
+            ending: false,
+            short_w: 0.0,
+            long_w: 0.0,
+            measured: (String::new(), String::new()),
+        }
+    }
+}
+
+/// A slot of the row or the strip: whose, where, its symbol's centre and ink.
+struct SlotGeom {
+    i: usize,
+    x: f32,
+    w: f32,
+    c: f32,
+    ink: f32,
+}
+
+struct RowGeom {
+    w: f32,
+    slots: Vec<SlotGeom>,
+    /// How much of the gear is the gear: 1 at rest, 0 while a moment wears it.
+    face: f32,
+}
+
+struct LiveGeom {
+    x: f32,
+    w: f32,
+    right: f32,
+    slots: Vec<SlotGeom>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranks_are_the_studys_and_unique() {
+        let mut ranks: Vec<u8> = Moment::ALL.iter().map(|m| m.rank()).collect();
+        ranks.sort_unstable();
+        ranks.dedup();
+        assert_eq!(ranks.len(), Moment::ALL.len());
+        assert_eq!(Moment::BatteryOut.rank(), 1);
+    }
+
+    #[test]
+    fn only_confirmations_are_not_warnings() {
+        for m in Moment::ALL {
+            assert_eq!(m.warns(), !matches!(m, Moment::Connected | Moment::Joined | Moment::ChargerIn), "{m:?}");
+        }
+    }
+
+    #[test]
+    fn what_goes_on_settles_beside_the_gear() {
+        assert_eq!(Moment::ChargerIn.live(), Some(Live::Bat));
+        assert_eq!(Moment::Load.live(), Some(Live::Cpu));
+        assert_eq!(Moment::NetLost.live(), Some(Live::Net));
+        assert_eq!(Moment::MemFull.live(), Some(Live::Ram));
+        assert_eq!(Moment::Connected.live(), None);
+        assert_eq!(Moment::DiskFull.live(), None);
+    }
+
+    #[test]
+    fn every_moment_has_a_name_for_the_rig() {
+        let mut names: Vec<&str> = Moment::ALL.iter().map(|m| m.name()).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), Moment::ALL.len());
+    }
+
+    #[test]
+    fn the_symbols_change_halves_meet() {
+        // The gear's symbol is gone by the half; the moment's starts there.
+        assert!(front(0.5) <= 0.0 + f32::EPSILON);
+        assert!(back(0.5) <= 0.0 + f32::EPSILON);
+        assert!((front(1.0) - 1.0).abs() < 1e-6 && (back(1.0) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_beat_breathes_and_never_vanishes() {
+        let b = beat(Instant::now());
+        assert!((0.35..=1.0).contains(&b));
+    }
+}

@@ -44,12 +44,12 @@ use options_engine::NetworkLink;
 const STATS_W: f32 = 280.0;
 /// The readout's type: a step under the bar's own (`FONT_PX` = 17), which is
 /// what a row of figures wants — it reads as a gauge rather than as a title.
-const VALUE_PX: f32 = 15.0;
+pub(crate) const VALUE_PX: f32 = 15.0;
 /// The symbols, a size up from their numbers (Max, 2026-09-13: *"make the icons
 /// little bigger"*). They carry the meaning of the column — which reading this
 /// is, and for the battery roughly how full — so they lead, and the figure
 /// follows.
-const ICON_PX: f32 = 19.0;
+pub(crate) const ICON_PX: f32 = 19.0;
 /// The breath between a symbol and its own number (Max, 2026-09-13: *"move the
 /// icons and their number closer, and all the same distances"*).
 ///
@@ -60,7 +60,7 @@ const PAIR_GAP: f32 = 3.0;
 /// The air at both ends of a reading's own pill, between its round caps and
 /// its couple (a bar pill's words get `PILL_PAD_X`; a couple of a symbol and a
 /// figure wants a little less).
-const READING_PAD: f32 = 10.0;
+pub(crate) const READING_PAD: f32 = 10.0;
 /// THE OPEN BOX is narrower than the row of pills (Max, 2026-11-05: "for me it
 /// is too wide"): opened, the readings are one band of the box's one ground, so
 /// they drop their pills' air and stand this far apart, `OPEN_PAD` in from its
@@ -79,13 +79,13 @@ const OPEN_PAD: f32 = 12.0;
 /// Between the gear and the strip: wider than the power pills' bond (Max,
 /// 2026-11-17: "separá un poco las pills, están muy juntas, se ve muy cargado
 /// todo"; then "un poco más").
-const READING_GAP: f32 = 10.0;
+pub(crate) const READING_GAP: f32 = 10.0;
 /// A slot shut is the pill's height and this much more: the symbols' pitch
 /// along the strip (the mockup's 5; Max, 2026-11-18: "separalos más", then
 /// "un poco más separado").
-const SLOT_AIR: f32 = 15.0;
+pub(crate) const SLOT_AIR: f32 = 15.0;
 /// The strip's own air before its first slot and after its last.
-const STRIP_PAD: f32 = 2.0;
+pub(crate) const STRIP_PAD: f32 = 2.0;
 /// An open slot's words begin this far past its symbol's ink.
 const WORDS_GAP: f32 = 6.0;
 /// How much of its state's colour a symbol wears over the ink: PASTEL, nearly
@@ -98,20 +98,30 @@ const PASTEL_LIGHT: f32 = 0.46;
 
 /// A symbol's colour: the ink with `PASTEL` of its state's colour, both sRGB
 /// (the bar's words are sRGB: `Renderer::labels_linear` is off there).
-fn pastel(ink: [f32; 4], state: [f32; 4], light_ground: bool) -> [f32; 4] {
+pub(crate) fn pastel(ink: [f32; 4], state: [f32; 4], light_ground: bool) -> [f32; 4] {
     let k = if light_ground { PASTEL_LIGHT } else { PASTEL };
     [lerp(ink[0], state[0], k), lerp(ink[1], state[1], k), lerp(ink[2], state[2], k), ink[3]]
 }
 /// How long the pointer rests on a symbol before its pill opens (Max's pick).
-const OPEN_AFTER: Duration = Duration::from_millis(300);
+pub(crate) const OPEN_AFTER: Duration = Duration::from_millis(300);
 /// Opening and closing tempos, 95 % of the way in 120 ms and in 80 ms (Max's
 /// picks, off the mockup's sliders). A deliberate exception to law 3's one
 /// tempo (`MORPH_RATE`, ~230 ms): a reading glanced at answers at once.
-const OPEN_RATE: f32 = 3.0 / 0.120;
-const CLOSE_RATE: f32 = 3.0 / 0.080;
+pub(crate) const OPEN_RATE: f32 = 3.0 / 0.120;
+pub(crate) const CLOSE_RATE: f32 = 3.0 / 0.080;
 /// A colour goes back to a better one only once its value is this many points
 /// past the limit, so a reading that hovers round a limit does not blink.
 const SETTLE_POINTS: f32 = 3.0;
+
+/// What a reading looks like — its symbol, the size and ink of it, its
+/// figure and its open words — for the gear's moments (`moments.rs`).
+pub(crate) struct Face {
+    pub(crate) glyph: &'static str,
+    pub(crate) scale: f32,
+    pub(crate) ink: f32,
+    pub(crate) value: String,
+    pub(crate) hover: String,
+}
 
 /// How a reading stands, as its symbol's colour says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,7 +139,7 @@ pub(crate) enum Signal {
 impl Signal {
     /// The traffic light's own colours, fixed whatever the palette (Max's
     /// "semáforo puro"): bright on a dark bar, deep on a light one. sRGB.
-    fn srgb(self, bright: bool) -> [f32; 4] {
+    pub(crate) fn srgb(self, bright: bool) -> [f32; 4] {
         let hex: u32 = match (self, bright) {
             (Signal::Blue, false) => 0x4aa3ff,
             (Signal::Green, false) => 0x35d06a,
@@ -194,13 +204,13 @@ fn val_off(ink: f32, s: f32) -> f32 {
 }
 
 /// Where an open slot's words begin, from its symbol's centre.
-fn words_off(ink: f32, s: f32) -> f32 {
+pub(crate) fn words_off(ink: f32, s: f32) -> f32 {
     ink / 2.0 + WORDS_GAP * s
 }
 
 /// The wash of a slot whose symbol is under the pointer: LIGHTER on any
 /// ground, a dark bar's or a light one's.
-fn stats_lit_wash(bright: bool) -> [f32; 4] {
+pub(crate) fn stats_lit_wash(bright: bool) -> [f32; 4] {
     crate::options::wash(true, if bright { 0.66 } else { 0.32 })
 }
 
@@ -1071,9 +1081,10 @@ impl App {
 
     /// Ask NetworkManager what the network pill should name, off the loop:
     /// while the readout is out, when the link changed or the answer is old.
-    fn stats_net_ask(&mut self) {
+    pub(crate) fn stats_net_ask(&mut self) {
         // (Also while the screen is locked: its strip names the network.)
-        if !(self.stats.reveal || lock_screen_up().is_some()) || self.stats.net_busy {
+        // (And while the gear's moments may name it: `moments.rs`.)
+        if !(self.stats.reveal || lock_screen_up().is_some() || self.moments_busy()) || self.stats.net_busy {
             return;
         }
         let Some(ctx) = self.brain.as_ref() else { return };
@@ -1090,8 +1101,46 @@ impl App {
                 app.measure_stats();
                 app.schedule_stats_frame();
                 app.lock_pills_tick();
+                app.schedule_moments_frame();
             }
         });
+    }
+
+    /// What a reading looks like, for the gear's moments (`moments.rs`).
+    pub(crate) fn stats_face(&self, kind: PageKind) -> Option<Face> {
+        self.stats_readings().into_iter().find(|r| r.kind == kind).map(|r| Face {
+            glyph: r.icon.glyph,
+            scale: r.icon.scale,
+            ink: r.icon.ink,
+            value: r.value,
+            hover: r.hover,
+        })
+    }
+
+    /// The readout out with the slot of `kind` open (a moment handed back to
+    /// the gear goes on being said there).
+    pub(crate) fn stats_hold_open(&mut self, kind: PageKind) {
+        let Some(i) = self.stats_readings().iter().position(|r| r.kind == kind) else {
+            return;
+        };
+        if self.stats.g.len() <= i {
+            self.stats.g.resize(i + 1, 0.0);
+        }
+        self.stats.opened = Some(i);
+        self.schedule_stats_frame();
+    }
+
+    /// The Wi-Fi network in use, when it is known.
+    pub(crate) fn stats_net_name(&self) -> Option<String> {
+        match &self.stats.net_facts {
+            Some((Some(name), _)) if !name.is_empty() => Some(name.clone()),
+            _ => None,
+        }
+    }
+
+    /// The lower bud's level of connected AirPods (for the moments).
+    pub(crate) fn stats_pods_battery(&self) -> Option<u8> {
+        self.pods_battery()
     }
 
     /// Recompute whether the readout should show. Hovering the gear OR the

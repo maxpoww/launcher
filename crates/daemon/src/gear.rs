@@ -4576,6 +4576,9 @@ impl App {
     pub(crate) fn gear_debug(&mut self, what: &str) -> String {
         let (verb, arg) = what.split_once(' ').unwrap_or((what, ""));
         match verb {
+            // The gear's moments set off by hand (`moments.rs`).
+            "moment" => return self.moments_debug(arg),
+            "moment-figure" => return self.moments_debug_figure(arg.trim().parse().unwrap_or(0)),
             "open" => {
                 let kind = match arg {
                     "gear" => PageKind::Gear,
