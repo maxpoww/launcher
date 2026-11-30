@@ -1149,10 +1149,9 @@ impl App {
             let _ = self.loop_handle.insert_source(rx, |ev, _, app: &mut App| {
                 if let calloop::channel::Event::Msg(()) = ev {
                     app.gear_changed();
-                    // (A moment naming the AirPods shows their battery as told.)
-                    if app.moments_busy() {
-                        app.schedule_moments_frame();
-                    }
+                    // (A "Connected" waits for the AirPods' battery; one out
+                    // shows it as told: `moments.rs`.)
+                    app.moments_pods_told();
                 }
             });
             self.gear.pods = Some(crate::airpods::PodsHandle::new(tx));

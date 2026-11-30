@@ -96,6 +96,11 @@ const HOT_UNDER_MAX: f32 = 5.0;
 const HOT_AFTER: Duration = Duration::from_secs(30);
 const COOL_UNDER_MAX: f32 = 15.0;
 const COOL_AFTER: Duration = Duration::from_secs(10);
+/// AirPods tell their battery over their own channel a moment after they
+/// connect (`airpods.rs`): their "Connected" waits for it this long at most
+/// (Max, 2026-11-30: "wait for the battery to land before showing the
+/// message").
+const BT_BATTERY_WAIT: Duration = Duration::from_secs(5);
 /// After the dock starts, its first readings come layer by layer (Bluetooth
 /// and the network a moment after the rest): no arrival is said meanwhile —
 /// what goes on stands beside the gear without one.
@@ -450,6 +455,8 @@ pub(crate) struct Moments {
     bt_seen: Option<Vec<BtDev>>,
     /// The address of the one said connected (its battery read as it comes).
     bt_now_addr: Option<String>,
+    /// One connected whose battery is still on its way: its address, since.
+    bt_waiting: Option<(String, Instant)>,
     /// The app closed for memory last (`oom_watch.rs`).
     closed_app: Option<String>,
     /// The keys' levels as read after the press: the sound (and muted), the
@@ -690,10 +697,53 @@ impl App {
             said.push(Moment::Disconnected);
         }
         if let Some(d) = now_list.iter().rev().find(|d| !before.iter().any(|b| b.addr == d.addr)) {
+            self.moments.buds_said = false;
+            if connect_ready(d.battery, d.apple, Duration::ZERO) {
+                self.moments.bt_now = Some((d.name.clone(), d.battery));
+                self.moments.bt_now_addr = Some(d.addr.clone());
+                said.push(Moment::Connected);
+            } else {
+                // Its battery first (the AirPods tell it a moment after).
+                self.moments.bt_waiting = Some((d.addr.clone(), Instant::now()));
+            }
+        }
+        self.moments_bt_waited(said);
+    }
+
+    /// The one waiting for its battery: said once the battery is in (or
+    /// after `BT_BATTERY_WAIT`, without it); forgotten if it left meanwhile.
+    fn moments_bt_waited(&mut self, said: &mut Vec<Moment>) {
+        let Some((addr, since)) = self.moments.bt_waiting.clone() else {
+            return;
+        };
+        let Some(list) = self.bt_list() else {
+            self.moments.bt_waiting = None;
+            return;
+        };
+        let Some(d) = list.iter().find(|d| d.addr == addr) else {
+            self.moments.bt_waiting = None;
+            return;
+        };
+        if connect_ready(d.battery, d.apple, since.elapsed()) {
+            self.moments.bt_waiting = None;
             self.moments.bt_now = Some((d.name.clone(), d.battery));
             self.moments.bt_now_addr = Some(d.addr.clone());
             said.push(Moment::Connected);
-            self.moments.buds_said = false;
+        }
+    }
+
+    /// The AirPods' channel told something (`gear.rs`): a "Connected" waiting
+    /// for their battery may go now; one out shows it as told.
+    pub(crate) fn moments_pods_told(&mut self) {
+        if self.moments.bt_waiting.is_some() {
+            let mut said = Vec::new();
+            self.moments_bt_waited(&mut said);
+            for id in said {
+                self.moment_arrives(id);
+            }
+        }
+        if self.moments_busy() {
+            self.schedule_moments_frame();
         }
     }
 
@@ -937,7 +987,10 @@ impl App {
     /// Whether any moment is out, waiting or standing (the network's name is
     /// asked meanwhile).
     pub(crate) fn moments_busy(&self) -> bool {
-        !self.moments.row.is_empty() || !self.moments.pending.is_empty() || !self.moments.live.is_empty()
+        !self.moments.row.is_empty()
+            || !self.moments.pending.is_empty()
+            || !self.moments.live.is_empty()
+            || self.moments.bt_waiting.is_some()
     }
 
     // --- what each shows ---------------------------------------------------------
@@ -1073,6 +1126,7 @@ impl App {
                     addr: d.address.clone(),
                     name: crate::sound_names::tidy(&d.name),
                     battery: d.battery.or_else(|| self.pods_level(&d.address)),
+                    apple: d.apple,
                 })
                 .collect(),
         )
@@ -1560,6 +1614,9 @@ impl App {
                 at(u);
             }
         }
+        if let Some((_, since)) = &self.moments.bt_waiting {
+            at(*since + BT_BATTERY_WAIT);
+        }
         for (id, t, waited) in &self.moments.pending {
             if !id.warns() && !id.keyed() && !*waited {
                 at(*t + STALE);
@@ -1582,6 +1639,14 @@ impl App {
 
     fn moments_logic(&mut self, now: Instant) {
         let on_bar = self.moment_hand_on_bar();
+        // A "Connected" whose battery never came: said without it now.
+        if self.moments.bt_waiting.is_some() {
+            let mut said = Vec::new();
+            self.moments_bt_waited(&mut said);
+            for id in said {
+                self.moment_arrives(id);
+            }
+        }
         // The row's moments: their words open, held, then folding or settling.
         // A ROW LEAVES TOGETHER, when the last one in it has been held its
         // time (a live one settling as the row folds back into the gear: seen
@@ -2107,6 +2172,14 @@ struct BtDev {
     addr: String,
     name: String,
     battery: Option<u8>,
+    /// Apple's: its battery comes over its own channel, a moment after.
+    apple: bool,
+}
+
+/// Whether a device just connected may be said: with its battery, or with
+/// none coming (not an Apple one), or once it waited long enough.
+fn connect_ready(battery: Option<u8>, apple: bool, waited: Duration) -> bool {
+    battery.is_some() || !apple || waited >= BT_BATTERY_WAIT
 }
 
 /// "AirPods Pro · 100% · Connected": the name, the battery when told, the word.
@@ -2230,6 +2303,16 @@ mod tests {
             );
             assert_eq!(m.warns(), !confirms, "{m:?}");
         }
+    }
+
+    #[test]
+    fn airpods_wait_for_their_battery_a_while() {
+        // AirPods with no battery yet: wait; with it: go; never forever.
+        assert!(!connect_ready(None, true, Duration::from_secs(1)));
+        assert!(connect_ready(Some(100), true, Duration::ZERO));
+        assert!(connect_ready(None, true, BT_BATTERY_WAIT));
+        // A speaker that tells no battery: at once.
+        assert!(connect_ready(None, false, Duration::ZERO));
     }
 
     #[test]
