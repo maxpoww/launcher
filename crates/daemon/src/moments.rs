@@ -1056,16 +1056,19 @@ impl App {
         (name, told.or(battery))
     }
 
-    /// The connected Bluetooth devices, by the reach watcher (none in a rig
-    /// or with no Bluetooth): address, tidy name, battery (BlueZ's, else the
-    /// AirPods' own).
+    /// The connected Bluetooth sound devices (headphones, speakers), by the
+    /// reach watcher (none in a rig or with no Bluetooth): address, tidy
+    /// name, battery (BlueZ's, else the AirPods' own).
     fn bt_list(&self) -> Option<Vec<BtDev>> {
         let reach = self.gear.reach.as_ref()?;
         let devices = reach.shared.lock().ok()?.devices.clone();
         Some(
             devices
                 .iter()
-                .filter(|d| d.connected)
+                // Paired sound devices only: the list also holds unpaired
+                // passers-by (the AirPods' advert, search results), and a
+                // mouse reconnecting at every wake is no news.
+                .filter(|d| d.connected && d.paired && d.audio)
                 .map(|d| BtDev {
                     addr: d.address.clone(),
                     name: crate::sound_names::tidy(&d.name),
