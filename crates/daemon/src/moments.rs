@@ -108,6 +108,8 @@ const G_BRIGHT: &str = "\u{f00df}";
 const G_MIC: &str = "\u{f036c}";
 const G_MIC_OFF: &str = "\u{f036d}";
 const G_WARN: &str = "\u{f071}";
+/// Bluetooth with nothing connected (`stats.rs`'s `ICON_BT`).
+const G_BT: &str = "\u{f00af}";
 /// The bell's alarm ground (`notif.rs` `push_notif_mute`): the colour's
 /// strength over the wash, its fill alpha, its glow — and the battery's. A
 /// little softer than the bell's 0.33: on a long pill that much read muddy.
@@ -133,6 +135,9 @@ pub(crate) enum Moment {
     Load,
     BudsLow,
     Connected,
+    /// Headphones (anything Bluetooth) gone (Max, 2026-11-30: "i saw the
+    /// connection, but not the disconnection").
+    Disconnected,
     Joined,
     ChargerIn,
     /// A key pressed (Golem's binds: `level volume|mic|brightness`): the new
@@ -143,7 +148,7 @@ pub(crate) enum Moment {
 }
 
 impl Moment {
-    const ALL: [Moment; 15] = [
+    const ALL: [Moment; 16] = [
         Moment::BatteryOut,
         Moment::AppClosed,
         Moment::MemFull,
@@ -154,6 +159,7 @@ impl Moment {
         Moment::Load,
         Moment::BudsLow,
         Moment::Connected,
+        Moment::Disconnected,
         Moment::Joined,
         Moment::ChargerIn,
         Moment::Volume,
@@ -178,6 +184,7 @@ impl Moment {
             Moment::Volume => 13,
             Moment::Brightness => 14,
             Moment::Mic => 15,
+            Moment::Disconnected => 16,
         }
     }
 
@@ -185,7 +192,13 @@ impl Moment {
     fn warns(self) -> bool {
         !matches!(
             self,
-            Moment::Connected | Moment::Joined | Moment::ChargerIn | Moment::Volume | Moment::Brightness | Moment::Mic
+            Moment::Connected
+                | Moment::Disconnected
+                | Moment::Joined
+                | Moment::ChargerIn
+                | Moment::Volume
+                | Moment::Brightness
+                | Moment::Mic
         )
     }
 
@@ -202,7 +215,7 @@ impl Moment {
             Moment::DiskFull | Moment::AppClosed => 6000,
             Moment::BudsLow => 4000,
             Moment::Volume | Moment::Brightness | Moment::Mic => 1200,
-            Moment::Connected | Moment::BatteryOut => 3000,
+            Moment::Connected | Moment::Disconnected | Moment::BatteryOut => 3000,
             Moment::Joined => 2500,
             Moment::ChargerIn => 2200,
             Moment::MemFull | Moment::NetLost | Moment::BatteryLow | Moment::Load | Moment::Hot => 2600,
@@ -220,6 +233,7 @@ impl Moment {
             | Moment::AppClosed
             | Moment::BudsLow
             | Moment::Connected
+            | Moment::Disconnected
             | Moment::Joined
             | Moment::Volume
             | Moment::Brightness
@@ -235,7 +249,7 @@ impl Moment {
             Moment::NetLost | Moment::Joined => PageKind::Net,
             Moment::DiskFull => PageKind::Disk,
             Moment::Load | Moment::Hot => PageKind::Cpu,
-            Moment::BudsLow | Moment::Connected => PageKind::Bt,
+            Moment::BudsLow | Moment::Connected | Moment::Disconnected => PageKind::Bt,
             // (The gear's own page: the quick settings, the sound and the screen.)
             Moment::Volume | Moment::Brightness | Moment::Mic => PageKind::Gear,
         }
@@ -247,9 +261,13 @@ impl Moment {
                 Signal::Red
             }
             Moment::BatteryLow | Moment::Load | Moment::BudsLow => Signal::Yellow,
-            Moment::Connected | Moment::Joined | Moment::ChargerIn | Moment::Volume | Moment::Brightness | Moment::Mic => {
-                Signal::Blue
-            }
+            Moment::Connected
+            | Moment::Disconnected
+            | Moment::Joined
+            | Moment::ChargerIn
+            | Moment::Volume
+            | Moment::Brightness
+            | Moment::Mic => Signal::Blue,
         }
     }
 
@@ -266,6 +284,7 @@ impl Moment {
             Moment::Load => "cpu",
             Moment::BudsLow => "buds-low",
             Moment::Connected => "connected",
+            Moment::Disconnected => "disconnected",
             Moment::Joined => "joined",
             Moment::ChargerIn => "charger",
             Moment::Volume => "volume",
@@ -421,6 +440,16 @@ pub(crate) struct Moments {
     buds_said: bool,
     /// The network last joined, for "lost".
     last_net: Option<String>,
+    /// The Bluetooth device connected now (its name and battery), and the
+    /// one that just left; `debug-gear moment connected|disconnected` in a
+    /// rig stands one up.
+    bt_now: Option<(String, Option<u8>)>,
+    bt_left: Option<(String, Option<u8>)>,
+    /// The connected devices at the last reading, by address (the reach
+    /// watcher's list: every device named, not only the first).
+    bt_seen: Option<Vec<BtDev>>,
+    /// The address of the one said connected (its battery read as it comes).
+    bt_now_addr: Option<String>,
     /// The app closed for memory last (`oom_watch.rs`).
     closed_app: Option<String>,
     /// The keys' levels as read after the press: the sound (and muted), the
@@ -513,10 +542,25 @@ impl App {
         };
         let quiet = self.moments.started.is_some_and(|t| now.duration_since(t) < STARTUP_QUIET);
         let mut said: Vec<Moment> = Vec::new();
-        // Headphones (anything connected) on; at their end once.
-        if f.bt_n > 0 && (p.bt_n == 0 || f.bt_dev != p.bt_dev) {
-            said.push(Moment::Connected);
-            self.moments.buds_said = false;
+        // Headphones (anything Bluetooth) on, and gone — each named, the one
+        // that left with the battery it left with; one taking another's
+        // place: both said, in one row. From the reach watcher's list (every
+        // device, by address); without it, from the Brain's first device.
+        if self.gear.reach.is_some() {
+            self.moments_bt_seen(&mut said);
+        } else {
+            let gone = p.bt_n > 0 && (f.bt_n < p.bt_n || (f.bt_dev != p.bt_dev && f.bt_n <= p.bt_n));
+            if gone && !p.bt_dev.is_empty() && (f.bt_n == 0 || f.bt_dev != p.bt_dev) {
+                self.moments.bt_left = Some((crate::sound_names::tidy(&p.bt_dev), p.bt_bat));
+                said.push(Moment::Disconnected);
+            }
+            let arrived = f.bt_n > 0 && (f.bt_n > p.bt_n || (f.bt_dev != p.bt_dev && f.bt_n >= p.bt_n));
+            if arrived {
+                self.moments.bt_now = Some((crate::sound_names::tidy(&f.bt_dev), f.bt_bat));
+                self.moments.bt_now_addr = None;
+                said.push(Moment::Connected);
+                self.moments.buds_said = false;
+            }
         }
         if f.bt_n > 0 && f.bt_bat.is_some_and(|b| b <= BUDS_LOW) && !self.moments.buds_said {
             self.moments.buds_said = true;
@@ -632,6 +676,44 @@ impl App {
         self.schedule_moments_frame();
     }
 
+    /// The reach watcher's list against the last one seen: who arrived, who
+    /// left (by address, each named).
+    fn moments_bt_seen(&mut self, said: &mut Vec<Moment>) {
+        let Some(now_list) = self.bt_list() else {
+            return;
+        };
+        let Some(before) = self.moments.bt_seen.replace(now_list.clone()) else {
+            return;
+        };
+        if let Some(d) = before.iter().rev().find(|d| !now_list.iter().any(|n| n.addr == d.addr)) {
+            self.moments.bt_left = Some((d.name.clone(), d.battery));
+            said.push(Moment::Disconnected);
+        }
+        if let Some(d) = now_list.iter().rev().find(|d| !before.iter().any(|b| b.addr == d.addr)) {
+            self.moments.bt_now = Some((d.name.clone(), d.battery));
+            self.moments.bt_now_addr = Some(d.addr.clone());
+            said.push(Moment::Connected);
+            self.moments.buds_said = false;
+        }
+    }
+
+    /// The reach watcher's list changed (`gear.rs`): said at once, not at the
+    /// next Brain reading.
+    pub(crate) fn moments_bt_changed(&mut self) {
+        if crate::palette::rig() && std::env::var_os("WAVERUNNER_MOMENTS_FACTS").is_some_and(|v| v == "off") {
+            return;
+        }
+        let now = Instant::now();
+        let quiet = self.moments.started.is_none_or(|t| now.duration_since(t) < STARTUP_QUIET);
+        let mut said = Vec::new();
+        self.moments_bt_seen(&mut said);
+        if !quiet {
+            for id in said {
+                self.moment_arrives(id);
+            }
+        }
+    }
+
     /// What already goes on when the dock starts: there, without an arrival.
     fn moments_seed(&mut self, f: &Facts, now: Instant) {
         // (What stands beside the gear comes by itself, from the levels:
@@ -691,6 +773,17 @@ impl App {
             Moment::AppClosed => {
                 self.moment_app_closed("Firefox".into());
                 return "app-closed: Firefox".into();
+            }
+            Moment::Connected => {
+                self.moments.bt_now = Some(("AirPods Pro".into(), Some(pct.unwrap_or(100))));
+                self.moments.bt_now_addr = None;
+                self.moment_arrives(id);
+                return "connected: AirPods Pro".into();
+            }
+            Moment::Disconnected => {
+                self.moments.bt_left = Some(("AirPods Pro".into(), Some(pct.unwrap_or(80))));
+                self.moment_arrives(id);
+                return "disconnected: AirPods Pro".into();
             }
             Moment::Hot => {
                 self.moments.hot = !self.moments.hot;
@@ -863,7 +956,17 @@ impl App {
         let rank = id.rank();
         let sig = Some(id.signal());
         let words = match id {
-            Moment::Connected | Moment::BudsLow | Moment::Joined => face.hover.clone(),
+            Moment::BudsLow | Moment::Joined => face.hover.clone(),
+            // "AirPods Pro · 100% · Connected" (Max, 2026-11-30); the battery
+            // as soon as it is told (the AirPods' comes a moment after).
+            Moment::Connected => {
+                let (name, bat) = self.bt_connected_now();
+                device_words(&name, bat, tr("Connected"))
+            }
+            Moment::Disconnected => {
+                let (name, bat) = self.moments.bt_left.clone().unwrap_or_default();
+                device_words(&name, bat, tr("Disconnected"))
+            }
             Moment::NetLost => self.lost_words(),
             Moment::ChargerIn => {
                 let charging = self.forced(Live::Bat).is_some() || self.brain.as_ref().is_some_and(|c| c.metrics.is_charging);
@@ -896,6 +999,11 @@ impl App {
             }
         }
         look.beat = id == Moment::BatteryOut;
+        // Gone: the plain Bluetooth symbol, in the bar's ink (not a warning).
+        if id == Moment::Disconnected {
+            look.glyph = G_BT;
+            look.signal = None;
+        }
         Some(look)
     }
 
@@ -932,6 +1040,45 @@ impl App {
 
     fn moment_temp(&self) -> u32 {
         self.moments.temp.map_or(0, |t| t.round() as u32)
+    }
+
+    /// The Bluetooth device connected now: its name and battery (BlueZ's,
+    /// else the AirPods' own), as the readout reads them.
+    fn bt_connected_now(&self) -> (String, Option<u8>) {
+        let (name, battery) = self.moments.bt_now.clone().unwrap_or_default();
+        // (Its battery as it is told: the AirPods' comes a moment after.)
+        let told = self
+            .moments
+            .bt_now_addr
+            .as_ref()
+            .and_then(|a| self.bt_list()?.into_iter().find(|d| &d.addr == a))
+            .and_then(|d| d.battery);
+        (name, told.or(battery))
+    }
+
+    /// The connected Bluetooth devices, by the reach watcher (none in a rig
+    /// or with no Bluetooth): address, tidy name, battery (BlueZ's, else the
+    /// AirPods' own).
+    fn bt_list(&self) -> Option<Vec<BtDev>> {
+        let reach = self.gear.reach.as_ref()?;
+        let devices = reach.shared.lock().ok()?.devices.clone();
+        Some(
+            devices
+                .iter()
+                .filter(|d| d.connected)
+                .map(|d| BtDev {
+                    addr: d.address.clone(),
+                    name: crate::sound_names::tidy(&d.name),
+                    battery: d.battery.or_else(|| self.pods_level(&d.address)),
+                })
+                .collect(),
+        )
+    }
+
+    /// The lower bud's level of these AirPods, if their channel told it.
+    fn pods_level(&self, address: &str) -> Option<u8> {
+        let p = self.gear.pods.as_ref()?.pods(address)?;
+        [p.left, p.right].into_iter().flatten().map(|c| c.level).min()
     }
 
     fn lost_words(&self) -> String {
@@ -1951,6 +2098,27 @@ impl App {
     }
 }
 
+/// A connected Bluetooth device, as the moments compare them.
+#[derive(Debug, Clone, PartialEq)]
+struct BtDev {
+    addr: String,
+    name: String,
+    battery: Option<u8>,
+}
+
+/// "AirPods Pro · 100% · Connected": the name, the battery when told, the word.
+fn device_words(name: &str, battery: Option<u8>, word: &str) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if !name.is_empty() {
+        parts.push(name.to_owned());
+    }
+    if let Some(b) = battery {
+        parts.push(format!("{b}%"));
+    }
+    parts.push(word.to_owned());
+    parts.join(" · ")
+}
+
 /// The sound's (or the microphone's) level and whether it is muted (`wpctl`).
 fn read_volume(target: &str) -> Option<(f32, bool)> {
     let out = std::process::Command::new("wpctl").args(["get-volume", target]).output().ok()?;
@@ -2049,10 +2217,23 @@ mod tests {
         for m in Moment::ALL {
             let confirms = matches!(
                 m,
-                Moment::Connected | Moment::Joined | Moment::ChargerIn | Moment::Volume | Moment::Brightness | Moment::Mic
+                Moment::Connected
+                    | Moment::Disconnected
+                    | Moment::Joined
+                    | Moment::ChargerIn
+                    | Moment::Volume
+                    | Moment::Brightness
+                    | Moment::Mic
             );
             assert_eq!(m.warns(), !confirms, "{m:?}");
         }
+    }
+
+    #[test]
+    fn a_device_says_its_name_battery_and_state() {
+        assert_eq!(device_words("AirPods Pro", Some(100), "Connected"), "AirPods Pro · 100% · Connected");
+        assert_eq!(device_words("JBL Flip 5", None, "Disconnected"), "JBL Flip 5 · Disconnected");
+        assert_eq!(device_words("", None, "Disconnected"), "Disconnected");
     }
 
     #[test]

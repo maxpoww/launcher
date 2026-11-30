@@ -1137,6 +1137,8 @@ impl App {
                 app.pods_follow();
                 app.near_follow();
                 app.gear_changed();
+                // A device on or gone, said by the gear (`moments.rs`).
+                app.moments_bt_changed();
             }
         });
         self.gear.reach = crate::bt_reach::spawn(tx);
@@ -1147,6 +1149,10 @@ impl App {
             let _ = self.loop_handle.insert_source(rx, |ev, _, app: &mut App| {
                 if let calloop::channel::Event::Msg(()) = ev {
                     app.gear_changed();
+                    // (A moment naming the AirPods shows their battery as told.)
+                    if app.moments_busy() {
+                        app.schedule_moments_frame();
+                    }
                 }
             });
             self.gear.pods = Some(crate::airpods::PodsHandle::new(tx));
