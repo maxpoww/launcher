@@ -2666,5 +2666,12 @@
  "Charged · 100%": "Cargada · 100%",
  "On battery · {pct}%": "Con batería · {pct}%",
  "CPU back to {pct}%": "CPU de vuelta a {pct}%",
- "Memory back to {pct}%": "Memoria de vuelta a {pct}%"
+ "Memory back to {pct}%": "Memoria de vuelta a {pct}%",
+ "Closed {app} to free memory": "Se cerró {app} para liberar memoria",
+ "CPU {temp} °C · slowed": "CPU {temp} °C · más lenta",
+ "Volume {pct}%": "Volumen {pct}%",
+ "Brightness {pct}%": "Brillo {pct}%",
+ "Microphone off": "Micrófono apagado",
+ "Microphone on": "Micrófono encendido",
+ "Battery {pct}% · going to sleep": "Batería {pct}% · se va a suspender"
 }

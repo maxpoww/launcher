@@ -270,6 +270,10 @@ pub enum Command {
     /// banner's gear — hibernate, and sleep and restart behind it — come, or go.
     /// `open`, `shut`, `away`, `state` show them without a pointer.
     Power(String),
+    /// A level key was pressed (Golem binds the volume, mute, microphone and
+    /// brightness keys to their tool and then to this): the gear says the new
+    /// level for a moment (`moments.rs`). `volume`, `mic`, `brightness`.
+    Level(String),
     /// Record the screen the keyboard is on (Golem binds Ctrl+Print to this):
     /// the first starts, the next stops and keeps the film in Videos →
     /// Screencasts. `start`, `stop`, `state` without a toggle.
@@ -356,6 +360,8 @@ impl fmt::Display for Command {
             Command::TitleBars => f.write_str("title-bars"),
             Command::Power(w) if w.is_empty() => f.write_str("power"),
             Command::Power(w) => write!(f, "power {w}"),
+            Command::Level(w) if w.is_empty() => f.write_str("level"),
+            Command::Level(w) => write!(f, "level {w}"),
             Command::Record(w) if w.is_empty() => f.write_str("record"),
             Command::Record(w) => write!(f, "record {w}"),
             Command::Capture(w) if w.is_empty() => f.write_str("capture"),
@@ -418,6 +424,7 @@ impl FromStr for Command {
             ("min-del", Command::MinDel as fn(String) -> Command),
             ("window-placed", Command::WindowPlaced as fn(String) -> Command),
             ("power", Command::Power as fn(String) -> Command),
+            ("level", Command::Level as fn(String) -> Command),
             ("record", Command::Record as fn(String) -> Command),
             ("capture", Command::Capture as fn(String) -> Command),
             ("terminal", Command::Terminal as fn(String) -> Command),
@@ -514,6 +521,7 @@ pub const USAGE_VERBS: &[&str] = &[
     "options-trigger <id>",
     "control-panel",
     "power [open|shut|away|state]",
+    "level <volume|mic|brightness>",
     "record [toggle|start|stop|state]",
     "capture [toggle|open|close|state|pills|press|release|shot|preview click|close|state|hover|unhover|edit|what region|window|screen|kind picture|video|timer 0|3|10|pointer on|off|sound on|off|rect <x> <y> <w> <h>|take|text]",
     "terminal [words]",
@@ -672,6 +680,7 @@ mod tests {
                 | Command::Ask
                 | Command::TitleBars
                 | Command::Power(_)
+                | Command::Level(_)
                 | Command::Record(_)
                 | Command::Capture(_)
                 | Command::Terminal(_)
@@ -750,6 +759,7 @@ mod tests {
             Command::Capture(String::new()),
             Command::Capture("rect 10 20 640 480".into()),
             Command::Power("open".into()),
+            Command::Level("volume".into()),
         ]
     }
 

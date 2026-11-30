@@ -541,8 +541,17 @@ The big daemon files are cohesive but long — go straight to the function:
   confirmation that cannot play in 5 s is dropped. What a moment covers LEAVES THE BAR (`clear_under`: the row past the
   gear's circle, a live pill's open words past the strip's shut end). Facts from every Brain snapshot
   (`moments_observe`, edges + hold timers); nothing runs at rest (a timer only for the next deadline). Rig:
-  `debug-gear "moment <battery-out|memory|net-lost|battery-low|disk|cpu|buds-low|connected|joined|charger> [figure]"`
-  (a live one stood up by hand; again = it ends), `debug-gear "moment-figure <n>"`.
+  `debug-gear "moment <battery-out|app-closed|memory|net-lost|battery-low|hot|disk|cpu|buds-low|connected|joined|charger|
+  volume|brightness|mic> [figure]"` (a live one stood up by hand; again = it ends), `debug-gear "moment-figure <n>"`.
+  THE KEYS (2026-11-30): Golem's volume, mute, microphone and brightness binds run their tool, then `waverunner-ctl level
+  volume|mic|brightness` → `moments_level` reads the level off the loop (`wpctl get-volume`, `controls::brightness`) and
+  the gear says it (`Volume 45%` with the level filling the pill, `Muted`, `Brightness 60%`, `Microphone off`); never
+  dropped or kept waiting, the bar called over a full screen for it (`called_bar`, as the power key). AN APP CLOSED FOR
+  MEMORY: `oom_watch.rs` hears the session's systemd mark a unit `oom-kill` (oomd's and the kernel's; the owner cannot
+  read this boot's system journal) and names its app (`app_of`). TOO HOT: `temp1_max` − 5 °C and the package throttle
+  count rising, 30 s (`HOT_*`); the CPU's live pill wears it. THE BATTERY'S ALARM IS THE GEAR'S (the bell no longer turns
+  red or beats): its pill yellow at 10 %, red and beating at 7 %, the warning sign at the end (`battery_warning`). A
+  headset at 10 % is the `buds-low` moment (bt_reach's notice removed).
 - `quick.rs` — THE QUICK SETTINGS on the gear box's first page: Sound and screen (the volume — its symbol
   mutes, `Item::Level` — with its output › its page, the brightness with Auto, the microphone) and the
   Modes (night light, dark mode — `palette::colors_dark_all`: every surface's look, the sun stops

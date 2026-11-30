@@ -88,8 +88,22 @@ const MEM_EASED_PCT: f32 = 85.0;
 const DISK_PCT: f32 = 90.0;
 /// Headphones at or under this (said once a connection).
 const BUDS_LOW: u8 = 10;
-/// The battery's beat, as the bell's (`battery.rs`).
+/// The battery's beat (the bell's was 2 s; `battery.rs`).
 const BEAT: f32 = 2.0;
+/// The processor this near its limit (°C under `temp1_max`), slowing itself,
+/// this long is too hot; once this far under it for that long, it cooled.
+const HOT_UNDER_MAX: f32 = 5.0;
+const HOT_AFTER: Duration = Duration::from_secs(30);
+const COOL_UNDER_MAX: f32 = 15.0;
+const COOL_AFTER: Duration = Duration::from_secs(10);
+/// The keys' symbols (`quick.rs`'s) and the warning sign (`notif.rs`'s).
+const G_VOLUME: &str = "\u{f057e}";
+const G_VOLUME_LOW: &str = "\u{f0580}";
+const G_VOLUME_OFF: &str = "\u{f0581}";
+const G_BRIGHT: &str = "\u{f00df}";
+const G_MIC: &str = "\u{f036c}";
+const G_MIC_OFF: &str = "\u{f036d}";
+const G_WARN: &str = "\u{f071}";
 /// The bell's alarm ground (`notif.rs` `push_notif_mute`): the colour's
 /// strength over the wash, its fill alpha, its glow — and the battery's. A
 /// little softer than the bell's 0.33: on a long pill that much read muddy.
@@ -104,60 +118,90 @@ const BEAT_GLOW: f32 = 0.30;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Moment {
     BatteryOut,
+    /// An app closed for memory (systemd-oomd or the kernel: `oom_watch.rs`).
+    AppClosed,
     MemFull,
     NetLost,
     BatteryLow,
+    /// The processor slowing itself for heat.
+    Hot,
     DiskFull,
     Load,
     BudsLow,
     Connected,
     Joined,
     ChargerIn,
+    /// A key pressed (Golem's binds: `level volume|mic|brightness`): the new
+    /// level, said for a moment, the bar called over a full screen for it.
+    Volume,
+    Brightness,
+    Mic,
 }
 
 impl Moment {
-    const ALL: [Moment; 10] = [
+    const ALL: [Moment; 15] = [
         Moment::BatteryOut,
+        Moment::AppClosed,
         Moment::MemFull,
         Moment::NetLost,
         Moment::BatteryLow,
+        Moment::Hot,
         Moment::DiskFull,
         Moment::Load,
         Moment::BudsLow,
         Moment::Connected,
         Moment::Joined,
         Moment::ChargerIn,
+        Moment::Volume,
+        Moment::Brightness,
+        Moment::Mic,
     ];
 
     fn rank(self) -> u8 {
         match self {
             Moment::BatteryOut => 1,
+            Moment::AppClosed => 2,
             Moment::MemFull => 3,
             Moment::NetLost => 4,
             Moment::BatteryLow => 5,
+            Moment::Hot => 6,
             Moment::DiskFull => 7,
             Moment::Load => 8,
             Moment::BudsLow => 9,
             Moment::Connected => 10,
             Moment::Joined => 11,
             Moment::ChargerIn => 12,
+            Moment::Volume => 13,
+            Moment::Brightness => 14,
+            Moment::Mic => 15,
         }
     }
 
     /// A warning (as opposed to a confirmation of what you did or expected).
     fn warns(self) -> bool {
-        !matches!(self, Moment::Connected | Moment::Joined | Moment::ChargerIn)
+        !matches!(
+            self,
+            Moment::Connected | Moment::Joined | Moment::ChargerIn | Moment::Volume | Moment::Brightness | Moment::Mic
+        )
+    }
+
+    /// The answer to a key the hand just pressed: never dropped, never kept
+    /// waiting (§7: what the owner asks for happens at once), the bar called
+    /// over a full screen for it as the power key does.
+    fn keyed(self) -> bool {
+        matches!(self, Moment::Volume | Moment::Brightness | Moment::Mic)
     }
 
     /// How long it stays open in the gear.
     fn hold(self) -> Duration {
         Duration::from_millis(match self {
-            Moment::DiskFull => 6000,
+            Moment::DiskFull | Moment::AppClosed => 6000,
             Moment::BudsLow => 4000,
+            Moment::Volume | Moment::Brightness | Moment::Mic => 1200,
             Moment::Connected | Moment::BatteryOut => 3000,
             Moment::Joined => 2500,
             Moment::ChargerIn => 2200,
-            Moment::MemFull | Moment::NetLost | Moment::BatteryLow | Moment::Load => 2600,
+            Moment::MemFull | Moment::NetLost | Moment::BatteryLow | Moment::Load | Moment::Hot => 2600,
         })
     }
 
@@ -167,8 +211,15 @@ impl Moment {
             Moment::BatteryOut | Moment::BatteryLow | Moment::ChargerIn => Some(Live::Bat),
             Moment::MemFull => Some(Live::Ram),
             Moment::NetLost => Some(Live::Net),
-            Moment::Load => Some(Live::Cpu),
-            Moment::DiskFull | Moment::BudsLow | Moment::Connected | Moment::Joined => None,
+            Moment::Load | Moment::Hot => Some(Live::Cpu),
+            Moment::DiskFull
+            | Moment::AppClosed
+            | Moment::BudsLow
+            | Moment::Connected
+            | Moment::Joined
+            | Moment::Volume
+            | Moment::Brightness
+            | Moment::Mic => None,
         }
     }
 
@@ -176,19 +227,25 @@ impl Moment {
     fn kind(self) -> PageKind {
         match self {
             Moment::BatteryOut | Moment::BatteryLow | Moment::ChargerIn => PageKind::Battery,
-            Moment::MemFull => PageKind::Ram,
+            Moment::MemFull | Moment::AppClosed => PageKind::Ram,
             Moment::NetLost | Moment::Joined => PageKind::Net,
             Moment::DiskFull => PageKind::Disk,
-            Moment::Load => PageKind::Cpu,
+            Moment::Load | Moment::Hot => PageKind::Cpu,
             Moment::BudsLow | Moment::Connected => PageKind::Bt,
+            // (The gear's own page: the quick settings, the sound and the screen.)
+            Moment::Volume | Moment::Brightness | Moment::Mic => PageKind::Gear,
         }
     }
 
     fn signal(self) -> Signal {
         match self {
-            Moment::BatteryOut | Moment::MemFull | Moment::NetLost | Moment::DiskFull => Signal::Red,
+            Moment::BatteryOut | Moment::AppClosed | Moment::MemFull | Moment::NetLost | Moment::Hot | Moment::DiskFull => {
+                Signal::Red
+            }
             Moment::BatteryLow | Moment::Load | Moment::BudsLow => Signal::Yellow,
-            Moment::Connected | Moment::Joined | Moment::ChargerIn => Signal::Blue,
+            Moment::Connected | Moment::Joined | Moment::ChargerIn | Moment::Volume | Moment::Brightness | Moment::Mic => {
+                Signal::Blue
+            }
         }
     }
 
@@ -196,15 +253,20 @@ impl Moment {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Moment::BatteryOut => "battery-out",
+            Moment::AppClosed => "app-closed",
             Moment::MemFull => "memory",
             Moment::NetLost => "net-lost",
             Moment::BatteryLow => "battery-low",
+            Moment::Hot => "hot",
             Moment::DiskFull => "disk",
             Moment::Load => "cpu",
             Moment::BudsLow => "buds-low",
             Moment::Connected => "connected",
             Moment::Joined => "joined",
             Moment::ChargerIn => "charger",
+            Moment::Volume => "volume",
+            Moment::Brightness => "brightness",
+            Moment::Mic => "mic",
         }
     }
 }
@@ -253,11 +315,18 @@ struct Look {
     /// A live pill's figure ("64%"); empty: its symbol alone, a round pill.
     short: String,
     words: String,
+    /// A key's level (0..1), drawn in the pill under its words.
+    level: Option<f32>,
 }
 
 impl Look {
     fn of(face: &Face, signal: Option<Signal>, rank: u8, short: String, words: String) -> Self {
-        Self { glyph: face.glyph, scale: face.scale, ink: face.ink, signal, beat: false, rank, short, words }
+        Self { glyph: face.glyph, scale: face.scale, ink: face.ink, signal, beat: false, rank, short, words, level: None }
+    }
+
+    /// A key's answer: its symbol (sized as the readout's), its words, its level.
+    fn key(glyph: &'static str, rank: u8, words: String, level: Option<f32>) -> Self {
+        Self { glyph, scale: 1.1, ink: 0.6, signal: None, beat: false, rank, short: String::new(), words, level }
     }
 }
 
@@ -346,6 +415,22 @@ pub(crate) struct Moments {
     buds_said: bool,
     /// The network last joined, for "lost".
     last_net: Option<String>,
+    /// The app closed for memory last (`oom_watch.rs`).
+    closed_app: Option<String>,
+    /// The keys' levels as read after the press: the sound (and muted), the
+    /// screen's light, the microphone muted.
+    volume: Option<(f32, bool)>,
+    bright: Option<f32>,
+    mic_muted: Option<bool>,
+    /// Too hot: since when near the limit and slowing, since when cooled,
+    /// the processor's last temperature and the throttle count before it.
+    hot: bool,
+    hot_since: Option<Instant>,
+    cool_since: Option<Instant>,
+    temp: Option<f32>,
+    throttle: Option<u64>,
+    /// A key's answer called the bar over a full screen: it goes back after.
+    called_bar: bool,
     /// `debug-gear moment …`: live states stood up by hand (the rig has no
     /// battery, no load), and the figure they show.
     forced: Vec<(Live, u8)>,
@@ -481,6 +566,37 @@ impl App {
                 self.moments.mem = false;
             }
         }
+        // The processor slowing itself for heat: near its limit and its
+        // throttle count going up (where the machine has one), a while.
+        let temp = crate::sys::cpu_temp();
+        self.moments.temp = temp;
+        let throttle = throttle_count();
+        let slowing = match (throttle, self.moments.throttle) {
+            (Some(now_n), Some(before)) => now_n > before,
+            (None, _) => true,
+            _ => false,
+        };
+        self.moments.throttle = throttle;
+        let limit = temp_limit();
+        if let Some(t) = temp {
+            if t >= limit - HOT_UNDER_MAX && slowing {
+                self.moments.cool_since = None;
+                let since = *self.moments.hot_since.get_or_insert(now);
+                if !self.moments.hot && now.duration_since(since) >= HOT_AFTER {
+                    self.moments.hot = true;
+                    said.push(Moment::Hot);
+                }
+            } else {
+                self.moments.hot_since = None;
+                if self.moments.hot && t < limit - COOL_UNDER_MAX {
+                    let since = *self.moments.cool_since.get_or_insert(now);
+                    if now.duration_since(since) >= COOL_AFTER {
+                        self.moments.hot = false;
+                        self.moments.cool_since = None;
+                    }
+                }
+            }
+        }
         // The disk crossing nearly full.
         if f.disk.is_some_and(|d| d >= DISK_PCT) && p.disk.is_some_and(|d| d < DISK_PCT) && !self.moments.disk_said {
             self.moments.disk_said = true;
@@ -524,6 +640,40 @@ impl App {
             let names: Vec<&str> = Moment::ALL.iter().map(|m| m.name()).collect();
             return format!("moments: {}", names.join(" "));
         };
+        // (The rig has no keys' levels, no oomd, no heat: stood up by hand.)
+        match id {
+            Moment::Volume => {
+                let v = f32::from(pct.unwrap_or(45)) / 100.0;
+                self.moments.volume = Some((v, v <= 0.0));
+                self.moment_arrives(id);
+                return format!("volume {v}");
+            }
+            Moment::Brightness => {
+                self.moments.bright = Some(f32::from(pct.unwrap_or(60)) / 100.0);
+                self.moment_arrives(id);
+                return "brightness".into();
+            }
+            Moment::Mic => {
+                let muted = !self.moments.mic_muted.unwrap_or(false);
+                self.moments.mic_muted = Some(muted);
+                self.moment_arrives(id);
+                return format!("mic muted {muted}");
+            }
+            Moment::AppClosed => {
+                self.moment_app_closed("Firefox".into());
+                return "app-closed: Firefox".into();
+            }
+            Moment::Hot => {
+                self.moments.hot = !self.moments.hot;
+                if self.moments.hot {
+                    self.moments.temp = Some(f32::from(pct.unwrap_or(97)));
+                    self.moment_arrives(id);
+                }
+                self.schedule_moments_frame();
+                return format!("hot {}", self.moments.hot);
+            }
+            _ => {}
+        }
         if let Some(key) = id.live() {
             if let Some(i) = self.moments.forced.iter().position(|(k, _)| *k == key) {
                 self.moments.forced.remove(i);
@@ -542,6 +692,49 @@ impl App {
         }
         self.moment_arrives(id);
         format!("{}: arrives", id.name())
+    }
+
+    /// A level key was pressed (`level volume|mic|brightness`, Golem's binds):
+    /// the level read off the loop, then said by the gear. Not while the
+    /// screen is locked (the keys work there; the bar is not seen).
+    pub(crate) fn moments_level(&mut self, what: &str) -> String {
+        if crate::stats::lock_screen_up().is_some() {
+            return "locked: not said".into();
+        }
+        match what.trim() {
+            "volume" => self.desktop_off_loop(
+                || read_volume("@DEFAULT_AUDIO_SINK@"),
+                |app, v| {
+                    if let Some(v) = v {
+                        app.moments.volume = Some(v);
+                        app.moment_arrives(Moment::Volume);
+                    }
+                },
+            ),
+            "mic" => self.desktop_off_loop(
+                || read_volume("@DEFAULT_AUDIO_SOURCE@"),
+                |app, v| {
+                    if let Some((_, muted)) = v {
+                        app.moments.mic_muted = Some(muted);
+                        app.moment_arrives(Moment::Mic);
+                    }
+                },
+            ),
+            "brightness" => self.desktop_off_loop(crate::controls::brightness, |app, b| {
+                if let Some(b) = b {
+                    app.moments.bright = Some(b as f32);
+                    app.moment_arrives(Moment::Brightness);
+                }
+            }),
+            other => return format!("level: {other}? (volume, mic, brightness)"),
+        }
+        format!("level {what}")
+    }
+
+    /// An app closed for memory (`oom_watch.rs`): said by the gear.
+    pub(crate) fn moment_app_closed(&mut self, app: String) {
+        self.moments.closed_app = Some(app);
+        self.moment_arrives(Moment::AppClosed);
     }
 
     /// `debug-gear moment-figure <n>`: what a forced live pill shows changes
@@ -572,6 +765,9 @@ impl App {
 
     /// A moment as it shows in the gear.
     fn moment_look(&self, id: Moment) -> Option<Look> {
+        if id.keyed() {
+            return Some(self.key_look(id));
+        }
         let kind = id.kind();
         let face = self.face_or(kind)?;
         let rank = id.rank();
@@ -585,6 +781,12 @@ impl App {
             Moment::MemFull => fill(tr("Memory {pct}%"), &[("pct", &self.moment_ram())]),
             Moment::Load => fill(tr("CPU {pct}%"), &[("pct", &self.moment_cpu())]),
             Moment::DiskFull => fill(tr("Disk {pct}%"), &[("pct", &face.value.trim_end_matches('%').to_owned())]),
+            Moment::AppClosed => {
+                let app = self.moments.closed_app.clone().unwrap_or_else(|| tr("An app").to_owned());
+                fill(tr("Closed {app} to free memory"), &[("app", &app)])
+            }
+            Moment::Hot => fill(tr("CPU {temp} °C · slowed"), &[("temp", &self.moment_temp())]),
+            Moment::Volume | Moment::Brightness | Moment::Mic => String::new(),
         };
         let mut look = Look::of(&face, sig, rank, String::new(), words);
         if let Some(key) = id.live() {
@@ -598,6 +800,41 @@ impl App {
         }
         look.beat = id == Moment::BatteryOut;
         Some(look)
+    }
+
+    /// A key's answer: the sound (its symbol by its level, "Muted"), the
+    /// screen's light, the microphone on or off.
+    fn key_look(&self, id: Moment) -> Look {
+        let rank = id.rank();
+        match id {
+            Moment::Volume => {
+                let (level, muted) = self.moments.volume.unwrap_or((0.0, false));
+                let pct = (level * 100.0).round() as u32;
+                let glyph = if muted || pct == 0 {
+                    G_VOLUME_OFF
+                } else if pct < 34 {
+                    G_VOLUME_LOW
+                } else {
+                    G_VOLUME
+                };
+                let words = if muted { tr("Muted").to_owned() } else { fill(tr("Volume {pct}%"), &[("pct", &pct)]) };
+                Look::key(glyph, rank, words, (!muted).then_some(level.clamp(0.0, 1.0)))
+            }
+            Moment::Brightness => {
+                let level = self.moments.bright.unwrap_or(0.0).clamp(0.0, 1.0);
+                let pct = (level * 100.0).round() as u32;
+                Look::key(G_BRIGHT, rank, fill(tr("Brightness {pct}%"), &[("pct", &pct)]), Some(level))
+            }
+            _ => {
+                let muted = self.moments.mic_muted.unwrap_or(false);
+                let words = if muted { tr("Microphone off") } else { tr("Microphone on") };
+                Look::key(if muted { G_MIC_OFF } else { G_MIC }, rank, words.to_owned(), None)
+            }
+        }
+    }
+
+    fn moment_temp(&self) -> u32 {
+        self.moments.temp.map_or(0, |t| t.round() as u32)
     }
 
     fn lost_words(&self) -> String {
@@ -633,6 +870,16 @@ impl App {
                 let charging = forced.map_or_else(|| ctx.is_some_and(|c| c.metrics.is_charging), |f| f > crate::battery::LOW_PCT);
                 let pct = self.moment_bat();
                 let short = format!("{pct}%");
+                if !charging && self.battery_warning() {
+                    // The end: the warning sign before the machine sleeps deep
+                    // (the bell wore it until 2026-11-30).
+                    let mut l = Look::of(&face, Some(Signal::Red), 1, short, fill(tr("Battery {pct}% · going to sleep"), &[("pct", &pct)]));
+                    l.glyph = G_WARN;
+                    l.scale = 1.0;
+                    l.ink = 0.6;
+                    l.beat = true;
+                    return Some(l);
+                }
                 if charging && pct < 100 {
                     // (The charging bolt: the face says so once the Brain does;
                     // forced in the rig, the face is the plain battery.)
@@ -649,6 +896,10 @@ impl App {
                 None
             }
             Live::Cpu => {
+                if self.moments.hot {
+                    let t = self.moment_temp();
+                    return Some(Look::of(&face, Some(Signal::Red), 6, format!("{t} °C"), fill(tr("CPU {temp} °C · slowed"), &[("temp", &t)])));
+                }
                 if forced.is_none() && !self.moments.load {
                     return None;
                 }
@@ -731,7 +982,12 @@ impl App {
 
     fn moment_arrives(&mut self, id: Moment) {
         let now = Instant::now();
-        if !id.warns() && (self.moment_absorbed() || self.notif_muted()) {
+        if id.keyed() && self.options_hidden && !self.moments.called_bar {
+            // Over a full screen: the bar is called for it, and goes back after.
+            self.moments.called_bar = true;
+            self.set_options_hidden(false);
+        }
+        if !id.warns() && !id.keyed() && (self.moment_absorbed() || self.notif_muted()) {
             tracing::info!("moments: {} dropped ({})", id.name(), if self.moment_absorbed() { "full screen" } else { "do not disturb" });
             return;
         }
@@ -763,6 +1019,9 @@ impl App {
     /// for the hand: it is not dropped as stale).
     fn moment_may(&mut self, i: usize) -> bool {
         let id = self.moments.pending[i].0;
+        if id.keyed() {
+            return true;
+        }
         if self.moment_absorbed() && id.rank() != 1 {
             return false;
         }
@@ -776,7 +1035,7 @@ impl App {
     fn moments_schedule(&mut self, now: Instant) {
         // Confirmations that could not play in time: dropped, never replayed.
         self.moments.pending.retain(|(id, at, waited)| {
-            let stale = !id.warns() && !*waited && now.duration_since(*at) > STALE;
+            let stale = !id.warns() && !id.keyed() && !*waited && now.duration_since(*at) > STALE;
             if stale {
                 tracing::info!("moments: {} dropped, could not play within 5 s", id.name());
             }
@@ -1073,7 +1332,7 @@ impl App {
                     if it.opened_at.is_none() && it.g > 0.95 {
                         it.opened_at = Some(now);
                     }
-                    let blocked = absorbed && it.id.rank() != 1;
+                    let blocked = absorbed && it.id.rank() != 1 && !it.id.keyed();
                     let held = it.opened_at.is_some_and(|o| now.duration_since(o).saturating_sub(it.paused) > it.id.hold());
                     if it.pin_at.is_none() && (gone_live || blocked) {
                         expired.push(i);
@@ -1112,6 +1371,10 @@ impl App {
         if self.moments.row.is_empty() {
             self.moments.handed = false;
             self.moments.pinned = false;
+            // The bar called for a key over a full screen goes back as it came.
+            if std::mem::take(&mut self.moments.called_bar) && self.options_fullscreen && self.options_ptr.is_none() {
+                self.schedule_options_hide();
+            }
         }
         // The row's looks follow what they show (the charge, the name coming in).
         for i in 0..self.moments.row.len() {
@@ -1461,6 +1724,21 @@ impl App {
             let (w, presence) = if k == 0 { (sg.w.max(ph), p) } else { (sg.w, p * p) };
             let slot = Rect::new(sg.x, r.y, w, r.h);
             self.push_moment_ground(scene, slot, &it.look, presence, it.g.clamp(0.0, 1.0), now);
+            // A key's level, filling the pill from its start as far as it goes.
+            if let Some(level) = it.look.level {
+                let g = it.g.clamp(0.0, 1.0);
+                let fw = sg.w * level;
+                if g > 0.001 && fw > 0.5 {
+                    let ink = self.options_text_color();
+                    scene.rects.push(RectInst {
+                        rect: Rect::new(sg.x, r.y, fw, r.h),
+                        radius: (r.h / 2.0).min(fw / 2.0),
+                        color: [ink[0], ink[1], ink[2], 0.10 * g],
+                        glass: 0.0,
+                        border: 0.0,
+                    });
+                }
+            }
         }
         for sg in &geom.slots {
             let it = &self.moments.row[sg.i];
@@ -1527,6 +1805,43 @@ impl App {
     }
 }
 
+/// The sound's (or the microphone's) level and whether it is muted (`wpctl`).
+fn read_volume(target: &str) -> Option<(f32, bool)> {
+    let out = std::process::Command::new("wpctl").args(["get-volume", target]).output().ok()?;
+    crate::controls::parse_volume(&String::from_utf8_lossy(&out.stdout)).map(|(l, m)| (l as f32, m))
+}
+
+/// The processor's limit (°C): its package sensor's `temp1_max`, else 100.
+fn temp_limit() -> f32 {
+    thread_local! { static LIMIT: std::cell::OnceCell<f32> = const { std::cell::OnceCell::new() }; }
+    LIMIT.with(|c| {
+        *c.get_or_init(|| {
+            let Ok(dir) = std::fs::read_dir("/sys/class/hwmon") else { return 100.0 };
+            for e in dir.flatten() {
+                let name = std::fs::read_to_string(e.path().join("name")).unwrap_or_default();
+                if matches!(name.trim(), "coretemp" | "k10temp" | "zenpower" | "cpu_thermal") {
+                    if let Some(m) = std::fs::read_to_string(e.path().join("temp1_max")).ok().and_then(|t| t.trim().parse::<f32>().ok()) {
+                        if m > 0.0 {
+                            return m / 1000.0;
+                        }
+                    }
+                }
+            }
+            100.0
+        })
+    })
+}
+
+/// How often the processor has slowed itself for heat (Intel's package
+/// counter); `None` where the machine keeps none.
+fn throttle_count() -> Option<u64> {
+    std::fs::read_to_string("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count")
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
 impl Slot {
     fn new(key: Live, look: Look, now: Instant, there: bool) -> Self {
         Self {
@@ -1586,7 +1901,21 @@ mod tests {
     #[test]
     fn only_confirmations_are_not_warnings() {
         for m in Moment::ALL {
-            assert_eq!(m.warns(), !matches!(m, Moment::Connected | Moment::Joined | Moment::ChargerIn), "{m:?}");
+            let confirms = matches!(
+                m,
+                Moment::Connected | Moment::Joined | Moment::ChargerIn | Moment::Volume | Moment::Brightness | Moment::Mic
+            );
+            assert_eq!(m.warns(), !confirms, "{m:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_keys_answers_are_keyed() {
+        for m in Moment::ALL {
+            assert_eq!(m.keyed(), matches!(m, Moment::Volume | Moment::Brightness | Moment::Mic), "{m:?}");
+            if m.keyed() {
+                assert!(m.live().is_none() && m.hold() <= Duration::from_millis(1500));
+            }
         }
     }
 

@@ -182,12 +182,6 @@ const GLYPH_TIMES: &str = "\u{f00d}";
 pub(crate) fn amber() -> [f32; 4] {
     crate::palette::accent_srgb()
 }
-/// The battery alarm's red (the bell accent while low/beating/critical).
-fn battery_red() -> [f32; 4] {
-    crate::palette::danger_srgb()
-}
-/// fa-triangle-exclamation — the battery awareness symbol.
-const GLYPH_BATTERY_WARN: &str = "\u{f071}";
 
 /// Below this a morph progress counts as "not showing at all" — a visibility
 /// test, not a settle threshold (the settle comes from
@@ -2459,24 +2453,10 @@ impl App {
         // big pill slides out (`peek_t` → 1) — on hover OR an auto-pop — the bell's
         // amber fades to nothing (the "+N" badge carries it there instead), and it
         // returns as the preview collapses.
-        // Battery alarm owns the bell's accent when active (`battery.rs`):
-        // the fill and glow go RED — steady at Low, breathing at Beating+ —
-        // replacing (not stacking on) the unread amber. Always full strength:
-        // a dying battery outranks the peek fade.
-        if let Some(s) = self.battery_pulse() {
-            let red_fill = [battery_red()[0], battery_red()[1], battery_red()[2], 0.78];
-            base = lerp4(base, red_fill, 0.55 * s * alpha);
-            let g = 0.30 * s * alpha;
-            if g > 0.001 {
-                scene.overlay_shadows.push(ShadowInst {
-                    rect,
-                    radius,
-                    blur: 3.0,
-                    color: [battery_red()[0], battery_red()[1], battery_red()[2], g],
-                    edges: [1.0, 1.0, 1.0, 1.0],
-                });
-            }
-        } else if self.notif_unread() > 0 {
+        // (The battery's alarm is not the bell's any more: the gear's battery
+        // pill carries it — red at 10 %, beating at 7 %, the warning sign at
+        // the end — `moments.rs`, the study's decision 2, 2026-11-30.)
+        if self.notif_unread() > 0 {
             // Unread accent strength (shared by bell, muted bell, and "+N" badge).
             // Starting strong to match the window-border colour; will be softened.
             let soft = 1.0;
@@ -2511,13 +2491,9 @@ impl App {
         // `fa-bell-slash` sits smaller in its em box than `fa-bell`, so scale the
         // muted glyph up to read at the same size as the open bell (the normal
         // bell keeps its exact original metrics).
-        // Battery Critical (or the post-wake awareness pause) replaces the
-        // bell with the warning triangle — the awareness symbol.
         // Bar-pill furniture: the bell takes the pills' own (bar-scaled) size.
         let p = TextPx::pill(self.options_scale());
-        let (glyph, gpx, glh) = if self.battery_warning() {
-            (GLYPH_BATTERY_WARN, p.font, p.line)
-        } else if self.notif.muted {
+        let (glyph, gpx, glh) = if self.notif.muted {
             (GLYPH_BELL_SLASH, p.font * 1.4, p.line * 1.4)
         } else {
             (GLYPH_BELL, p.font, p.line)
@@ -2554,19 +2530,10 @@ impl App {
         let radius = rect.h / 2.0;
         push_neumorph(&mut scene, rect, radius, false, 1.0);
         let mut base = crate::options::wash(true, 0.11);
-        let alarm = self.battery_pulse().is_some();
-        let unread = !alarm && self.notif_unread() > 0;
-        if alarm {
-            let red_fill = [battery_red()[0], battery_red()[1], battery_red()[2], 0.78];
-            base = lerp4(base, red_fill, 0.55);
-            scene.overlay_shadows.push(ShadowInst {
-                rect,
-                radius,
-                blur: 3.0,
-                color: [battery_red()[0], battery_red()[1], battery_red()[2], 0.30],
-                edges: [1.0, 1.0, 1.0, 1.0],
-            });
-        } else if unread {
+        // (The battery's alarm is the gear's now; the lock's strip shows the
+        // battery in its colour.)
+        let unread = self.notif_unread() > 0;
+        if unread {
             let amber_fill = [amber()[0], amber()[1], amber()[2], 0.72];
             base = lerp4(base, amber_fill, 0.33);
             scene.overlay_shadows.push(ShadowInst {
@@ -2586,10 +2553,7 @@ impl App {
         });
         let ink = crate::options::ink_on([0.0, 0.0, 0.0, 1.0]);
         let p = TextPx::pill(self.options_scale());
-        let warn = self.battery_warning();
-        let (glyph, gpx, glh) = if warn {
-            (GLYPH_BATTERY_WARN, p.font, p.line)
-        } else if self.notif.muted {
+        let (glyph, gpx, glh) = if self.notif.muted {
             (GLYPH_BELL_SLASH, p.font * 1.4, p.line * 1.4)
         } else {
             (GLYPH_BELL, p.font, p.line)
@@ -2607,7 +2571,7 @@ impl App {
             color: Some(ink),
             clip: None,
         });
-        let said = format!("{glyph}|{alarm}|{unread}|{}", self.options_scale());
+        let said = format!("{glyph}|{unread}|{}", self.options_scale());
         (scene, said)
     }
 

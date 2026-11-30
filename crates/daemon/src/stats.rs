@@ -1873,7 +1873,7 @@ const LOCK_PILLS_AIR: f32 = 6.0;
 
 /// The lock screen's folder while one is up: its feeder (golem-lock-feed)
 /// writes whose computer it is as it starts and empties that as it ends.
-fn lock_screen_up() -> Option<std::path::PathBuf> {
+pub(crate) fn lock_screen_up() -> Option<std::path::PathBuf> {
     let run = std::env::var_os("XDG_RUNTIME_DIR")?;
     let dir = std::path::PathBuf::from(run).join("golem/lock");
     let name = std::fs::metadata(dir.join("name")).ok()?;

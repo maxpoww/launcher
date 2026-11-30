@@ -650,7 +650,7 @@ fn pct(prev: (u64, u64), now: (u64, u64)) -> f32 {
 
 /// The processor's temperature: the package sensor, in whatever name the
 /// vendor's driver gives it.
-fn cpu_temp() -> Option<f32> {
+pub(crate) fn cpu_temp() -> Option<f32> {
     let dir = std::fs::read_dir("/sys/class/hwmon").ok()?;
     for e in dir.filter_map(|e| e.ok()) {
         let p = e.path();

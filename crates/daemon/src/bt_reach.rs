@@ -24,8 +24,8 @@
 //!   of them: "i dont need all this notifications … the system works, that
 //!   is the way to notice"). The sound moving is the sign; the gear box's
 //!   output page lists where it can go.
-//! - BATTERY. The one notice: when a device's battery reaches 10 %, once a
-//!   charge (told again only after it was back over 30 %).
+//! - BATTERY: no notice. A headset at 10 % is the gear's moment (`moments.rs`
+//!   `BudsLow`, 2026-11-30), its level BlueZ's or the AirPods' own.
 //! - NAMES. " - Find My" off a device's name (AirPods add it), as its alias.
 //! - VISIBILITY. At start the computer stops being visible: BlueZ had kept
 //!   the old switch's "visible, forever"; the Bluetooth page makes it
@@ -49,7 +49,6 @@ use tracing::{debug, info, warn};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, MatchRule, MessageStream, Proxy};
 
-use crate::i18n::{fill, tr};
 
 const DEST: &str = "org.bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -67,15 +66,12 @@ const RECONNECT: Duration = Duration::from_secs(5);
 /// A disconnect is judged once its reason has had time to come (the radio
 /// turned off says so after its devices' disconnects).
 const DECIDE: Duration = Duration::from_millis(1500);
-const BANNER_MS: i32 = 6000;
 /// After a wake BlueZ reconnects what it connected itself, 2 s in; ours
 /// comes after it.
 const WAKE_AFTER: Duration = Duration::from_secs(4);
 const LOGIN_AFTER: Duration = Duration::from_secs(3);
 const TRIES: u32 = 3;
 const TRY_GAP: Duration = Duration::from_secs(4);
-const LOW: u8 = 10;
-const CHARGED: u8 = 30;
 const FIND_MY: &str = " - Find My";
 /// The name every Golem computer shows other devices over Bluetooth.
 const BT_NAME: &str = "Golem";
@@ -182,9 +178,6 @@ struct ReachFile {
     /// "Connect automatically" off.
     #[serde(default)]
     never: BTreeSet<String>,
-    /// Told "battery low" this charge.
-    #[serde(default)]
-    low: BTreeSet<String>,
 }
 
 fn state_file() -> PathBuf {
@@ -286,7 +279,6 @@ struct Worker {
     shared: Arc<Mutex<Shared>>,
     changed: calloop::channel::Sender<()>,
     reaching: Arc<AtomicBool>,
-    session_bus: Option<Connection>,
     /// The AirPods watch (`bt_near`) is registered with BlueZ.
     near_on: bool,
     /// The advert's device object (its address is a private one).
@@ -327,7 +319,6 @@ async fn session(
         shared: shared.clone(),
         changed: changed.clone(),
         reaching: Arc::default(),
-        session_bus: None,
         near_on: false,
         near_path: None,
         near: None,
@@ -638,20 +629,9 @@ impl Worker {
             return;
         };
         dev.battery = Some(pct);
-        let d = dev.clone();
+        // (A headset at 10 % is the gear's moment now, not a notice — the
+        // study's decision 6, 2026-11-30: `moments.rs` `BudsLow`.)
         self.publish();
-        if pct <= LOW && d.connected && self.file.low.insert(d.address.clone()) {
-            self.file.save();
-            let name = crate::sound_names::tidy(&d.name);
-            self.notify(
-                &fill(tr("{name}: battery low"), &[("name", &name)]),
-                &fill(tr("{pct} % left"), &[("pct", &pct)]),
-                "battery-caution",
-            )
-            .await;
-        } else if pct >= CHARGED && self.file.low.remove(&d.address) {
-            self.file.save();
-        }
     }
 
     fn adapter_changed(&mut self, path: &str, changed: &Props) {
@@ -698,8 +678,7 @@ impl Worker {
             ReachCommand::Forget(address) => {
                 let a = self.file.reach.remove(&address);
                 let b = self.file.never.remove(&address);
-                let c = self.file.low.remove(&address);
-                if a || b || c {
+                if a || b {
                     self.file.save();
                     self.publish();
                 }
@@ -791,38 +770,6 @@ impl Worker {
                 }
             }
             flag.store(false, Ordering::SeqCst);
-        });
-    }
-
-    async fn session_bus(&mut self) -> Option<Connection> {
-        if self.session_bus.is_none() {
-            self.session_bus = Connection::session().await.ok();
-        }
-        self.session_bus.clone()
-    }
-
-    /// A quiet notice (transient, no sound).
-    async fn notify(&mut self, title: &str, body: &str, icon: &str) {
-        let Some(conn) = self.session_bus().await else {
-            return;
-        };
-        let (title, body, icon) = (title.to_owned(), body.to_owned(), icon.to_owned());
-        info!("bt reach: told \"{title}\" — {body}");
-        tokio::spawn(async move {
-            let Ok(proxy) =
-                Proxy::new(&conn, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications").await
-            else {
-                return;
-            };
-            let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
-            hints.insert("transient", Value::Bool(true));
-            hints.insert("suppress-sound", Value::Bool(true));
-            let actions: Vec<&str> = Vec::new();
-            let sent: zbus::Result<u32> =
-                proxy.call("Notify", &(tr("Bluetooth"), 0u32, icon.as_str(), title.as_str(), body.as_str(), actions, hints, BANNER_MS)).await;
-            if let Err(e) = sent {
-                debug!("bt reach: notify: {e}");
-            }
         });
     }
 }
@@ -962,7 +909,7 @@ mod tests {
     #[test]
     fn the_file_keeps_its_lists() {
         let f: ReachFile = serde_json::from_str(r#"{"reach":["A"],"never":["B"]}"#).unwrap_or_default();
-        assert!(f.reach.contains("A") && f.never.contains("B") && f.low.is_empty());
+        assert!(f.reach.contains("A") && f.never.contains("B"));
         let empty: ReachFile = serde_json::from_str("{}").unwrap_or_default();
         assert_eq!(empty, ReachFile::default());
     }

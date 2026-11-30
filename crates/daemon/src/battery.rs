@@ -1,18 +1,20 @@
-//! Battery OPTION — v2: the bell carries the alarm (per Max's spec).
+//! Battery OPTION — v3: the gear's battery pill carries the alarm (v2 was the bell).
 //!
 //! Senses only via the Brain ([`options_engine::SystemMetrics`], `/sys`
 //! polled every 3 s by the system collector). Escalation ladder, all
 //! states requiring *discharging* (plugging in clears everything):
 //!
-//! - **≤ 10 %** — one notification ("plug in"), and the bell's accent goes
-//!   **red** instead of the usual unread amber (`notif.rs` reads
-//!   [`crate::App::battery_pulse`]).
-//! - **≤ 7 %** — the red bell **beats slowly** (~2 s period, dt-free sine
-//!   driven by a 33 ms frame chain that only runs while beating), and the
+//! WHAT IS SEEN is the gear's battery pill (`moments.rs`, 2026-11-30: the
+//! gear-moments study's decision 2 moved it off the bell): it stands beside
+//! the gear, yellow, at 10 %; red and beating at 7 %; with the warning sign
+//! (`battery_warning`) at the end.
+//!
+//! - **≤ 10 %** — one notification ("plug in"), and the battery pill.
+//! - **≤ 7 %** — the pill **beats slowly**, and the
 //!   machine **sleeps**, once a run down: the sleep IS the message — "plug
 //!   in to keep using it" (Max, 2026-11-28). Woken again in this band, the
 //!   person came back to it: it stays up.
-//! - **≤ 5 %** — the bell becomes a red beating **warning glyph** (the
+//! - **≤ 5 %** — the pill wears the **warning sign** (the
 //!   awareness symbol) for [`AWARE_SECS`], then the machine **hibernates**:
 //!   the session goes to disk and comes back whole. Awake or just woken,
 //!   every time, until it is plugged in. A hibernate the system refuses (no
@@ -37,15 +39,13 @@ use tracing::{info, warn};
 
 use crate::App;
 
-/// Discharging at or below this: red bell + one notification.
+/// Discharging at or below this: the gear's battery pill + one notification.
 pub(crate) const LOW_PCT: u8 = 10;
-/// Discharging at or below this: the bell beats and the machine sleeps
+/// Discharging at or below this: the gear's battery pill beats and the machine sleeps
 /// (once a run down — the message).
 pub(crate) const SLEEP_PCT: u8 = 7;
 /// Discharging at or below this: hibernate.
 pub(crate) const HIBERNATE_PCT: u8 = 5;
-/// Beat period for the bell pulse.
-const BEAT_PERIOD: Duration = Duration::from_millis(2000);
 /// How long the awareness symbol shows before the hibernate.
 const AWARE_SECS: u64 = 5;
 /// This much sleep between two snapshots counts as a wake.
@@ -60,7 +60,7 @@ pub(crate) const HIBERNATE_PATIENCE: Duration = Duration::from_secs(120);
 /// there the ISO simply "doesn't boot" (2026-09-03, the Air AND the Acer, the
 /// same night). A machine that just booted has a person at it trying to use
 /// it; "protecting the session" by killing a seconds-old session protects
-/// nothing. All the *warnings* (red bell, beat, notification) still fire
+/// nothing. All the *warnings* (the battery pill, its beat, the notification) still fire
 /// instantly — only the ladder's sleep rungs wait.
 pub(crate) const BOOT_GRACE: Duration = Duration::from_secs(180);
 /// Consecutive snapshots in the sleep band (~3 s apart) required before any
@@ -72,11 +72,11 @@ pub(crate) const SLEEP_STREAK: u8 = 3;
 pub(crate) enum BatteryAlarm {
     #[default]
     None,
-    /// ≤10% discharging: red bell accent.
+    /// ≤10% discharging: the battery pill beside the gear.
     Low,
     /// ≤7%: red accent beats; the machine sleeps once (the message).
     Beating,
-    /// ≤5%: warning glyph replaces the bell; the machine hibernates.
+    /// ≤5%: the pill wears the warning sign; the machine hibernates.
     Critical,
 }
 
@@ -241,7 +241,7 @@ impl App {
                 warn!("battery: {pct}% unplugged — hibernating in {AWARE_SECS}s");
                 self.battery_hibernate_asked = Some(Instant::now());
                 self.battery_aware_until = Some(Instant::now() + Duration::from_secs(AWARE_SECS));
-                self.draw_options();
+                self.schedule_moments_frame();
                 let asked = boot_clock();
                 let timer = Timer::from_duration(Duration::from_secs(AWARE_SECS));
                 let _ = self
@@ -281,65 +281,20 @@ impl App {
         }
     }
 
-    /// Transition the alarm state, driving redraws and the beat frame chain.
+    /// Transition the alarm state, and the gear's battery pill follows.
     fn set_battery_alarm(&mut self, alarm: BatteryAlarm) {
         if self.battery_alarm == alarm {
             return;
         }
         info!("battery alarm: {:?} → {alarm:?}", self.battery_alarm);
         self.battery_alarm = alarm;
-        if alarm >= BatteryAlarm::Beating {
-            self.battery_beat_epoch.get_or_insert_with(Instant::now);
-            self.schedule_battery_beat();
-        } else {
-            self.battery_beat_epoch = None;
-        }
-        self.draw_options();
+        self.schedule_moments_frame();
     }
 
-    /// The bell's battery accent: `None` when calm; `Some(strength 0..=1)`
-    /// while alarmed — steady `1.0` at Low, a slow eased sine at Beating+.
-    /// (`notif.rs` blends the bell toward red by this and swaps the glyph
-    /// to the warning symbol at Critical / while the awareness pause runs.)
-    pub(crate) fn battery_pulse(&self) -> Option<f32> {
-        match self.battery_alarm {
-            BatteryAlarm::None => None,
-            BatteryAlarm::Low => Some(1.0),
-            _ => {
-                let t = self
-                    .battery_beat_epoch
-                    .map_or(0.0, |e| e.elapsed().as_secs_f32());
-                let phase = (t / BEAT_PERIOD.as_secs_f32()).fract();
-                let tri = 1.0 - (phase * 2.0 - 1.0).abs();
-                // Smoothstepped triangle: breathes 0.35..1.0, never vanishes.
-                Some(0.35 + 0.65 * (tri * tri * (3.0 - 2.0 * tri)))
-            }
-        }
-    }
-
-    /// Whether the bell should show the awareness/warning glyph: at
-    /// Critical, and during the post-wake awareness pause.
+    /// Whether the battery's pill wears the warning sign: at Critical, and
+    /// during the awareness pause before a hibernate (`moments.rs`).
     pub(crate) fn battery_warning(&self) -> bool {
         self.battery_alarm == BatteryAlarm::Critical || self.battery_aware_until.is_some()
-    }
-
-    /// ~30 fps frame chain that runs only while the bell beats.
-    fn schedule_battery_beat(&mut self) {
-        if self.battery_beat_pending {
-            return;
-        }
-        self.battery_beat_pending = true;
-        let timer = Timer::from_duration(Duration::from_millis(33));
-        let _ = self
-            .loop_handle
-            .insert_source(timer, |_, _, app: &mut App| {
-                app.battery_beat_pending = false;
-                if app.battery_alarm >= BatteryAlarm::Beating {
-                    app.draw_options();
-                    app.schedule_battery_beat();
-                }
-                TimeoutAction::Drop
-            });
     }
 }
 

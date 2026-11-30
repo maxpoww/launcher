@@ -1115,7 +1115,7 @@ const BRIGHT: [f64; 5] = [0.1, 0.25, 0.5, 0.75, 1.0];
 /// monitor, or a machine without `brightness`). Read from the
 /// helper's machine line (`device,class,current,NN%,max`), whose percentage
 /// is on the same curve its `set NN%` uses.
-fn brightness() -> Option<f64> {
+pub(crate) fn brightness() -> Option<f64> {
     parse_brightness(&out(&crate::launch::system_tool("brightness"), &["-m"])?)
 }
 

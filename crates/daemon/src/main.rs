@@ -179,6 +179,7 @@ mod stage;
 mod state;
 mod module_box;
 mod moments;
+mod oom_watch;
 mod stats;
 mod surface;
 mod sys;
@@ -1200,8 +1201,6 @@ fn main() -> anyhow::Result<()> {
         overview_active: false,
         wallpaper_held: 0,
         battery_alarm: battery::BatteryAlarm::default(),
-        battery_beat_epoch: None,
-        battery_beat_pending: false,
         battery_suspend_armed: true,
         battery_aware_until: None,
         battery_hibernate_asked: None,
@@ -1481,6 +1480,20 @@ fn main() -> anyhow::Result<()> {
             }) {
                 warn!("cannot watch the lock screen's folder: {e}");
             }
+        }
+    }
+
+    // AN APP CLOSED FOR MEMORY (`oom_watch.rs`): the session's systemd tells,
+    // the gear says it (`moments.rs`).
+    {
+        let (tx, rx) = calloop::channel::channel::<String>();
+        match event_loop.handle().insert_source(rx, |ev, _, app: &mut App| {
+            if let calloop::channel::Event::Msg(name) = ev {
+                app.moment_app_closed(name);
+            }
+        }) {
+            Ok(_) => oom_watch::spawn(tx),
+            Err(e) => warn!("cannot hear apps closed for memory: {e}"),
         }
     }
 
@@ -2871,8 +2884,6 @@ pub struct App {
     /// animation epoch + frame latch, the suspend arm, the post-wake
     /// awareness window, and the wake detector's last-snapshot stamp.
     battery_alarm: battery::BatteryAlarm,
-    battery_beat_epoch: Option<Instant>,
-    battery_beat_pending: bool,
     battery_suspend_armed: bool,
     battery_aware_until: Option<Instant>,
     /// When (awake) the 5 % hibernate was asked for in this run down.
@@ -4144,6 +4155,11 @@ impl App {
             Command::Power(what) => {
                 let done = self.power_command(&what);
                 info!("power: {done}");
+                return;
+            }
+            Command::Level(what) => {
+                let done = self.moments_level(&what);
+                info!("level: {done}");
                 return;
             }
             Command::Record(what) => {
