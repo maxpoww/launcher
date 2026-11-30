@@ -2005,8 +2005,9 @@ impl App {
 
     // --- drawing --------------------------------------------------------------------
 
-    /// One slot's ground: a warning's alarm (the bell's), else the lighter wash
-    /// as its words open.
+    /// One slot's ground over the plain pill: a warning's alarm (the bell's),
+    /// else the lighter wash only as far as `open` says — a live pill under a
+    /// resting hand (a moment passes 0: the plain pill, not the hover's).
     fn push_moment_ground(&self, scene: &mut Scene, r: Rect, look: &Look, presence: f32, open: f32, now: Instant) {
         if r.w <= 0.5 {
             return;
@@ -2109,7 +2110,9 @@ impl App {
             // so it is not a sliver while it is narrow.)
             let (w, presence) = if k == 0 { (sg.w.max(ph), p) } else { (sg.w, p * p) };
             let slot = Rect::new(sg.x, r.y, w, r.h);
-            self.push_moment_ground(scene, slot, &it.look, presence, it.g.clamp(0.0, 1.0), now);
+            // A moment wears the plain pill (Max, 2026-11-30: "it should use the
+            // plain pill color, not the hovered color"); only a warning its alarm.
+            self.push_moment_ground(scene, slot, &it.look, presence, 0.0, now);
             // A key's level, filling the pill from its start as far as it goes.
             if let Some(level) = it.look.level {
                 let g = it.g.clamp(0.0, 1.0);
