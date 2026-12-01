@@ -38,6 +38,18 @@ what to check rather than claiming it's verified.
   what was asked, which tools ran). `golem-gate eval --socket <llama.sock>` plays `tools/ai-eval/cases.jsonl` through
   the gate's own loop (25/25 with Qwen3.5-4B, thinking off, Intel Xe, 2026-11-26). `golem-gate tool <name> [json]` runs
   one tool as the model would get it; `GOLEM_FACTS_ROOT`, `GOLEM_MANUAL`, `GOLEM_DIARY_DIR` point it at made-up files.
+  CLAUDE (2026-12-01, Max: "turn on the AI on the dev box (all powered by claude)"; `claude.rs`): the owner's file holds
+  WHERE IT THINKS (`provider` local|claude, `claude_model`, default opus; `golem-gate use local|claude [MODEL]`, the
+  page's "Where it thinks" row); the system's yes (`/etc/golem/ai.json`) and the switch come first either way. Claude
+  is asked through the owner's OWN signed-in Claude Code (`GOLEM_CLAUDE`, else `claude` on PATH, else
+  `~/.local/bin/claude` — on the dev box Golem's `ups` shim into the `ups-claudecode` container), `claude -p` with
+  `--tools ""` (none of its own), `--setting-sources ""` + `disableAllHooks` + `--strict-mcp-config` +
+  `--disable-slash-commands` (nothing of the owner's: the card's prompt hook never sees these), `--no-session-persistence`,
+  `--effort low`, the eval's system prompt + "plain text", the question on STDIN, an empty room
+  (`$XDG_STATE_HOME/golem/claude-room`). Its ONLY tools are the gate's eight, over MCP: Claude Code starts
+  `golem-gate mcp --relay <sock>`, which RELAYS each call over `$XDG_RUNTIME_DIR/golem-gate/tools-<pid>.sock` to the
+  asking gate — the call runs HERE (across the container too), is shown (`tool` events) and recorded. Errors
+  `no_claude`, `signed_out` (Claude Code's own "/login" words). ~4–6 s an answer with Opus, a tool round included.
 
 ## Model
 - **Dock** = pinned apps only. **Grid** (`SECTION_APPS`) = every indexed `.desktop`.
@@ -649,9 +661,12 @@ The big daemon files are cohesive but long — go straight to the function:
   owner), asked in its own words — `golem-gate status --json` (one line, `Status`: installed, the owner's switch, the
   model's state not_downloaded/downloading/ready/running, name, size, progress), `on|off` (off also stops the model),
   `fetch` (the download, asked like an install), `ask --json [--selection TEXT] QUESTION` (JSON lines, `AskEvent`:
-  waiting, tool <name>, text <piece>, done, error <code>). ONE LABEL, TWO FACES: the tile "AI" beside Golem is the
+  waiting, tool <name>, text <piece>, done, error <code>); the gate is the one BESIDE the dock's own program first
+  (`gate_program`: a dock run from its build, as the dev box's, has none on the PATH), else PATH's. ONE LABEL, TWO FACES: the tile "AI" beside Golem is the
   PAGE (`settings_view_of`: the switch — off until the owner turns it on —, Model, the state in words, Download when
-  not on the computer, the honest line "Answers are made on this computer. Nothing leaves it."; no gate or
+  not on the computer, the honest line "Answers are made on this computer. Nothing leaves it." — with Claude chosen, "Answers are made by
+  Claude, at Anthropic: what you ask, and what you hand it, goes there.", on the ask card too, and the card's Ask Golem
+  hint says "Golem is asking Claude, at Anthropic…"; "Where it thinks" `ai-where` → `golem-gate use`; no gate or
   `installed: false` = "AI is not installed", the system option `standard.ai.enable` adds it), read on the settings'
   worker and again every `WATCH_EVERY` (1.5 s) while open (`App::ai_watch`, a timer that drops itself); picks
   `ai-switch`/`ai-fetch`/`ai-sel` are the worker's (`ai_page::apply`). Super+G → `waverunner-ctl ask` (`Command::Ask`,
