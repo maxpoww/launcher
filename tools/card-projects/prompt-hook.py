@@ -27,6 +27,9 @@ import sys
 # More than the dock keeps (4000) is never sent: the command is one line.
 SEND_MAX = 6000
 
+# What Claude Code hands this hook that the owner did not type.
+NOT_THE_OWNER = ("<cross-session-message", "<task-notification", "<system-reminder")
+
 
 def ctl():
     for path in (
@@ -56,6 +59,10 @@ def main():
     if not thread or " " in thread or not prompt:
         return
     if prompt.startswith("/") and len(prompt.split()) == 1:
+        return
+    # Not the owner's words: another session's message or a background
+    # task's notice arrives through the same door (found live, 01-Dec).
+    if prompt.startswith(NOT_THE_OWNER):
         return
     path = ctl()
     if not path:
