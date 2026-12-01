@@ -570,22 +570,32 @@ mod tests {
     fn a_gate_that_answers_and_one_that_says_why_not() {
         let dir = std::env::temp_dir().join(format!("card-gate-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let ok = dir.join("ok");
-        std::fs::write(
-            &ok,
+        // (Each stand-in gate is written by a shell of its own, never by
+        // this process: a script this process holds open for writing while
+        // a parallel test forks cannot be run — "text file busy".)
+        let made = |name: &str, body: &str| {
+            let path = dir.join(name);
+            let done = Command::new("/bin/sh")
+                .args([
+                    "-c",
+                    "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\"",
+                    "sh",
+                ])
+                .arg(body)
+                .arg(&path)
+                .status()
+                .unwrap();
+            assert!(done.success());
+            path
+        };
+        let ok = made(
+            "ok",
             "#!/bin/sh\necho '{\"kind\":\"waiting\"}'\necho '{\"kind\":\"text\",\"text\":\"You were \"}'\necho '{\"kind\":\"text\",\"text\":\"on the lock.\"}'\necho '{\"kind\":\"done\"}'\n",
-        )
-        .unwrap();
-        let off = dir.join("off");
-        std::fs::write(
-            &off,
+        );
+        let off = made(
+            "off",
             "#!/bin/sh\necho '{\"kind\":\"error\",\"code\":\"off\",\"message\":\"Ask Golem is off.\"}'\n",
-        )
-        .unwrap();
-        for f in [&ok, &off] {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        );
         let pid = std::sync::atomic::AtomicU32::new(0);
         assert_eq!(
             run_gate(ok.to_str().unwrap(), "q", "s", &pid),
