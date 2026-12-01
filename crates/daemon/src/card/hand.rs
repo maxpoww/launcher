@@ -11,12 +11,15 @@
 //! verbs know it, so the agent can attach itself. Every paste is kept
 //! (`Past::handed`): what crossed, where to, when.
 //!
-//! ASK GOLEM — at its right: the LOCAL model (the gate, `golem-gate`) is
-//! asked about the session — what is in the writing box is the question;
-//! with nothing written, "where was I?". The session goes as the gate's
-//! selection (handed in, never read by the model by itself), the answer
-//! comes back into the session as an item of Golem's. Nothing leaves the
-//! computer, and while Ask Golem is off (Controls → AI) the card says so.
+//! ASK GOLEM — at its right: the gate (`golem-gate`) is asked about the
+//! session — what is in the writing box is the question; with nothing
+//! written, "where was I?". The session goes as the gate's selection (handed
+//! in, never read by the model by itself), the answer comes back into the
+//! session as an item of Golem's. Where it is made is the owner's choice
+//! (Controls → AI, "Where it thinks"): the LOCAL model, and nothing leaves
+//! the computer; or CLAUDE, and the question and the session go to Anthropic
+//! — the hint says which while it answers. While Ask Golem is off the card
+//! says so.
 
 use std::io::BufRead;
 use std::process::{Command, Stdio};
@@ -35,8 +38,6 @@ const HAND_MAX: usize = 24_000;
 /// What the gate takes: the selection and the question (as the Ask card's).
 const ASK_SELECTION_MAX: usize = 4000;
 const ASK_QUESTION_MAX: usize = 500;
-/// The program that holds the model's loop.
-const GATE: &str = "golem-gate";
 /// The longest an answer is waited for.
 const ASK_WAIT: Duration = Duration::from_secs(180);
 /// Who Golem's answers are by.
@@ -384,7 +385,7 @@ impl App {
         // (A stand-in gate, in a test rig only.)
         let program = std::env::var_os("GOLEM_RIG")
             .and_then(|_| std::env::var("GOLEM_GATE_PROGRAM").ok())
-            .unwrap_or_else(|| GATE.to_owned());
+            .unwrap_or_else(crate::ai_page::gate_program);
         std::thread::spawn(move || {
             let result = run_gate(&program, &question, &selection, &pid_of);
             let _ = tx.send(Answered { session, result });
@@ -402,6 +403,7 @@ impl App {
         }
         let since = std::time::Instant::now();
         self.card.asking = Some((session, since));
+        self.card.asking_claude = crate::ai_page::claude_chosen();
         info!("card: Golem asked about a session ({sent} chars of it)");
         // (A model that never answers is stopped: the card is not left
         // waiting for ever.)

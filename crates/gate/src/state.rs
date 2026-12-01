@@ -66,25 +66,109 @@ pub fn switch_file() -> PathBuf {
     config.join("golem").join("ai.json")
 }
 
+/// The owner's file: the switch, and WHERE the answers are made — this
+/// computer's model, or Claude (the owner's own Claude account, through the
+/// Claude Code program they signed in to). The system's yes
+/// (`/etc/golem/ai.json`, `standard.ai.enable`) comes first either way.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Switch {
     #[serde(default)]
     on: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    provider: Option<String>,
+    /// Which Claude (Claude Code's own names: opus, sonnet, haiku, or a model id).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    claude_model: Option<String>,
 }
 
-/// Off unless the owner turned it on.
-pub fn is_on(file: &Path) -> bool {
-    std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str::<Switch>(&t).ok()).is_some_and(|s| s.on)
+/// Where the answers are made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Provider {
+    /// The local model, sealed: nothing leaves the computer.
+    Local,
+    /// Claude, at Anthropic: the question and what is handed with it go there.
+    Claude,
 }
 
-/// Turn the owner's switch: written whole, then put in place.
-pub fn set_on(file: &Path, on: bool) -> std::io::Result<()> {
+impl Provider {
+    pub fn word(self) -> &'static str {
+        match self {
+            Provider::Local => "local",
+            Provider::Claude => "claude",
+        }
+    }
+    pub fn from_word(w: &str) -> Option<Self> {
+        match w {
+            "local" => Some(Provider::Local),
+            "claude" => Some(Provider::Claude),
+            _ => None,
+        }
+    }
+}
+
+/// The Claude asked when the owner named none: the most capable.
+pub const CLAUDE_MODEL: &str = "opus";
+
+fn read_switch(file: &Path) -> Switch {
+    std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str::<Switch>(&t).ok()).unwrap_or_default()
+}
+
+/// Written whole, then put in place.
+fn write_switch(file: &Path, s: &Switch) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = file.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_string(&Switch { on }).unwrap_or_default() + "\n")?;
+    std::fs::write(&tmp, serde_json::to_string(s).unwrap_or_default() + "\n")?;
     std::fs::rename(tmp, file)
+}
+
+/// Off unless the owner turned it on.
+pub fn is_on(file: &Path) -> bool {
+    read_switch(file).on
+}
+
+/// Turn the owner's switch (where it thinks stays as it was).
+pub fn set_on(file: &Path, on: bool) -> std::io::Result<()> {
+    let mut s = read_switch(file);
+    s.on = on;
+    write_switch(file, &s)
+}
+
+/// Where the answers are made: this computer unless the owner chose Claude.
+pub fn provider(file: &Path) -> Provider {
+    read_switch(file).provider.as_deref().and_then(Provider::from_word).unwrap_or(Provider::Local)
+}
+
+/// The owner's choice of where (the switch stays as it was).
+pub fn set_provider(file: &Path, p: Provider) -> std::io::Result<()> {
+    let mut s = read_switch(file);
+    s.provider = Some(p.word().to_string());
+    write_switch(file, &s)
+}
+
+/// Which Claude to ask (the switch and where it thinks stay as they were).
+pub fn set_claude_model(file: &Path, model: &str) -> std::io::Result<()> {
+    let mut s = read_switch(file);
+    s.claude_model = Some(model.trim().to_string()).filter(|m| !m.is_empty());
+    write_switch(file, &s)
+}
+
+/// Which Claude is asked.
+pub fn claude_model(file: &Path) -> String {
+    read_switch(file).claude_model.filter(|m| !m.trim().is_empty()).unwrap_or_else(|| CLAUDE_MODEL.to_string())
+}
+
+/// How a Claude is named to the owner: "Claude Opus" for `opus`, the id
+/// itself for anything else.
+pub fn claude_model_name(model: &str) -> String {
+    match model {
+        "opus" => "Claude Opus".into(),
+        "sonnet" => "Claude Sonnet".into(),
+        "haiku" => "Claude Haiku".into(),
+        other => other.to_string(),
+    }
 }
 
 /// How the model stands.
@@ -104,6 +188,7 @@ pub enum State {
 pub struct Status {
     pub installed: bool,
     pub on: bool,
+    pub provider: Provider,
     pub state: State,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -137,10 +222,18 @@ fn progress(facts: &Facts, root: &Path) -> f64 {
 }
 
 pub fn status(root: &Path, switch: &Path) -> Status {
+    let chosen = provider(switch);
     let Some(facts) = facts(root) else {
-        return Status { installed: false, on: false, state: State::NotInstalled, model: None, size_bytes: None, progress: None };
+        return Status { installed: false, on: false, provider: chosen, state: State::NotInstalled, model: None, size_bytes: None, progress: None };
     };
     let on = is_on(switch);
+    // Claude has nothing to download and nothing to start here: ready
+    // whenever the switch is on (whether its program is signed in, the
+    // first question says).
+    if chosen == Provider::Claude {
+        let state = if on { State::Ready } else { State::Off };
+        return Status { installed: true, on, provider: chosen, state, model: Some(claude_model_name(&claude_model(switch))), size_bytes: None, progress: None };
+    }
     let mut progress_now = None;
     let state = if !on {
         State::Off
@@ -154,7 +247,7 @@ pub fn status(root: &Path, switch: &Path) -> Status {
     } else {
         State::Ready
     };
-    Status { installed: true, on, state, model: Some(facts.model.name.clone()), size_bytes: Some(facts.model.size), progress: progress_now }
+    Status { installed: true, on, provider: chosen, state, model: Some(facts.model.name.clone()), size_bytes: Some(facts.model.size), progress: progress_now }
 }
 
 #[cfg(test)]
@@ -190,5 +283,30 @@ mod tests {
         assert!(json.contains(r#""state":"running""#) && json.contains(r#""model":"Tiny""#) && !json.contains("progress"), "{json}");
         set_on(&switch, false).unwrap();
         assert_eq!(status(&rig.root, &switch).state, State::Off);
+    }
+
+    #[test]
+    fn claude_is_ready_with_the_switch_and_the_switch_keeps_the_choice() {
+        let rig = Rig::new("claude-states");
+        let switch = rig.root.join("home/.config/golem/ai.json");
+        set_provider(&switch, Provider::Claude).unwrap();
+        assert_eq!(status(&rig.root, &switch).state, State::NotInstalled, "the system's yes comes first");
+        rig.facts();
+        assert_eq!(status(&rig.root, &switch).state, State::Off);
+        set_on(&switch, true).unwrap();
+        assert_eq!(provider(&switch), Provider::Claude, "turning it on keeps where it thinks");
+        let s = status(&rig.root, &switch);
+        assert_eq!(s.state, State::Ready, "nothing to download");
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""provider":"claude""#) && json.contains(r#""model":"Claude Opus""#) && !json.contains("size_bytes"), "{json}");
+        set_on(&switch, false).unwrap();
+        assert_eq!(provider(&switch), Provider::Claude, "turning it off keeps it too");
+        set_provider(&switch, Provider::Local).unwrap();
+        assert!(!is_on(&switch), "a choice of where does not turn it on");
+        assert_eq!(status(&rig.root, &switch).provider, Provider::Local);
+        rig.write("/home/.config/golem/ai.json", r#"{"on":true,"provider":"claude","claude_model":"sonnet"}"#);
+        assert_eq!(claude_model(&switch), "sonnet");
+        rig.write("/home/.config/golem/ai.json", r#"{"on":true}"#);
+        assert_eq!(provider(&switch), Provider::Local, "a file from before the choice is this computer's");
     }
 }

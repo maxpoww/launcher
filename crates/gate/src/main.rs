@@ -1,28 +1,33 @@
 //! golem-gate — ASK GOLEM's gate (A1 of the build plan): the only way from
-//! the owner to the local model and back. It runs as the owner, one question
-//! at a time, and does nothing while the owner's switch is off. It holds the
-//! loop (model ↔ tools, `chat.rs`), the one provider this round has (the
-//! local model's OpenAI-shaped server on its Unix socket — no account, no
-//! key, nothing leaves the computer), the read-only tools (`tools.rs`) and
-//! the ACTIVITY record: what was asked and which tools ran, in the owner's
-//! own folder (`~/.local/state/golem/ai-activity.jsonl`).
+//! the owner to the model and back. It runs as the owner, one question at a
+//! time, and does nothing while the owner's switch is off. It holds the loop
+//! (model ↔ tools, `chat.rs`), the two providers — the LOCAL model's
+//! OpenAI-shaped server on its Unix socket (no account, no key, nothing
+//! leaves the computer), or CLAUDE through the owner's own Claude Code
+//! (`claude.rs`, the owner's choice: the question goes to Anthropic) —, the
+//! read-only tools (`tools.rs`) and the ACTIVITY record: what was asked and
+//! which tools ran, in the owner's own folder
+//! (`~/.local/state/golem/ai-activity.jsonl`).
 //!
 //!   golem-gate ask [--json] [--selection TEXT] QUESTION   the answer, as it comes
 //!   golem-gate status [--json]                            where the AI stands
 //!   golem-gate on | off                                   the owner's switch (off stops the model)
+//!   golem-gate use local | claude [MODEL]                 where the answers are made
 //!   golem-gate fetch                                      download the model (root's unit, verified)
 //!   golem-gate stop                                       stop the model now
 //!   golem-gate tool NAME [JSON]                           one tool's answer, as the model would get it
+//!   golem-gate mcp --relay SOCKET                         (Claude Code starts it: Golem's tools over MCP)
 //!   golem-gate eval --socket PATH [--cases FILE] [--only ID] [--json-out FILE]
 //!
 //! `--json` (the dock's Ask card) prints one object a line:
 //!   {"kind":"waiting"} · {"kind":"tool","name":…} · {"kind":"text","text":…}
-//!   · {"kind":"done"} · {"kind":"error","code":"off|not_installed|not_downloaded|unreachable|failed","message":…}
+//!   · {"kind":"done"} · {"kind":"error","code":"off|not_installed|not_downloaded|unreachable|failed|no_claude|signed_out","message":…}
 //!
 //! `--socket PATH` (or GOLEM_GATE_SOCKET) talks to a server started by hand
 //! (a check, the eval): no switch, no unit.
 
 mod chat;
+mod claude;
 mod eval;
 mod http;
 #[cfg(test)]
@@ -39,7 +44,7 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 
 use crate::chat::Event;
-use crate::state::State;
+use crate::state::{Provider, State};
 
 /// Why a question got no answer, as the dock says it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -49,6 +54,8 @@ enum Why {
     NotDownloaded,
     Unreachable,
     Failed,
+    NoClaude,
+    SignedOut,
 }
 
 impl Why {
@@ -59,6 +66,8 @@ impl Why {
             Why::NotDownloaded => "not_downloaded",
             Why::Unreachable => "unreachable",
             Why::Failed => "failed",
+            Why::NoClaude => "no_claude",
+            Why::SignedOut => "signed_out",
         }
     }
     fn words(self) -> &'static str {
@@ -68,6 +77,8 @@ impl Why {
             Why::NotDownloaded => "The model is not downloaded yet: Controls → AI → Download, or `ai download`.",
             Why::Unreachable => "The model did not start.",
             Why::Failed => "The model could not answer.",
+            Why::NoClaude => "Claude Code is not on this computer: install it, then sign in with `claude`.",
+            Why::SignedOut => "Claude Code is not signed in: run `claude` in a terminal once and sign in.",
         }
     }
 }
@@ -241,6 +252,10 @@ fn ask(args: &[String]) -> Result<ExitCode> {
         return Ok(ExitCode::from(2));
     }
     let root = state::root();
+    let switch = state::switch_file();
+    if socket.is_none() && state::provider(&switch) == Provider::Claude {
+        return Ok(ask_claude(&out, &root, &switch, &question, selection.as_deref()));
+    }
     let reached = match socket {
         Some(s) => Ok((s, std::env::var("GOLEM_GATE_MODEL").unwrap_or_else(|_| "local".into()))),
         None => reach_model(&out, &root),
@@ -269,6 +284,42 @@ fn ask(args: &[String]) -> Result<ExitCode> {
     }
 }
 
+/// The question to Claude (the owner chose it): the system's yes and the
+/// owner's switch first, as for the local model.
+fn ask_claude(out: &Out, root: &Path, switch: &Path, question: &str, selection: Option<&str>) -> ExitCode {
+    let fail = |why: Why, words: String| {
+        out.fail(&Failure(why, words));
+        ExitCode::from(1)
+    };
+    if state::facts(root).is_none() {
+        return fail(Why::NotInstalled, Why::NotInstalled.words().into());
+    }
+    if !state::is_on(switch) {
+        return fail(Why::Off, Why::Off.words().into());
+    }
+    let Some(program) = claude::program() else {
+        return fail(Why::NoClaude, Why::NoClaude.words().into());
+    };
+    let gate = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("golem-gate"));
+    let mut machine = tools::Machine::new(root.to_path_buf());
+    let model = state::claude_model(switch);
+    match claude::ask(&program, &gate, &model, &mut machine, question, selection, &mut |e| out.event(&e)) {
+        Ok(o) => {
+            record(question, selection.is_some(), &o.calls, o.answer.chars().count(), true);
+            out.done();
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            record(question, selection.is_some(), &[], 0, false);
+            match e {
+                claude::Fail::NotThere => fail(Why::NoClaude, Why::NoClaude.words().into()),
+                claude::Fail::SignedOut(said) => fail(Why::SignedOut, format!("{} ({said})", Why::SignedOut.words())),
+                claude::Fail::Failed(said) => fail(Why::Failed, format!("{} ({said})", Why::Failed.words())),
+            }
+        }
+    }
+}
+
 fn status(args: &[String]) -> ExitCode {
     let s = state::status(&state::root(), &state::switch_file());
     if args.iter().any(|a| a == "--json") {
@@ -278,6 +329,7 @@ fn status(args: &[String]) -> ExitCode {
     let model = s.model.clone().unwrap_or_default();
     let gb = s.size_bytes.map_or(0.0, |b| b as f64 / 1e9);
     let words = match s.state {
+        State::Ready if s.provider == Provider::Claude => format!("On. Answers are made by {model}, at Anthropic, through Claude Code."),
         State::NotInstalled => "AI is not on this computer.".to_string(),
         State::Off => "Ask Golem is off. `ai on` turns it on.".to_string(),
         State::NotDownloaded => format!("On. The model ({model}, {gb:.1} GB) is not downloaded yet: `ai download`."),
@@ -305,6 +357,27 @@ fn switch(on: bool) -> Result<ExitCode> {
         println!("Ask Golem is off.");
     } else {
         println!("Ask Golem is on.");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Where the answers are made: `use local`, `use claude [MODEL]`.
+fn choose(args: &[String]) -> Result<ExitCode> {
+    let Some(p) = args.first().and_then(|w| Provider::from_word(w)) else {
+        eprintln!("golem-gate use local | claude [opus|sonnet|haiku|MODEL]");
+        return Ok(ExitCode::from(2));
+    };
+    let file = state::switch_file();
+    state::set_provider(&file, p).context("cannot write the switch")?;
+    if p == Provider::Claude {
+        if let Some(m) = args.get(1) {
+            state::set_claude_model(&file, m).context("cannot write the switch")?;
+        }
+        let model = state::claude_model_name(&state::claude_model(&file));
+        println!("Answers are made by {model}, at Anthropic: what you ask, and what you hand it, goes there.");
+    } else {
+        // (Claude's turn over: the local model is the one asked again.)
+        println!("Answers are made on this computer. Nothing leaves it.");
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -394,9 +467,17 @@ fn main() -> ExitCode {
         Some("fetch") => unit("fetch", "start"),
         Some("stop") => unit("model", "stop"),
         Some("tool") => Ok(tool(rest)),
+        Some("use") => choose(rest),
+        Some("mcp") => match rest {
+            [flag, relay] if flag == "--relay" => claude::serve(Path::new(relay)).map(|_| ExitCode::SUCCESS),
+            _ => {
+                eprintln!("golem-gate mcp --relay SOCKET");
+                Ok(ExitCode::from(2))
+            }
+        },
         Some("eval") => run_eval(rest),
         _ => {
-            eprintln!("golem-gate ask [--json] [--selection TEXT] QUESTION | status [--json] | on | off | fetch | stop | tool NAME [JSON] | eval --socket PATH");
+            eprintln!("golem-gate ask [--json] [--selection TEXT] QUESTION | status [--json] | on | off | use local|claude [MODEL] | fetch | stop | tool NAME [JSON] | eval --socket PATH");
             Ok(ExitCode::from(2))
         }
     };
@@ -521,6 +602,9 @@ mod tests {
 
     #[test]
     fn the_codes_are_the_docks() {
-        assert_eq!([Why::Off, Why::NotInstalled, Why::NotDownloaded, Why::Unreachable, Why::Failed].map(Why::code), ["off", "not_installed", "not_downloaded", "unreachable", "failed"]);
+        assert_eq!(
+            [Why::Off, Why::NotInstalled, Why::NotDownloaded, Why::Unreachable, Why::Failed, Why::NoClaude, Why::SignedOut].map(Why::code),
+            ["off", "not_installed", "not_downloaded", "unreachable", "failed", "no_claude", "signed_out"]
+        );
     }
 }

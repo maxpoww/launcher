@@ -846,6 +846,8 @@ pub(crate) struct Card {
     /// Golem is answering a question about a session (`hand.rs`): which,
     /// and since when.
     asking: Option<(u64, Instant)>,
+    /// …through Claude, at Anthropic (the owner's choice): the hint says so.
+    asking_claude: bool,
 }
 
 /// The paste keystroke, into the window that has the keyboard: Ctrl+V, or
@@ -5376,7 +5378,11 @@ impl App {
             _ if self.card.asking.is_some_and(|(s, _)| Some(s) == self.card.open)
                 && self.card.page == Page::Session =>
             {
-                tr("Golem is answering, on this computer…")
+                if self.card.asking_claude {
+                    tr("Golem is asking Claude, at Anthropic…")
+                } else {
+                    tr("Golem is answering, on this computer…")
+                }
             }
             (_, None, _) => "",
             (_, Some(Field::Box), _)

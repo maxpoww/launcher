@@ -1,4 +1,10 @@
 {
+ "Where it thinks": "Où il réfléchit",
+ "Claude": "Claude",
+ "Answers are made by Claude, at Anthropic: what you ask, and what you hand it, goes there.": "Les réponses sont faites par Claude, chez Anthropic : ce que vous demandez, et ce que vous lui donnez, y va.",
+ "Claude Code is not on this computer. Install it, then sign in with claude in a terminal.": "Claude Code n’est pas sur cet ordinateur. Installez-le, puis connectez-vous avec claude dans un terminal.",
+ "Claude Code is not signed in. Run claude in a terminal once and sign in.": "Claude Code n’est pas connecté. Lancez claude une fois dans un terminal et connectez-vous.",
+ "Golem is asking Claude, at Anthropic…": "Golem demande à Claude, chez Anthropic…",
  "Paste all": "Tout coller",
  "Ask Golem": "Demander à Golem",
  "Asking…": "Question en cours…",

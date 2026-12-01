@@ -53,6 +53,29 @@ use crate::App;
 pub(crate) const LABEL: &str = "AI";
 /// The program that holds the loop.
 const GATE: &str = "golem-gate";
+
+/// The gate: beside the dock's own program when it is there (a dock run
+/// from its build, as the dev box's is, has no gate on the PATH), else the
+/// one on the PATH.
+pub(crate) fn gate_program() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|d| d.join(GATE)))
+        .filter(|p| p.is_file())
+        .map_or_else(|| GATE.to_owned(), |p| p.to_string_lossy().into_owned())
+}
+
+/// The owner chose Claude to make the answers (`~/.config/golem/ai.json`,
+/// the gate's own file: `golem-gate use claude`). Read where it is said.
+pub(crate) fn claude_chosen() -> bool {
+    let file = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
+        .map(|c| c.join("golem/ai.json"));
+    file.and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .is_some_and(|v| v["provider"] == "claude")
+}
 /// The ask card's field.
 pub(crate) const ASK_KEY: &str = "ai-ask";
 /// How often the open page is read again (a download moves).
@@ -74,6 +97,9 @@ const FIELD_SHOWN: usize = 64;
 pub(crate) struct Status {
     pub installed: bool,
     pub on: bool,
+    /// Where the answers are made: "local" (or nothing, a gate from before
+    /// the choice) or "claude".
+    pub provider: String,
     pub state: String,
     pub model: Option<String>,
     pub size_bytes: Option<u64>,
@@ -92,6 +118,10 @@ pub(crate) enum State {
 }
 
 impl Status {
+    pub(crate) fn claude(&self) -> bool {
+        self.provider == "claude"
+    }
+
     pub(crate) fn state(&self) -> State {
         if !self.installed {
             return State::NotInstalled;
@@ -310,7 +340,7 @@ fn gate_args(question: &str, selection: Option<&str>) -> Vec<String> {
 
 /// Run the gate for question `gen` and follow what it says.
 fn run_gate(gen: u64, question: &str, selection: Option<&str>) {
-    run_program(GATE, gen, question, selection);
+    run_program(&gate_program(), gen, question, selection);
 }
 
 /// [`run_gate`] with the program named (a made-up gate in the tests).
@@ -382,22 +412,28 @@ fn run_program(program: &str, gen: u64, question: &str, selection: Option<&str>)
 
 /// Whether `key` is one of the page's picks (made on the settings' worker).
 pub(crate) fn is_key(key: &str) -> bool {
-    matches!(key, "ai-switch" | "ai-fetch" | "ai-sel" | ASK_KEY)
+    matches!(key, "ai-switch" | "ai-where" | "ai-fetch" | "ai-sel" | ASK_KEY)
 }
 
 /// A pick of the page, on the settings' worker.
 pub(crate) fn apply(key: &str, value: &str) {
     match key {
         "ai-switch" => {
-            let mut cmd = Command::new(GATE);
+            let mut cmd = Command::new(gate_program());
             cmd.arg(if value == "on" { "on" } else { "off" });
             // (Off stops the model: a service, which may take a moment.)
             if crate::controls::finish_within(cmd, false, Duration::from_secs(15)).is_none() {
                 tracing::warn!("ai: golem-gate {value} did not succeed");
             }
         }
+        "ai-where" => {
+            let to = if value == "claude" { "claude" } else { "local" };
+            if !crate::controls::run_of(&gate_program(), &["use", to]) {
+                tracing::warn!("ai: golem-gate use {to} did not succeed");
+            }
+        }
         "ai-fetch" => {
-            if !crate::controls::run_of(GATE, &["fetch"]) {
+            if !crate::controls::run_of(&gate_program(), &["fetch"]) {
                 tracing::warn!("ai: golem-gate fetch did not succeed");
             }
         }
@@ -416,9 +452,9 @@ pub(crate) fn view(view: &mut ControlView) {
     if ask_mode() {
         let ask = ASK.lock().map(|a| a.clone()).unwrap_or_default();
         let typing = crate::controls::TYPING.lock().ok().and_then(|t| t.clone()).filter(|(k, _)| *k == ASK_KEY).map(|(_, t)| t);
-        ask_view_of(view, &ask, typing.as_deref());
+        ask_view_of(view, &ask, typing.as_deref(), claude_chosen());
     } else {
-        let status = crate::controls::out_of(GATE, &["status", "--json"]).and_then(|t| parse_status(&t));
+        let status = crate::controls::out_of(&gate_program(), &["status", "--json"]).and_then(|t| parse_status(&t));
         settings_view_of(view, status.as_ref());
     }
 }
@@ -429,9 +465,18 @@ fn size_words(bytes: u64) -> String {
 }
 
 /// Controls → AI.
+/// Where the answers are made, said plainly: what leaves, and to whom.
+fn honest_words(claude: bool) -> &'static str {
+    if claude {
+        tr("Answers are made by Claude, at Anthropic: what you ask, and what you hand it, goes there.")
+    } else {
+        tr("Answers are made on this computer. Nothing leaves it.")
+    }
+}
+
 fn settings_view_of(view: &mut ControlView, status: Option<&Status>) {
     view.subtitle = tr("Ask questions about this computer and StandardOS.").to_owned();
-    let honest = Group { centred: true, ..line_of(tr("Answers are made on this computer. Nothing leaves it.").to_owned()) };
+    let honest = Group { centred: true, ..line_of(honest_words(status.is_some_and(Status::claude)).to_owned()) };
     let Some(s) = status.filter(|s| s.installed) else {
         view.groups.push(line_of(tr("AI is not installed on this computer.").to_owned()));
         view.groups.push(line_of(tr("The system option standard.ai.enable adds it.").to_owned()));
@@ -443,6 +488,10 @@ fn settings_view_of(view: &mut ControlView, status: Option<&Status>) {
         first.hint = Some(tr("Off until you turn it on. Super+G asks.").to_owned());
     }
     view.groups.push(switch);
+    // (A word row: this computer's model, or the owner's own Claude.)
+    let claude = s.claude();
+    let place = vec![choice_of(tr("This computer"), !claude, "local"), choice_of(tr("Claude"), claude, "claude")];
+    view.groups.push(Group { labelled: true, ..group_of(Some("Where it thinks"), "ai-where", place) });
     if s.on {
         if let Some(model) = &s.model {
             view.groups.push(line_of(fill(tr("Model: {model}"), &[("model", model)])));
@@ -491,6 +540,8 @@ pub(crate) fn error_words(code: &str) -> &'static str {
         "not_installed" => tr("AI is not installed on this computer."),
         "not_downloaded" => tr("The model is not downloaded yet. Download it in Controls → AI."),
         "unreachable" => tr("The model did not answer. Try again in a moment."),
+        "no_claude" => tr("Claude Code is not on this computer. Install it, then sign in with claude in a terminal."),
+        "signed_out" => tr("Claude Code is not signed in. Run claude in a terminal once and sign in."),
         _ => tr("Something went wrong. The answer stopped."),
     }
 }
@@ -519,8 +570,8 @@ fn field_words(text: &str) -> String {
 }
 
 /// The ask card: the field, what goes with it, where the question is, the answer.
-fn ask_view_of(view: &mut ControlView, ask: &Ask, typing: Option<&str>) {
-    view.subtitle = tr("Answers are made on this computer. Nothing leaves it.").to_owned();
+fn ask_view_of(view: &mut ControlView, ask: &Ask, typing: Option<&str>, claude: bool) {
+    view.subtitle = honest_words(claude).to_owned();
     let (text, on) = match typing {
         Some(t) => (format!("{}▏", field_words(t)), true),
         None if !ask.question.is_empty() => (field_words(&ask.question), false),
@@ -691,7 +742,7 @@ mod tests {
         settings_view_of(&mut v, None);
         assert!(v.groups[0].caption.as_deref().is_some_and(|c| c.contains("not installed")));
         assert!(v.groups.iter().all(|g| g.key != "ai-switch"), "no switch where there is no AI");
-        let s = Status { installed: true, on: false, state: "off".into(), model: Some("Qwen3.5 4B".into()), size_bytes: Some(2_740_937_888), progress: None };
+        let s = Status { installed: true, on: false, provider: String::new(), state: "off".into(), model: Some("Qwen3.5 4B".into()), size_bytes: Some(2_740_937_888), progress: None };
         let mut v = ControlView::default();
         settings_view_of(&mut v, Some(&s));
         assert_eq!(v.groups[0].key, "ai-switch");
@@ -705,12 +756,29 @@ mod tests {
         settings_view_of(&mut v, Some(&Status { on: true, state: "downloading".into(), progress: Some(0.426), ..s.clone() }));
         assert!(v.groups.iter().any(|g| g.caption.as_deref().is_some_and(|c| c.contains("42 %"))));
         assert!(v.groups.last().and_then(|g| g.caption.as_deref()).is_some_and(|c| c.contains("Nothing leaves")));
+        let place = v.groups.iter().find(|g| g.key == "ai-where").expect("where it thinks");
+        assert!(place.choices[0].on && !place.choices[1].on, "this computer's unless the owner chose");
+        // Claude: nothing to download, and the page says where the question goes.
+        let c = Status { on: true, provider: "claude".into(), state: "ready".into(), model: Some("Claude Opus".into()), size_bytes: None, ..s.clone() };
+        let mut v = ControlView::default();
+        settings_view_of(&mut v, Some(&c));
+        let place = v.groups.iter().find(|g| g.key == "ai-where").unwrap();
+        assert!(place.choices[1].on);
+        assert!(v.groups.iter().all(|g| g.key != "ai-fetch"));
+        assert!(v.groups.iter().any(|g| g.caption.as_deref() == Some("Model: Claude Opus")));
+        assert!(v.groups.last().and_then(|g| g.caption.as_deref()).is_some_and(|c| c.contains("at Anthropic")));
+        assert_eq!(parse_status(r#"{"installed":true,"on":true,"provider":"claude","state":"ready"}"#).map(|s| s.claude()), Some(true));
+        assert_eq!(parse_status(r#"{"installed":true,"on":true,"state":"ready"}"#).map(|s| s.claude()), Some(false), "a gate from before the choice");
     }
 
     #[test]
     fn the_card_shows_the_field_the_state_and_the_answer() {
         let mut v = ControlView::default();
-        ask_view_of(&mut v, &Ask::default(), Some(""));
+        ask_view_of(&mut v, &Ask::default(), Some(""), false);
+        assert!(v.subtitle.contains("Nothing leaves"));
+        let mut c = ControlView::default();
+        ask_view_of(&mut c, &Ask::default(), Some(""), true);
+        assert!(c.subtitle.contains("at Anthropic"), "the card says where the question goes");
         assert_eq!(v.groups[0].key, ASK_KEY);
         assert!(v.groups[0].field && v.groups[0].choices[0].on);
         assert!(v.groups.iter().all(|g| !g.prose), "no answer before a question");
@@ -722,18 +790,18 @@ mod tests {
             gen: 3,
         };
         let mut v = ControlView::default();
-        ask_view_of(&mut v, &ask, None);
+        ask_view_of(&mut v, &ask, None, false);
         assert_eq!(v.groups[0].choices[0].text, "How do I take a screenshot?");
         assert!(v.groups.iter().any(|g| g.key == "ai-sel"));
         assert!(v.groups.iter().any(|g| g.caption.as_deref() == Some("Reading the manual…")));
         let done = Ask { phase: Phase::Done, answer: "Press **Print**.\n\nThe picture goes to `Pictures`.".into(), selection: None, ..ask };
         let mut v = ControlView::default();
-        ask_view_of(&mut v, &done, None);
+        ask_view_of(&mut v, &done, None, false);
         let prose = v.groups.iter().find(|g| g.prose).and_then(|g| g.caption.clone()).unwrap_or_default();
         assert_eq!(prose, "Press Print.\n\nThe picture goes to Pictures.");
         let off = Ask { phase: Phase::Error("off".into()), answer: String::new(), ..done };
         let mut v = ControlView::default();
-        ask_view_of(&mut v, &off, None);
+        ask_view_of(&mut v, &off, None, false);
         assert!(v.groups.iter().any(|g| g.caption.as_deref() == Some("AI is off. Turn it on in Controls → AI.")));
     }
 
