@@ -517,7 +517,7 @@ pub const USAGE_VERBS: &[&str] = &[
     "debug-gear <open net|open bt|close|state|detail|share|hotspot|files|back|password|type|scroll|pair|fake-off>",
     "debug-desktop [reload|open <n>|move <n> <col> <row>|import <col> <row> <uri…>|select <n…>|band <x0> <y0> <x1> <y1>|hide|show|toggle|forget]",
     "files [<folder>|go <folder>|back|forward|up|select <n>|activate <n>|key <name>|type <letters>|scroll <px>|hidden|close|state]",
-    "card [toggle [addr]|all|add text <…>|add file <path>|remove <n>|clear|state]",
+    "card [toggle [addr]|all|add text <…>|add file <path>|remove <n>|clear|state|project <list|show|new|status|note|prompt|attach|rename> …]",
     "options-trigger <id>",
     "control-panel",
     "power [open|shut|away|state]",
@@ -565,6 +565,11 @@ pub enum Response {
     Ok,
     /// The command failed; the payload is a human-readable reason.
     Err(String),
+    /// The command was accepted and ANSWERS: the payload is what it says,
+    /// on one line (JSON, for the verbs that read something back — the
+    /// card's projects, 2026-12-01). Whatever line breaks it held are sent
+    /// as `\n`; a reader that wants JSON gets valid JSON either way.
+    Data(String),
 }
 
 impl fmt::Display for Response {
@@ -572,6 +577,7 @@ impl fmt::Display for Response {
         match self {
             Response::Ok => f.write_str("ok"),
             Response::Err(reason) => write!(f, "err {reason}"),
+            Response::Data(data) => write!(f, "data {}", data.replace('\n', "\\n")),
         }
     }
 }
@@ -586,6 +592,9 @@ impl FromStr for Response {
         }
         if let Some(reason) = s.strip_prefix("err ") {
             return Ok(Response::Err(reason.to_owned()));
+        }
+        if let Some(data) = s.strip_prefix("data ") {
+            return Ok(Response::Data(data.to_owned()));
         }
         Err(ParseError::UnknownResponse(s.to_owned()))
     }
@@ -824,7 +833,11 @@ mod tests {
 
     #[test]
     fn response_roundtrip() {
-        for resp in [Response::Ok, Response::Err("boom".into())] {
+        for resp in [
+            Response::Ok,
+            Response::Err("boom".into()),
+            Response::Data(r#"{"a":[1,2]}"#.into()),
+        ] {
             assert_eq!(resp.to_string().parse::<Response>().unwrap(), resp);
         }
     }

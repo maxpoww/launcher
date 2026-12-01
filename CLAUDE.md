@@ -1563,6 +1563,26 @@ The big daemon files are cohesive but long — go straight to the function:
   box as a part); THE EMOJI'S PAGE has its kinds along the top (the one in view marked:
   `BarView::kind_now`, `Bottom::first_in_view`), the grid under them, and at the bottom a line of hint
   where the search shows once something is typed. Not done: a drop on the clipboard's page.
+  PROJECTS (`card/project.rs`; Max, 2026-12-01: "we have several projects at the same time happening… a place with
+  the prompts and a short resume… that i can check to know how the project is going"; the study behind it is
+  `~/reports/Agentic OS gap for the card.md`): a session with a `Project` on it (`model::Past::project`: the agent
+  conversations — Claude Code session ids — whose prompts land there). Its list: the STATUS first (one item, rewritten
+  in place by its agent, `Role::Status`), then the owner's PROMPTS as typed (`Role::Prompt`) and the agent's NOTES
+  (`Role::Note`), oldest first (a prompt from the history goes where it was said: `Card::add_marked`). EVERY item an
+  agent writes carries a `Mark` (`by`: its name; `None` = the owner), said at the item's foot ("Claude · status ·
+  14:21", "You · 14:21" — `Mark::note`). Memory's row of a project is taller (`ROW_H_PROJECT`) with its status's first
+  line under the name (`session_row` marks the row; a plain session keeps the title only); the project that moved goes
+  first (`Card::rise`); an empty project is never pruned. A prompt of a conversation no project holds yet waits in
+  `Card::loose` (saved, never shown; 30 conversations × 60 prompts) until `attach` moves it in. Verbs (`waverunner-ctl
+  card project …`): `list`, `show <p>`, `new <name>`, `status [by:<Name>] <p> <text>`, `note [by:<Name>] <p> <text>`,
+  `prompt <thread> [@<secs>] <text>`, `attach <p> <thread>`, `rename <p> <name>`; `<p>` = the id or the name written
+  any way with the same letters and digits ("lock-screen"); in a text `\n` is a line break. The reading ones ANSWER:
+  `Response::Data` (proto: `data <one line>`), set by `ipc::reply` on the loop's one thread and printed by the ctl; a
+  verb that cannot be done answers `{"error": …}`. NOTHING a verb carries is logged (counts only) — and since this
+  round no card log line carries an item's words (`card: + Text (12 chars)`). The owner's prompts come from a Claude
+  Code `UserPromptSubmit` hook (`tools/card-projects/prompt-hook.py`). The title map no longer `clear()`s at 300: the
+  titles of gone sessions leave, then the oldest session's (`make_room_for_a_title`). Rig: a private copy of
+  `host-rig.sh` (own dirs, runtime link, bus and XDG_CACHE_HOME), `card banner open`, `card memory`, `card open <row>`.
 - `quicklook.rs` — QUICK LOOK (Max, 2026-10-16, the lab https://claude.ai/artifact/MGRESgAmUyjC6rq1GL3ytn):
   Space in a file window shows the thing the keys are on, big, over everything, GROWING OUT OF
   ITS ICON (`peek_show`; the icon's place = `filer_peek_thing`: the cell, the window's corner from

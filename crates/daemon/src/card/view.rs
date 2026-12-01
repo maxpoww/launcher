@@ -549,6 +549,10 @@ pub(super) const PLAY: f32 = 28.0;
 const PLAY_PX: f32 = 19.0;
 /// A session's row on Memory's page: its name, and when its last thing was.
 pub(super) const ROW_H: f32 = 38.0;
+/// A PROJECT's row (Max, 2026-12-01: "something … that i can check to know
+/// how the project is going"): its name and, under it, how it stands — its
+/// status's first line, quieter. (A plain session keeps the title only.)
+pub(super) const ROW_H_PROJECT: f32 = 52.0;
 /// The line at the foot of an item (when it is from).
 const NOTE_PX: f32 = 9.5;
 const NOTE_LINE: f32 = 12.0;
@@ -1549,6 +1553,8 @@ pub(crate) fn scene(view: &View) -> (Scene, Vec<Tile>, f32) {
         .iter()
         .map(|it| match page {
             _ if writing == Some(Some(it.id)) => box_h,
+            // (A project's row is marked: `model::session_row`.)
+            Page::Memory if is_row(it.id) && it.mark.is_some() => ROW_H_PROJECT,
             Page::Memory if is_row(it.id) => ROW_H,
             _ if !it.parts.is_empty() => mixed_height(
                 &it.parts,
@@ -1680,6 +1686,28 @@ pub(crate) fn scene(view: &View) -> (Scene, Vec<Tile>, f32) {
             // (The room at the right end is the ×'s, and a pencil's to come.)
             let tw = t.x + t.w - tx - when_w - 56.0;
             let mid = t.y + (t.h - 17.0) / 2.0;
+            // A PROJECT: its name a little up, how it stands under it, cut to
+            // one line (the words are the status's first line).
+            let standing = item
+                .mark
+                .is_some()
+                .then(|| item.body.split_once('\n').map_or("", |(_, s)| s.trim()));
+            let mid = if standing.is_some() { mid - 8.0 } else { mid };
+            if let Some(standing) = standing.filter(|s| !s.is_empty()) {
+                let px = 11.0;
+                let fits = (1..=standing.chars().count())
+                    .take_while(|n| super::bar::about(*n, px) <= tw + when_w)
+                    .last()
+                    .unwrap_or(0);
+                let line: String = if fits < standing.chars().count() {
+                    let mut l: String = standing.chars().take(fits.saturating_sub(1)).collect();
+                    l.push('…');
+                    l
+                } else {
+                    standing.to_owned()
+                };
+                put(&line, (tx, mid + 17.0), tw + when_w, px, false, paint.ink_at(0.55));
+            }
             // (Its × clicked once: it asks for the second click, in red.
             // Being renamed: what is typed, with the cursor.)
             let foot = view.foot.as_ref();
@@ -3018,6 +3046,7 @@ mod tests {
             from: None,
             parts: Vec::new(),
             said: None,
+            mark: None,
         }
     }
 
@@ -3033,6 +3062,7 @@ mod tests {
             from: None,
             parts: Vec::new(),
             said: None,
+            mark: None,
         }
     }
 

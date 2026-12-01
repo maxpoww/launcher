@@ -54,6 +54,7 @@ pub(crate) mod dictate;
 mod dnd;
 pub(crate) mod model;
 mod place;
+mod project;
 mod view;
 mod voice;
 
@@ -219,6 +220,7 @@ fn capture_rows(files: &[(std::path::PathBuf, u64)]) -> Vec<Item> {
                 from: None,
                 parts: Vec::new(),
                 said: None,
+                mark: None,
             }
         })
         .collect()
@@ -640,6 +642,9 @@ pub(crate) struct Card {
     memory: Vec<Past>,
     /// The session each window title was given (see `model::Saved`).
     titles: HashMap<String, u64>,
+    /// Prompts of agent conversations no project holds yet (see
+    /// `model::Saved::loose`).
+    loose: HashMap<String, Vec<Item>>,
     /// How big the items are drawn (0 = never set; read with `zoom()`).
     zoom: f32,
     /// The card has the keyboard, and the typing goes into this (the
@@ -1492,6 +1497,7 @@ impl Card {
                 from: None,
                 parts: Vec::new(),
                 said: None,
+                mark: None,
             });
             out.extend(pins);
         }
@@ -1696,7 +1702,7 @@ impl Card {
         let empty: Vec<u64> = self
             .memory
             .iter()
-            .filter(|p| p.items.is_empty() && Some(p.id) != showing)
+            .filter(|p| p.items.is_empty() && p.project.is_none() && Some(p.id) != showing)
             .map(|p| p.id)
             .collect();
         for id in empty {
@@ -1731,6 +1737,7 @@ impl Card {
                 at: now,
                 name,
                 items: Vec::new(),
+                project: None,
             },
         );
         id
@@ -1760,9 +1767,25 @@ impl Card {
         self.wins.entry(addr.to_owned()).or_default().session = Some(id);
         if let Some(title) = title.filter(|t| !t.is_empty()) {
             if self.titles.len() >= TITLES_MAX && !self.titles.contains_key(title) {
-                self.titles.clear();
+                self.make_room_for_a_title();
             }
             self.titles.insert(title.to_owned(), id);
+        }
+    }
+
+    /// The titles are full: the ones of sessions that are gone leave, and
+    /// if that is not enough, the oldest session's titles. (It was a
+    /// `clear()`: the 300th title made every window forget its session at
+    /// once — found 2026-12-01.)
+    fn make_room_for_a_title(&mut self) {
+        let alive: std::collections::HashSet<u64> = self.memory.iter().map(|p| p.id).collect();
+        self.titles.retain(|_, s| alive.contains(s));
+        // (`memory` is newest first: walk it from the oldest.)
+        for past in self.memory.iter().rev() {
+            if self.titles.len() < TITLES_MAX {
+                break;
+            }
+            self.titles.retain(|_, s| *s != past.id);
         }
     }
 
@@ -1994,6 +2017,7 @@ impl App {
         self.card.translated = saved.translated;
         self.card.memory = saved.memory;
         self.card.titles = saved.titles;
+        self.card.loose = saved.loose;
         self.card.zoom = saved.zoom;
         self.card.recent = saved
             .emoji
@@ -2033,6 +2057,7 @@ impl App {
                 },
                 memory: self.card.sessions(),
                 titles: self.card.titles.clone(),
+                loose: self.card.loose.clone(),
                 zoom: self.card.zoom,
                 emoji: self
                     .card
@@ -2180,10 +2205,9 @@ impl App {
         if let (Some(p), Kind::Image) = (&path, kind) {
             self.card_ask_picture(&p.clone());
         }
-        info!(
-            "card: + {kind:?} {:?}",
-            body.chars().take(60).collect::<String>()
-        );
+        // (Never the words themselves: the log is not the card's to fill
+        // with what the owner keeps — how long it is says enough.)
+        info!("card: + {kind:?} ({} chars)", body.chars().count());
         // At the place a drop chose, or at the end (the newest is at the
         // bottom, and is scrolled to).
         let end = self.card.items.len();
@@ -2201,6 +2225,7 @@ impl App {
                 from: crate::hypr::active_window_where().map(|(class, _)| class),
                 parts: Vec::new(),
                 said: None,
+                mark: None,
             },
         );
         self.card.to_bottom = at == end;
@@ -2326,10 +2351,7 @@ impl App {
             }
             _ => PASTE_SETTLE,
         };
-        info!(
-            "card: {:?} pasted",
-            item.body.chars().take(60).collect::<String>()
-        );
+        info!("card: {:?} pasted ({} chars)", item.kind, item.body.chars().count());
         self.after_ms(wait, |_| card_paste_key());
     }
 
@@ -2445,6 +2467,7 @@ impl App {
                     from: (!clip.source.is_empty()).then(|| clip.source.clone()),
                     parts: Vec::new(),
                     said: None,
+                    mark: None,
                 })
             })
             .collect()
@@ -3497,6 +3520,7 @@ impl App {
             from: None,
             parts: Vec::new(),
             said: None,
+            mark: None,
         }
     }
 
@@ -4115,9 +4139,9 @@ impl App {
         self.card_undo_over();
         let item = self.card.items.remove(at);
         info!(
-            "card: − {:?} {:?}",
+            "card: − {:?} ({} chars)",
             item.kind,
-            item.body.chars().take(60).collect::<String>()
+            item.body.chars().count()
         );
         self.card.lines.remove(&id);
         if let Some(path) = item.path.as_deref() {
@@ -5247,7 +5271,17 @@ impl App {
                         let from: String = from.chars().take(26).collect();
                         format!("{from} · {when}")
                     }
-                    _ => when,
+                    // (A project's: whose words they are — not on Memory's
+                    // rows, which are sessions and say only when.)
+                    _ => match &it.mark {
+                        Some(mark)
+                            if !(self.card.page == Page::Memory
+                                && self.card.memory.iter().any(|p| p.id == it.id)) =>
+                        {
+                            mark.note(&when)
+                        }
+                        _ => when,
+                    },
                 };
                 (it.id, note)
             })
@@ -6287,6 +6321,9 @@ impl App {
             // `dictate down|up`: the key that is voice-to-text's — a tap
             // brings the card up at that page, held it is dictation with no
             // card at all (`dictate.rs`).
+            // `project …`: the card's PROJECTS, for an agent and the hook on
+            // the owner's prompts (`project.rs`).
+            "project" => self.card_project(rest),
             "dictate" => match rest {
                 "down" => self.dictate_down(),
                 "up" => self.dictate_up(),
@@ -6816,6 +6853,7 @@ mod tests {
             from: None,
             parts: Vec::new(),
             said: None,
+            mark: None,
         };
         let order = |c: &Card| c.items.iter().map(|it| it.id).collect::<Vec<_>>();
         let mut card = Card {
@@ -6934,6 +6972,7 @@ mod tests {
             from: None,
             parts: Vec::new(),
             said: None,
+            mark: None,
         }
     }
 

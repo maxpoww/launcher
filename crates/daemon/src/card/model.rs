@@ -101,6 +101,57 @@ pub(crate) struct Item {
     /// has been written out (when its item was opened).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
+    /// Who put it there when it was not the owner's own hand, and what it
+    /// is in a PROJECT (`Mark`). `None` for everything the owner keeps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<Mark>,
+}
+
+/// PROJECTS (Max, 2026-12-01: "a place with the prompts and a short resume
+/// or something like that, something that add structure to the projects that
+/// i can check to know how the project is going"): a session can be a
+/// project, followed by the owner AND the agent working on it. Every item an
+/// agent writes says so — the owner always sees whose words are whose.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Mark {
+    /// Who wrote it: an agent's name ("Claude"). `None` = the owner (a
+    /// prompt they typed to the agent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// What it is in the project.
+    pub role: Role,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Role {
+    /// How the project stands: ONE a project, first in its list, rewritten
+    /// in place by its agent whenever something changes.
+    Status,
+    /// What the owner asked the agent, as it was typed.
+    Prompt,
+    /// A step the agent says (it landed, it was pushed, it waits on you).
+    Note,
+}
+
+impl Mark {
+    /// The line at an item's foot: who and when ("Claude · status · 14:21",
+    /// "You · 14:21").
+    pub(super) fn note(&self, when: &str) -> String {
+        let who = self.by.clone().unwrap_or_else(|| tr("You").to_owned());
+        match self.role {
+            Role::Status => format!("{who} · {} · {when}", tr("status")),
+            Role::Prompt | Role::Note => format!("{who} · {when}"),
+        }
+    }
+}
+
+/// What makes a session a project: the agent conversations whose prompts
+/// land in it (each agent's own id for one — Claude Code's session id).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Project {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub threads: Vec<String>,
 }
 
 impl Item {
@@ -128,6 +179,22 @@ pub(crate) struct Past {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub items: Vec<Item>,
+    /// It is a PROJECT (see `Mark`): its status first, the owner's prompts
+    /// and its agent's notes after, oldest first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<Project>,
+}
+
+impl Past {
+    /// A project's status, when it has one (its first item).
+    pub(super) fn status(&self) -> Option<&Item> {
+        self.items.first().filter(|it| is_status(it))
+    }
+}
+
+/// Whether `item` is a project's status.
+pub(super) fn is_status(item: &Item) -> bool {
+    item.mark.as_ref().is_some_and(|m| m.role == Role::Status)
 }
 
 /// Everything the card keeps, as it is on disk: the sessions (newest
@@ -153,6 +220,11 @@ pub(super) struct Saved {
     pub memory: Vec<Past>,
     #[serde(default)]
     pub titles: std::collections::HashMap<String, u64>,
+    /// Prompts of agent conversations that no project holds yet, by the
+    /// conversation's id: they move into the project the conversation is
+    /// given (`card project attach`). Never shown; the oldest go first.
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub loose: std::collections::HashMap<String, Vec<Item>>,
     /// How big the items are drawn (0 = never set: as designed).
     #[serde(default)]
     pub zoom: f32,
@@ -178,7 +250,9 @@ pub(super) fn session_row(session: &Past) -> Item {
         .name
         .clone()
         .unwrap_or_else(|| tr("Untitled").to_owned());
-    let last = match session.items.last() {
+    // (A project's second line is how it stands: its status's first line.)
+    let shown = session.status().or(session.items.last());
+    let last = match shown {
         Some(item) if item.kind == Kind::Voice => tr("Voice note").to_owned(),
         Some(item) => item
             .body
@@ -204,6 +278,12 @@ pub(super) fn session_row(session: &Past) -> Item {
         from: None,
         parts: Vec::new(),
         said: None,
+        // (A project's row is marked so it is drawn as one: its status under
+        // its name.)
+        mark: session.project.as_ref().map(|_| Mark {
+            by: None,
+            role: Role::Status,
+        }),
     }
 }
 
@@ -574,6 +654,7 @@ mod tests {
             from: None,
             parts: Vec::new(),
             said: None,
+            mark: None,
         }
     }
 
@@ -589,6 +670,7 @@ mod tests {
             from: None,
             parts: Vec::new(),
             said: None,
+            mark: None,
         }
     }
 
@@ -682,11 +764,13 @@ mod tests {
             titles: [("Golem new feature".to_owned(), 4)].into(),
             zoom: 1.2,
             emoji: vec!["👍".to_owned()],
+            loose: Default::default(),
             memory: vec![Past {
                 id: 4,
                 at: 1_700_000_000,
                 name: None,
                 items: vec![text(5, "old")],
+                project: None,
             }],
         };
         let json = serde_json::to_string(&saved).unwrap();
@@ -719,6 +803,7 @@ mod tests {
             at: 1_700_000_000,
             name: Some("Golem new feature".to_owned()),
             items: vec![text(1, "first"), last],
+            project: None,
         };
         let row = session_row(&session);
         assert_eq!((row.id, row.at), (9, 1_700_000_500));

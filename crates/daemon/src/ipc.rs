@@ -186,15 +186,37 @@ fn run_command(command: anyhow::Result<Command>, app: &mut App) -> Response {
             // returning, so this covers command-to-first-frame-submitted.
             let start = Instant::now();
             let shown = command.to_string();
+            take_reply();
             app.handle_command(command);
             debug!("ipc command {shown} handled in {:?}", start.elapsed());
-            Response::Ok
+            match take_reply() {
+                Some(data) => Response::Data(data),
+                None => Response::Ok,
+            }
         }
         Err(e) => {
             warn!("bad ipc request: {e}");
             Response::Err(e.to_string())
         }
     }
+}
+
+thread_local! {
+    /// What the command being handled ANSWERS, when it answers (`reply`).
+    /// The loop is one thread and handles one command at a time, so the
+    /// answer is the command's own.
+    static REPLY: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The command being handled answers `data` (one line; see
+/// `Response::Data`). Its client gets it instead of a bare "ok". Never
+/// LOGGED here: a reply may carry what the owner wrote.
+pub(crate) fn reply(data: String) {
+    REPLY.with(|r| *r.borrow_mut() = Some(data));
+}
+
+fn take_reply() -> Option<String> {
+    REPLY.with(|r| r.borrow_mut().take())
 }
 
 fn respond(mut stream: UnixStream, response: Response) {

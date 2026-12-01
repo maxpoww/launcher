@@ -70,5 +70,14 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Response::Err(reason) => bail!("daemon refused command: {reason}"),
+        // A verb that reads something back (the card's projects): what it
+        // says goes to stdout, for the caller to read.
+        Response::Data(data) => {
+            println!("{data}");
+            if timed {
+                eprintln!("round-trip: {:?}", start.elapsed());
+            }
+            Ok(())
+        }
     }
 }

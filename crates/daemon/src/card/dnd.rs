@@ -238,8 +238,9 @@ impl App {
             image.surface().commit();
         }
         info!(
-            "card: {:?} in hand",
-            item.body.chars().take(60).collect::<String>()
+            "card: {:?} in hand ({} chars)",
+            item.kind,
+            item.body.chars().count()
         );
         self.card.drag = Some(Drag {
             id,
