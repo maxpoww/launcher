@@ -2675,5 +2675,7 @@
  "Microphone on": "Micrófono encendido",
  "Battery {pct}% · going to sleep": "Batería {pct}% · se va a suspender",
  "Plugged in · {pct}%": "Enchufada · {pct}%",
- "Charged · {pct}%": "Cargada · {pct}%"
+ "Charged · {pct}%": "Cargada · {pct}%",
+ "Battery empty — connect the charger": "Batería agotada — conecta el cargador",
+ "In {secs} s your session is saved and the computer turns off": "En {secs} s se guarda tu sesión y el equipo se apaga"
 }

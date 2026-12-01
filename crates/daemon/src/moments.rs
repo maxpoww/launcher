@@ -1049,6 +1049,13 @@ impl App {
     }
 
     /// An app closed for memory (`oom_watch.rs`): said by the gear.
+    /// The battery's last warning said by the gear now: an unlock during the
+    /// countdown before a hibernate (`battery.rs`), so the person back at the
+    /// desktop sees why the machine will go.
+    pub(crate) fn moment_battery_warn(&mut self) {
+        self.moment_arrives(Moment::BatteryOut);
+    }
+
     pub(crate) fn moment_app_closed(&mut self, app: String) {
         self.moments.closed_app = Some(app);
         self.moment_arrives(Moment::AppClosed);

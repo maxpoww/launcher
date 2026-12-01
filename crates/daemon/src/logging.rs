@@ -29,8 +29,9 @@ pub struct Tee {
 
 impl Tee {
     /// Open (truncating) the session's log file; stderr-only if it cannot
-    /// be. The path is printed to stderr once so a reader at a terminal
-    /// knows where the rest goes.
+    /// be. The run before keeps its log as `<file>.1` ([`keep_previous`]).
+    /// The path is printed to stderr once so a reader at a terminal knows
+    /// where the rest goes.
     pub fn open() -> Self {
         let path = match std::env::var_os(LOG_ENV) {
             Some(p) if p.is_empty() => None,
@@ -41,11 +42,24 @@ impl Tee {
             if let Some(dir) = p.parent() {
                 std::fs::create_dir_all(dir).ok()?;
             }
+            keep_previous(&p);
             let file = File::create(&p).ok()?;
             eprintln!("waverunner: logging to {}", p.display());
             Some(Mutex::new(file))
         });
         Self { file }
+    }
+}
+
+/// The last run's log kept beside the new one as `<file>.1` (one run back).
+/// A start truncated it, and with it the only account of what the dock did
+/// before a restart or a reboot (2026-11-30: the battery's countdown before a
+/// hibernate loop, gone with the next boot's start). An empty log is not kept.
+fn keep_previous(path: &std::path::Path) {
+    if std::fs::metadata(path).is_ok_and(|m| m.len() > 0) {
+        let mut old = path.as_os_str().to_owned();
+        old.push(".1");
+        let _ = std::fs::rename(path, PathBuf::from(old));
     }
 }
 
@@ -83,5 +97,34 @@ impl<'a> MakeWriter<'a> for Tee {
         TeeWriter {
             file: self.file.as_ref(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A start keeps the run before's log as `.1` (replacing an older one),
+    /// and an empty log is not worth keeping.
+    #[test]
+    fn the_previous_log_is_kept() {
+        let dir = std::env::temp_dir().join(format!("wr-log-keep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("daemon.log");
+        let one = dir.join("daemon.log.1");
+        keep_previous(&log); // no log yet: nothing
+        assert!(!one.exists());
+        std::fs::write(&log, "run 1\n").unwrap();
+        keep_previous(&log);
+        assert_eq!(std::fs::read_to_string(&one).unwrap(), "run 1\n");
+        assert!(!log.exists());
+        std::fs::write(&log, "run 2\n").unwrap();
+        keep_previous(&log);
+        assert_eq!(std::fs::read_to_string(&one).unwrap(), "run 2\n");
+        std::fs::write(&log, "").unwrap();
+        keep_previous(&log);
+        assert_eq!(std::fs::read_to_string(&one).unwrap(), "run 2\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -14,12 +14,22 @@
 //!   machine **sleeps**, once a run down: the sleep IS the message — "plug
 //!   in to keep using it" (Max, 2026-11-28). Woken again in this band, the
 //!   person came back to it: it stays up.
-//! - **≤ 5 %** — the pill wears the **warning sign** (the
-//!   awareness symbol) for [`AWARE_SECS`], then the machine **hibernates**:
-//!   the session goes to disk and comes back whole. Awake or just woken,
-//!   every time, until it is plugged in. A hibernate the system refuses (no
-//!   swap) is a suspend instead; one that never happens is a suspend after
-//!   [`HIBERNATE_PATIENCE`].
+//! - **≤ 5 %** — a COUNTDOWN of [`WARN_SECS`]: the pill wears the **warning
+//!   sign**, the lock screen says why and how long is left
+//!   ([`LOCK_WORDS`]), then the machine **hibernates**: the session goes to
+//!   disk and comes back whole. Awake or just woken, every time, until it is
+//!   plugged in (which ends the countdown at once). An UNLOCK during it gives
+//!   the whole countdown again, and the gear says it: the person who just
+//!   typed their password is never put away under their hands. A hibernate
+//!   the system refuses (no swap) is a suspend instead; one that never
+//!   happens is a suspend after [`HIBERNATE_PATIENCE`].
+//!
+//! WHY A MINUTE AND WORDS (2026-11-30, the dev box: "it wouldn't respond"):
+//! at 2–5 % every wake hibernated it again 6 s later — once less than a second
+//! after the password was typed. The 5 s warning sign was drawn on the gear,
+//! UNDER the lock screen: three wakes showed the lock screen and then black,
+//! with no word why. The fourth time the power button was held while the
+//! session was being written; the image was incomplete and the session lost.
 //!
 //! ASLEEP, NOTHING HERE RUNS. 2026-11-28 the dev box slept at 5 % and woke
 //! dead, the session gone: so a sleep that starts on a nearly empty battery
@@ -46,8 +56,18 @@ pub(crate) const LOW_PCT: u8 = 10;
 pub(crate) const SLEEP_PCT: u8 = 7;
 /// Discharging at or below this: hibernate.
 pub(crate) const HIBERNATE_PCT: u8 = 5;
-/// How long the awareness symbol shows before the hibernate.
-const AWARE_SECS: u64 = 5;
+/// The countdown before a hibernate: time to see why and reach the charger
+/// (it was a 5 s sign, unseen under the lock screen). A minute of a nearly
+/// empty battery is well under 1 % of it.
+pub(crate) const WARN_SECS: u64 = 60;
+/// The countdown's step: the lock screen's seconds.
+const TICK: Duration = Duration::from_secs(1);
+/// The lock screen's words during the countdown, under the runtime dir: Golem's
+/// lock (`idle.nix`) shows this file's text, both stages, at the foot.
+pub(crate) const LOCK_WORDS: &str = "golem/lock/battery";
+/// The lock screen's symbol font (the lock's own: Propo, not the bar's Mono,
+/// which draws a symbol a letter wide).
+const LOCK_ICONS: &str = "JetBrainsMono Nerd Font Propo";
 /// This much sleep between two snapshots counts as a wake.
 const WAKE_GAP: Duration = Duration::from_secs(20);
 /// A hibernate asked this long ago that never happened (we are still awake,
@@ -109,7 +129,7 @@ pub(crate) enum SleepDecision {
     Stay,
     /// Sleep now: the 7 % message, or a 5 % hibernate that never happened.
     Suspend,
-    /// 5 % or under, unplugged: awareness pause, then hibernate.
+    /// 5 % or under, unplugged: the countdown, then hibernate.
     HibernateAfterAware,
 }
 
@@ -117,12 +137,14 @@ pub(crate) enum SleepDecision {
 /// machine (BOOT_GRACE) or an unproven reading (SLEEP_STREAK) never sleeps
 /// automatically. `suspend_armed` is the one-shot latch of the 7 % sleep (one
 /// a run down); `hibernate_asked` is how long ago, awake, a hibernate was
-/// asked for in this run down (None = not yet, or we have slept since).
+/// asked for in this run down (None = not yet, or we have slept since);
+/// `counting` = a countdown runs (its end asks for the hibernate).
 pub(crate) fn sleep_decision(
     alarm: BatteryAlarm,
     woke: bool,
     suspend_armed: bool,
     hibernate_asked: Option<Duration>,
+    counting: bool,
     since_start: Duration,
     streak: u8,
 ) -> SleepDecision {
@@ -135,6 +157,8 @@ pub(crate) fn sleep_decision(
     if alarm == BatteryAlarm::Critical {
         return match hibernate_asked {
             _ if woke => SleepDecision::HibernateAfterAware,
+            // The countdown already runs: it ends in the hibernate.
+            _ if counting => SleepDecision::Stay,
             None => SleepDecision::HibernateAfterAware,
             // Asked, and we are still here, never having slept: it did not
             // happen. Asleep at least.
@@ -183,6 +207,7 @@ impl App {
         let woke = self
             .battery_last_snapshot
             .is_some_and(|(m, b)| slept_between(boot.saturating_sub(b), mono - m));
+        let first = self.battery_last_snapshot.is_none();
         self.battery_last_snapshot = Some((mono, boot));
 
         let alarm = alarm_for(
@@ -200,10 +225,16 @@ impl App {
         } else {
             0
         };
+        if first {
+            // A dock that died mid-countdown left its words on the lock.
+            clear_lock_words();
+        }
         if woke {
-            // Whatever was asked before the sleep is over; and a wake in the
-            // band is the person back at it — the 7 % message has been seen.
+            // Whatever was asked before the sleep is over (a countdown that
+            // ran into it too); and a wake in the band is the person back at
+            // it — the 7 % message has been seen.
             self.battery_hibernate_asked = None;
+            self.battery_count_end();
             if alarm >= BatteryAlarm::Beating {
                 self.battery_suspend_armed = false;
             }
@@ -225,46 +256,27 @@ impl App {
         }
         if alarm < BatteryAlarm::Critical {
             self.battery_hibernate_asked = None;
+            if self.battery_aware_until.is_some() {
+                // Plugged in (or a better reading): the countdown is off.
+                info!("battery: {pct}% — the countdown is off");
+                self.battery_count_end();
+                self.draw_options();
+            }
         }
+        self.battery_lock_seen();
         match sleep_decision(
             alarm,
             woke,
             self.battery_suspend_armed,
             self.battery_hibernate_asked.map(|t| t.elapsed()),
+            self.battery_aware_until.is_some(),
             self.battery_started.elapsed(),
             self.battery_sleep_streak,
         ) {
             SleepDecision::Stay => {}
-            // 5 % or under, unplugged → the awareness symbol for a beat, then
-            // hibernate (awake, and again on every wake, per the spec).
-            SleepDecision::HibernateAfterAware => {
-                warn!("battery: {pct}% unplugged — hibernating in {AWARE_SECS}s");
-                self.battery_hibernate_asked = Some(Instant::now());
-                self.battery_aware_until = Some(Instant::now() + Duration::from_secs(AWARE_SECS));
-                self.schedule_moments_frame();
-                let asked = boot_clock();
-                let timer = Timer::from_duration(Duration::from_secs(AWARE_SECS));
-                let _ = self
-                    .loop_handle
-                    .insert_source(timer, move |_, _, app: &mut App| {
-                        app.battery_aware_until = None;
-                        // Slept during the pause (the system's own low-battery
-                        // hibernate, a lid): the world changed — the next
-                        // snapshot decides afresh.
-                        let slept = slept_between(
-                            boot_clock().saturating_sub(asked),
-                            Duration::from_secs(AWARE_SECS),
-                        );
-                        // Still critical and unplugged after the pause? Sleep deep.
-                        if !slept && app.battery_alarm == BatteryAlarm::Critical {
-                            warn!("battery: hibernating to preserve the session");
-                            sleep_machine("hibernate");
-                        } else {
-                            app.draw_options();
-                        }
-                        TimeoutAction::Drop
-                    });
-            }
+            // 5 % or under, unplugged → the countdown, then hibernate (awake,
+            // and again on every wake, per the spec).
+            SleepDecision::HibernateAfterAware => self.battery_count_start(pct),
             SleepDecision::Suspend if alarm == BatteryAlarm::Critical => {
                 // The hibernate never happened: asleep beats flat. Asked again
                 // from scratch after this.
@@ -281,6 +293,112 @@ impl App {
         }
     }
 
+    /// The countdown before a hibernate: [`WARN_SECS`], the warning sign on the
+    /// gear, the words and the seconds on the lock screen, a tick a second.
+    /// Ends in the hibernate unless the charger comes, the machine sleeps
+    /// meanwhile (the next snapshot decides afresh), or a newer one starts.
+    fn battery_count_start(&mut self, pct: u8) {
+        warn!("battery: {pct}% unplugged — hibernating in {WARN_SECS} s unless plugged in");
+        self.battery_count_gen += 1;
+        let gen = self.battery_count_gen;
+        self.battery_aware_until = Some(Instant::now() + Duration::from_secs(WARN_SECS));
+        self.battery_lock_was = crate::stats::lock_screen_up().is_some();
+        self.schedule_moments_frame();
+        self.battery_lock_words();
+        if !self.battery_lock_was {
+            // On the desktop: the gear says it (on the lock, its words do).
+            self.moment_battery_warn();
+        }
+        let mut last = (Instant::now(), boot_clock());
+        let timer = Timer::from_duration(TICK);
+        let r = self.loop_handle.insert_source(timer, move |_, _, app: &mut App| {
+            if app.battery_count_gen != gen {
+                return TimeoutAction::Drop;
+            }
+            let (mono, boot) = (Instant::now(), boot_clock());
+            let slept = slept_between(boot.saturating_sub(last.1), mono - last.0);
+            last = (mono, boot);
+            let Some(at) = app.battery_aware_until else {
+                return TimeoutAction::Drop;
+            };
+            if slept || app.battery_alarm != BatteryAlarm::Critical {
+                // Slept meanwhile (the system's own low-battery hibernate, a
+                // lid), or plugged in: this countdown is over.
+                app.battery_count_end();
+                app.draw_options();
+                return TimeoutAction::Drop;
+            }
+            if mono >= at {
+                app.battery_count_end();
+                app.battery_hibernate_asked = Some(Instant::now());
+                app.draw_options();
+                warn!("battery: hibernating to preserve the session");
+                sleep_machine("hibernate");
+                return TimeoutAction::Drop;
+            }
+            app.battery_lock_words();
+            TimeoutAction::ToDuration(TICK)
+        });
+        if let Err(e) = r {
+            // No clock for the countdown: hibernate now, as before it.
+            warn!("battery: no countdown ({e}); hibernating now");
+            self.battery_count_end();
+            self.battery_hibernate_asked = Some(Instant::now());
+            sleep_machine("hibernate");
+        }
+    }
+
+    /// The countdown over (done, plugged in, slept): its sign and words go.
+    fn battery_count_end(&mut self) {
+        self.battery_count_gen += 1;
+        if self.battery_aware_until.take().is_some() {
+            self.schedule_moments_frame();
+        }
+        clear_lock_words();
+    }
+
+    /// The lock screen's words for the countdown's seconds left.
+    fn battery_lock_words(&self) {
+        let Some(at) = self.battery_aware_until else {
+            return;
+        };
+        let left = at.saturating_duration_since(Instant::now());
+        // Rounded up: "in 1 s" until the end, never "in 0 s".
+        let secs = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+        let [r, g, b, _] = crate::palette::danger_srgb();
+        let hex = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let text = lock_words(
+            crate::i18n::tr("Battery empty — connect the charger"),
+            &crate::i18n::fill(
+                crate::i18n::tr("In {secs} s your session is saved and the computer turns off"),
+                &[("secs", &secs)],
+            ),
+            [hex(r), hex(g), hex(b)],
+        );
+        write_lock_words(&text);
+    }
+
+    /// A look at the lock screen (its folder changed, a Brain snapshot): an
+    /// UNLOCK during the countdown gives the whole countdown again, from now,
+    /// and the gear says it — the person who just typed their password is
+    /// never put away under their hands.
+    pub(crate) fn battery_lock_seen(&mut self) {
+        let up = crate::stats::lock_screen_up().is_some();
+        let was = std::mem::replace(&mut self.battery_lock_was, up);
+        if !was || up {
+            return;
+        }
+        let Some(at) = self.battery_aware_until else {
+            return;
+        };
+        let fresh = Instant::now() + Duration::from_secs(WARN_SECS);
+        if fresh > at {
+            info!("battery: unlocked during the countdown — {WARN_SECS} s from now");
+            self.battery_aware_until = Some(fresh);
+        }
+        self.moment_battery_warn();
+    }
+
     /// Transition the alarm state, and the gear's battery pill follows.
     fn set_battery_alarm(&mut self, alarm: BatteryAlarm) {
         if self.battery_alarm == alarm {
@@ -292,7 +410,7 @@ impl App {
     }
 
     /// Whether the battery's pill wears the warning sign: at Critical, and
-    /// during the awareness pause before a hibernate (`moments.rs`).
+    /// during the countdown before a hibernate (`moments.rs`).
     pub(crate) fn battery_warning(&self) -> bool {
         self.battery_alarm == BatteryAlarm::Critical || self.battery_aware_until.is_some()
     }
@@ -325,6 +443,48 @@ fn notify(body: &str) {
         .spawn();
     if let Err(e) = r {
         warn!("battery: notification failed to spawn: {e}");
+    }
+}
+
+/// The lock screen's two lines (Pango markup, as its labels read it): the
+/// battery's alert symbol in `red` and what to do, then what happens when.
+fn lock_words(head: &str, then: &str, red: [u8; 3]) -> String {
+    let [r, g, b] = red;
+    format!(
+        "<span font_family='{LOCK_ICONS}' foreground='#{r:02x}{g:02x}{b:02x}'>\u{f0083}</span>  {}\n<span alpha='72%' size='86%'>{}</span>\n",
+        markup_escape(head),
+        markup_escape(then)
+    )
+}
+
+/// Words as Pango markup's text (a translation may hold `&`).
+fn markup_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+fn lock_words_path() -> Option<std::path::PathBuf> {
+    let run = std::env::var_os("XDG_RUNTIME_DIR")?;
+    Some(std::path::PathBuf::from(run).join(LOCK_WORDS))
+}
+
+/// Written whole (a part, then renamed): the lock reads it every second.
+fn write_lock_words(text: &str) {
+    let Some(file) = lock_words_path() else {
+        return;
+    };
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let part = file.with_extension("part");
+    if let Err(e) = std::fs::write(&part, text).and_then(|()| std::fs::rename(&part, &file)) {
+        let _ = std::fs::remove_file(&part);
+        warn!("battery: the lock screen's words not written: {e}");
+    }
+}
+
+fn clear_lock_words() {
+    if let Some(file) = lock_words_path() {
+        let _ = std::fs::remove_file(file);
     }
 }
 
@@ -413,6 +573,7 @@ mod tests {
             woke,
             armed,
             asked.map(Duration::from_secs),
+            false,
             UP,
             SLEEP_STREAK,
         )
@@ -427,7 +588,7 @@ mod tests {
         for alarm in [BatteryAlarm::Beating, BatteryAlarm::Critical] {
             for woke in [false, true] {
                 assert_eq!(
-                    sleep_decision(alarm, woke, true, None, just_booted, 200),
+                    sleep_decision(alarm, woke, true, None, false, just_booted, 200),
                     SleepDecision::Stay,
                     "{alarm:?} woke={woke}"
                 );
@@ -441,6 +602,7 @@ mod tests {
                 false,
                 true,
                 None,
+                false,
                 before,
                 SLEEP_STREAK
             ),
@@ -452,6 +614,7 @@ mod tests {
                 false,
                 true,
                 None,
+                false,
                 BOOT_GRACE,
                 SLEEP_STREAK
             ),
@@ -468,7 +631,7 @@ mod tests {
             for alarm in [BatteryAlarm::Beating, BatteryAlarm::Critical] {
                 for woke in [false, true] {
                     assert_eq!(
-                        sleep_decision(alarm, woke, true, None, UP, streak),
+                        sleep_decision(alarm, woke, true, None, false, UP, streak),
                         SleepDecision::Stay,
                         "streak={streak} {alarm:?} woke={woke}"
                     );
@@ -545,7 +708,7 @@ mod tests {
         for alarm in [BatteryAlarm::None, BatteryAlarm::Low] {
             for woke in [false, true] {
                 assert_eq!(
-                    sleep_decision(alarm, woke, true, None, UP, 200),
+                    sleep_decision(alarm, woke, true, None, false, UP, 200),
                     SleepDecision::Stay,
                     "{alarm:?}"
                 );
@@ -574,5 +737,46 @@ mod tests {
         assert!(b0 > Duration::ZERO);
         let (b1, m1) = (boot_clock(), Instant::now());
         assert!(!slept_between(b1 - b0, m1 - m0));
+    }
+
+    /// The countdown runs: no second one is started by the next reads, and a
+    /// hibernate asked long ago does not turn into a suspend meanwhile; a wake
+    /// starts it again (whatever ran before the sleep is over).
+    #[test]
+    fn a_countdown_is_waited_for() {
+        let dec = |woke, asked: Option<u64>, counting| {
+            sleep_decision(
+                BatteryAlarm::Critical,
+                woke,
+                false,
+                asked.map(Duration::from_secs),
+                counting,
+                UP,
+                SLEEP_STREAK,
+            )
+        };
+        assert_eq!(dec(false, None, true), SleepDecision::Stay);
+        assert_eq!(
+            dec(false, Some(HIBERNATE_PATIENCE.as_secs() * 3), true),
+            SleepDecision::Stay
+        );
+        assert_eq!(dec(true, None, true), SleepDecision::HibernateAfterAware);
+        // The guards still come first.
+        assert_eq!(
+            sleep_decision(BatteryAlarm::Critical, true, false, None, true, Duration::from_secs(3), 9),
+            SleepDecision::Stay
+        );
+    }
+
+    /// The lock screen's words: the red symbol, the two lines as Pango
+    /// reads them, a translation's `&` or `<` never taken for markup.
+    #[test]
+    fn lock_words_are_markup_safe() {
+        let t = lock_words("Akku leer & <bald>", "In 9 s", [0xff, 0x5b, 0x52]);
+        assert!(t.contains("foreground='#ff5b52'"), "{t}");
+        assert!(t.contains("Akku leer &amp; &lt;bald&gt;"), "{t}");
+        assert_eq!(t.lines().count(), 2, "{t}");
+        assert!(t.lines().nth(1).is_some_and(|l| l.contains("In 9 s")), "{t}");
+        assert!(t.contains(LOCK_ICONS));
     }
 }

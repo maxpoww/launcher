@@ -2654,5 +2654,7 @@
  "Other devices can find this computer at any time": "Altri dispositivi possono trovare questo computer in qualsiasi momento",
  "Other devices find this computer for 3 minutes after this page opens": "Altri dispositivi trovano questo computer per 3 minuti dopo l’apertura di questa pagina",
  "Pause while switching": "Pausa durante il cambio",
- "Music waits a moment as the sound moves to another output, so nothing is lost": "La musica aspetta un attimo mentre l’audio passa a un’altra uscita, così non si perde nulla"
+ "Music waits a moment as the sound moves to another output, so nothing is lost": "La musica aspetta un attimo mentre l’audio passa a un’altra uscita, così non si perde nulla",
+ "Battery empty — connect the charger": "Batteria scarica — collega il caricatore",
+ "In {secs} s your session is saved and the computer turns off": "Tra {secs} s la sessione viene salvata e il computer si spegne"
 }

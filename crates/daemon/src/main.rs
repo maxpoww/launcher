@@ -332,7 +332,8 @@ fn main() -> anyhow::Result<()> {
     // starts at login has a stderr nobody can read (not the journal — found
     // the hard way on 2026-10-07, chasing a drop that "got screwed" with
     // nothing to read). `$WAVERUNNER_LOG` names the file; the default is
-    // `$XDG_STATE_HOME/waverunner/daemon.log`, truncated at every start.
+    // `$XDG_STATE_HOME/waverunner/daemon.log`, truncated at every start
+    // (the run before's kept as `daemon.log.1`).
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -1203,6 +1204,8 @@ fn main() -> anyhow::Result<()> {
         battery_alarm: battery::BatteryAlarm::default(),
         battery_suspend_armed: true,
         battery_aware_until: None,
+        battery_count_gen: 0,
+        battery_lock_was: false,
         battery_hibernate_asked: None,
         battery_last_snapshot: None,
         battery_started: Instant::now(),
@@ -1476,6 +1479,7 @@ fn main() -> anyhow::Result<()> {
             if let Err(e) = event_loop.handle().insert_source(source, |_readiness, fd, app: &mut App| {
                 apps::drain_inotify(fd.as_fd());
                 app.lock_pills_tick();
+                app.battery_lock_seen();
                 Ok(PostAction::Continue)
             }) {
                 warn!("cannot watch the lock screen's folder: {e}");
@@ -2885,7 +2889,14 @@ pub struct App {
     /// awareness window, and the wake detector's last-snapshot stamp.
     battery_alarm: battery::BatteryAlarm,
     battery_suspend_armed: bool,
+    /// While the countdown before a hibernate runs: when it ends
+    /// (`battery::WARN_SECS`; the gear's warning sign meanwhile).
     battery_aware_until: Option<Instant>,
+    /// Each countdown's number: a tick of an older one drops itself.
+    battery_count_gen: u64,
+    /// Whether the lock screen was up at the last look (an unlock during the
+    /// countdown gives the person the whole countdown again).
+    battery_lock_was: bool,
     /// When (awake) the 5 % hibernate was asked for in this run down.
     battery_hibernate_asked: Option<Instant>,
     /// The last snapshot's (monotonic, boot) clocks — their difference is
