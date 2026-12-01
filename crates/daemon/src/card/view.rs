@@ -312,6 +312,10 @@ pub(crate) enum Hover {
     New,
     /// The open memory's name.
     Name,
+    /// The words at its sides: PASTE ALL (it into the window) and ASK
+    /// GOLEM (about it) — `hand.rs`.
+    Hand,
+    Ask,
     /// A voice note's play button.
     Play(u64),
     /// A voice note's speed ("x1").
@@ -3295,6 +3299,7 @@ mod tests {
                     pick_query: "",
                     kinds: &[],
                     recent: 0,
+                    asking: false,
                 },
                 notes: &notes,
                 playing: None,

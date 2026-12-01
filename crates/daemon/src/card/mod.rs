@@ -52,6 +52,7 @@ use crate::App;
 mod bar;
 pub(crate) mod dictate;
 mod dnd;
+mod hand;
 pub(crate) mod model;
 mod place;
 mod project;
@@ -842,6 +843,9 @@ pub(crate) struct Card {
     asked: HashSet<String>,
     /// The renderer is shrunk to [`PARKED`]: there is no card anywhere.
     parked: bool,
+    /// Golem is answering a question about a session (`hand.rs`): which,
+    /// and since when.
+    asking: Option<(u64, Instant)>,
 }
 
 /// The paste keystroke, into the window that has the keyboard: Ctrl+V, or
@@ -1306,12 +1310,23 @@ impl Card {
             }
         }
         if self.page == Page::Session {
-            let name = match self.field {
-                Some(Field::Name) => Some(format!("{}|", self.naming)),
-                _ => self.open_name(),
+            let naming = self.field == Some(Field::Name);
+            let name = match naming {
+                true => Some(format!("{}|", self.naming)),
+                false => self.open_name().map(|n| bar::name_shown(list, &n)),
             };
-            if name.is_some_and(|n| name_rect(list, &n).contains(pos)) {
+            if name.as_ref().is_some_and(|n| name_rect(list, n).contains(pos)) {
                 return Some(Hover::Name);
+            }
+            // (Its two words: Paste all, Ask Golem — `hand.rs`.)
+            if name.is_some() && !naming {
+                let (hand, ask) = bar::name_btns(list);
+                if hand.contains(pos) {
+                    return Some(Hover::Hand);
+                }
+                if ask.contains(pos) {
+                    return Some(Hover::Ask);
+                }
             }
         }
         let tile = self.tiles.iter().find(|t| t.rect.contains(pos))?;
@@ -1738,6 +1753,7 @@ impl Card {
                 name,
                 items: Vec::new(),
                 project: None,
+                handed: Vec::new(),
             },
         );
         id
@@ -2333,6 +2349,12 @@ impl App {
             Some(path) => self.serve_files(std::slice::from_ref(path), false),
             None => self.serve_transient_text(&item.body),
         }
+        info!("card: {:?} pasted ({} chars)", item.kind, item.body.chars().count());
+        self.card_paste_served();
+    }
+
+    /// What was just put on the clipboard is pasted into the card's window.
+    fn card_paste_served(&mut self) {
         // The paste is the keyboard's window's: the card's own first. (A
         // card that has the keyboard hands it back before the keys go.)
         let host = self.card.host.clone();
@@ -2351,7 +2373,6 @@ impl App {
             }
             _ => PASTE_SETTLE,
         };
-        info!("card: {:?} pasted ({} chars)", item.kind, item.body.chars().count());
         self.after_ms(wait, |_| card_paste_key());
     }
 
@@ -3691,6 +3712,8 @@ impl App {
             // with an input"*).
             Hover::New => self.card_begin(),
             Hover::Name => self.card_take_keys(Field::Name),
+            Hover::Hand => self.card_hand_over(),
+            Hover::Ask => self.card_ask_golem(),
             Hover::Play(id) => self.card_play(id),
             Hover::Speed(_) => self.card_speed(),
             // A voice note's line: it plays from where it was clicked.
@@ -4528,6 +4551,17 @@ impl App {
             .and_then(|a| self.card.wins.get(a))
             .and_then(|w| w.session);
         let showing = self.card.page == Page::Session && self.card.open == session;
+        // (A PROJECT says how it stands: its name and its status's first
+        // line — the window an agent works on it in tells it at a glance.)
+        let past = session.and_then(|id| self.card.memory.iter().find(|p| p.id == id));
+        if let Some(past) = past.filter(|p| p.project.is_some()) {
+            let items = if showing { &self.card.items[..] } else { &past.items[..] };
+            if let Some(status) = items.first().filter(|it| model::is_status(it)) {
+                let line = status.body.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+                let name = past.name.as_deref().unwrap_or("");
+                return format!("{name} · {line}").chars().take(90).collect();
+            }
+        }
         let last = if showing && session.is_some() {
             self.card.items.last()
         } else {
@@ -5334,6 +5368,16 @@ impl App {
                 tr("Click a session · Enter for a new one · Escape goes back")
             }
             (Some(Hover::Btn(which)), ..) => which.hint(),
+            (Some(Hover::Hand), ..) => tr("Paste all of it into this window, for an agent to read"),
+            (Some(Hover::Ask), ..) if self.card.draft.trim().is_empty() => {
+                tr("Ask Golem where you were · what is in the box is asked instead")
+            }
+            (Some(Hover::Ask), ..) => tr("Ask Golem what is written in the box, about this"),
+            _ if self.card.asking.is_some_and(|(s, _)| Some(s) == self.card.open)
+                && self.card.page == Page::Session =>
+            {
+                tr("Golem is answering, on this computer…")
+            }
             (_, None, _) => "",
             (_, Some(Field::Box), _)
                 if self
@@ -5438,6 +5482,7 @@ impl App {
                     } else {
                         0
                     },
+                    asking: self.card.asking.is_some_and(|(s, _)| Some(s) == self.card.open),
                 },
                 notes: &notes,
                 playing,
@@ -6324,6 +6369,16 @@ impl App {
             // `project …`: the card's PROJECTS, for an agent and the hook on
             // the owner's prompts (`project.rs`).
             "project" => self.card_project(rest),
+            // `hand` · `ask`: the open session's Paste all and Ask Golem
+            // (what `write` put in the box is the question) — `hand.rs`.
+            "hand" => {
+                self.card_hand_over();
+                self.card_words()
+            }
+            "ask" => {
+                self.card_ask_golem();
+                "asked".to_owned()
+            }
             "dictate" => match rest {
                 "down" => self.dictate_down(),
                 "up" => self.dictate_up(),

@@ -153,6 +153,9 @@ pub(crate) struct BarView<'a> {
     /// how many of the first emoji shown are the RECENT ones.
     pub kinds: &'a [&'static str],
     pub recent: usize,
+    /// Golem is answering a question about the open session: its button
+    /// says so.
+    pub asking: bool,
 }
 
 impl BarView<'_> {
@@ -502,9 +505,41 @@ pub(super) fn about(chars: usize, px: f32) -> f32 {
     chars as f32 * px * 0.56
 }
 
+/// The words at the two sides of an open memory's name (the card study's
+/// steps 3 and 4, 2026-12-01): PASTE ALL at its left, ASK GOLEM at its
+/// right (`hand.rs`).
+const NAME_BTN_PX: f32 = 11.5;
+
+pub(crate) fn name_btns(list: Rect) -> (Rect, Rect) {
+    let w = |words: &str| (about(words.chars().count(), NAME_BTN_PX) + 18.0).round();
+    let (left, right) = (w(tr("Paste all")), w(tr("Ask Golem")));
+    let y = list.y + 7.0;
+    (
+        Rect::new((list.x + LIST_PAD - 6.0).round(), y, left, NAME_H),
+        Rect::new((list.x + list.w - LIST_PAD + 6.0 - right).round(), y, right, NAME_H),
+    )
+}
+
+/// How wide the name may be between those words.
+fn name_room(list: Rect) -> f32 {
+    let (left, right) = name_btns(list);
+    (right.x - (left.x + left.w) - 12.0).max(60.0)
+}
+
+/// The name as it fits between them: cut, "…" saying it was.
+pub(crate) fn name_shown(list: Rect, name: &str) -> String {
+    let most = ((name_room(list) - 30.0) / (12.5 * 0.56)).floor().max(4.0) as usize;
+    if name.chars().count() <= most {
+        return name.to_owned();
+    }
+    let mut cut: String = name.chars().take(most.saturating_sub(1)).collect();
+    cut.push('…');
+    cut
+}
+
 /// Where the open memory's name floats: centred, at the top of the list.
 pub(crate) fn name_rect(list: Rect, name: &str) -> Rect {
-    let w = (about(name.chars().count().max(4), 12.5) + 30.0).min(list.w - 2.0 * LIST_PAD);
+    let w = (about(name.chars().count().max(4), 12.5) + 30.0).min(name_room(list));
     Rect::new(
         (list.x + (list.w - w) / 2.0).round(),
         list.y + 7.0,
@@ -644,7 +679,7 @@ pub(super) fn draw(
         let text = if naming {
             format!("{shown}|")
         } else {
-            shown.to_owned()
+            name_shown(list, shown)
         };
         let r = name_rect(list, &text);
         named = Some(r);
@@ -670,6 +705,27 @@ pub(super) fn draw(
             if naming { ink(0.95) } else { accent(1.0) },
             clip,
         ));
+        // Its two words, quiet as the name is: the wash under the
+        // pointer, the accent's words on it. (Not while it is renamed.)
+        if !naming {
+            let (hand, ask) = name_btns(list);
+            for (r, hover_is, words, busy) in [
+                (hand, Hover::Hand, tr("Paste all"), false),
+                (ask, Hover::Ask, if bar.asking { tr("Asking…") } else { tr("Ask Golem") }, bar.asking),
+            ] {
+                let hot = hover == Some(hover_is);
+                boxed(grid, r, RADIUS, if hot { paint.wash() } else { [0.0; 4] }, [0.0; 4], 0.0);
+                grid.labels.push(label(
+                    words,
+                    (r.x + r.w / 2.0, r.y + 5.0),
+                    r.w,
+                    NAME_BTN_PX,
+                    true,
+                    if hot || busy { accent(1.0) } else { ink(0.55) },
+                    clip,
+                ));
+            }
+        }
     }
 
     // The search: a circle with the magnifier; open, a field. (Not on the

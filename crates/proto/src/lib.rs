@@ -517,7 +517,7 @@ pub const USAGE_VERBS: &[&str] = &[
     "debug-gear <open net|open bt|close|state|detail|share|hotspot|files|back|password|type|scroll|pair|fake-off>",
     "debug-desktop [reload|open <n>|move <n> <col> <row>|import <col> <row> <uri…>|select <n…>|band <x0> <y0> <x1> <y1>|hide|show|toggle|forget]",
     "files [<folder>|go <folder>|back|forward|up|select <n>|activate <n>|key <name>|type <letters>|scroll <px>|hidden|close|state]",
-    "card [toggle [addr]|all|add text <…>|add file <path>|remove <n>|clear|state|project <list|show|new|status|note|prompt|attach|rename> …]",
+    "card [toggle [addr]|all|add text <…>|add file <path>|remove <n>|clear|state|hand|ask|project <list|show|new|status|note|prompt|attach|rename|remove> …]",
     "options-trigger <id>",
     "control-panel",
     "power [open|shut|away|state]",

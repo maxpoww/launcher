@@ -485,7 +485,7 @@ fn tool_words(name: &str) -> &'static str {
 }
 
 /// What the card says when the gate stopped, by its code.
-fn error_words(code: &str) -> &'static str {
+pub(crate) fn error_words(code: &str) -> &'static str {
     match code {
         "off" => tr("AI is off. Turn it on in Controls → AI."),
         "not_installed" => tr("AI is not installed on this computer."),
@@ -497,7 +497,7 @@ fn error_words(code: &str) -> &'static str {
 
 /// The answer as it reads on the card: markup the box cannot show taken
 /// out, cut at [`ANSWER_MOST`] letters.
-fn answer_words(answer: &str) -> String {
+pub(crate) fn answer_words(answer: &str) -> String {
     let plain = answer.replace("**", "").replace('`', "");
     let plain = plain.trim();
     if plain.chars().count() <= ANSWER_MOST {

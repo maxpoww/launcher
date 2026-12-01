@@ -741,6 +741,13 @@ pub fn open_windows() -> Option<Vec<(String, String)>> {
     )
 }
 
+/// The focused window's address (`0x…`) and app class, in one read.
+pub fn active_window_class() -> Option<(String, String)> {
+    let json = reply_json("j/activewindow")?;
+    let address = json["address"].as_str().filter(|a| !a.is_empty() && *a != "0x0")?;
+    Some((address.to_owned(), json["class"].as_str().unwrap_or("").to_owned()))
+}
+
 /// Address (`0x…`) of the currently-focused window, if any.
 pub fn active_window() -> Option<String> {
     let json = reply_json("j/activewindow")?;

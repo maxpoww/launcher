@@ -183,7 +183,23 @@ pub(crate) struct Past {
     /// and its agent's notes after, oldest first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<Project>,
+    /// Where it was PASTED WHOLE ("Paste all": into an agent's window,
+    /// most often), newest last: what crossed, where to and when.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub handed: Vec<Handed>,
 }
+
+/// One "Paste all" of a session: the window it went into (its title as the
+/// card names windows, else its app), when, and how many items went.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Handed {
+    pub to: String,
+    pub at: u64,
+    pub items: u32,
+}
+
+/// How many "Paste all"s a session remembers.
+pub(super) const HANDED_MAX: usize = 20;
 
 impl Past {
     /// A project's status, when it has one (its first item).
@@ -771,6 +787,7 @@ mod tests {
                 name: None,
                 items: vec![text(5, "old")],
                 project: None,
+                handed: Vec::new(),
             }],
         };
         let json = serde_json::to_string(&saved).unwrap();
@@ -804,6 +821,7 @@ mod tests {
             name: Some("Golem new feature".to_owned()),
             items: vec![text(1, "first"), last],
             project: None,
+            handed: Vec::new(),
         };
         let row = session_row(&session);
         assert_eq!((row.id, row.at), (9, 1_700_000_500));

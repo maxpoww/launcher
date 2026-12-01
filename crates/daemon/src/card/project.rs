@@ -21,6 +21,7 @@
 //! prompt <thread> [@<secs>] <text>  a prompt the owner typed in agent conversation <thread>
 //! attach <project> <thread>         that conversation's prompts land here (its loose ones move in)
 //! rename <project> <name…>          its name
+//! remove <project> <item>           one of its notes or prompts goes (by its id, from `show`)
 //! ```
 //!
 //! `<project>` is its id, or its name written any way as long as the letters
@@ -28,6 +29,11 @@
 //! text, `\n` is a line break and `\\` a backslash: the command travels as
 //! one line. A prompt of a conversation no project holds yet waits in
 //! `Card::loose`, out of sight, until the conversation is attached.
+//!
+//! A prompt also tells WHICH WINDOW the conversation is in: it was typed a
+//! moment ago in the focused one, so a terminal's (or a code editor's)
+//! window that has the focus when it arrives works with the project from
+//! then on — the card opens on it there, and the bar's pill says its status.
 
 use serde_json::{json, Value};
 
@@ -49,7 +55,44 @@ const NOTE_MAX: usize = 2000;
 const LOOSE_THREADS: usize = 30;
 const LOOSE_EACH: usize = 60;
 
-const USAGE: &str = "card project list|show <p>|new <name>|status <p> <text>|note <p> <text>|prompt <thread> [@<secs>] <text>|attach <p> <thread>|rename <p> <name>";
+const USAGE: &str = "card project list|show <p>|new <name>|status <p> <text>|note <p> <text>|prompt <thread> [@<secs>] <text>|attach <p> <thread>|rename <p> <name>|remove <p> <item>";
+
+/// The apps an agent conversation is typed in (their window class, lower
+/// case; `jetbrains-…` all of theirs): the window a prompt came from is
+/// linked to its project only when it is one of these — a prompt sent from
+/// the phone while a browser has the focus links nothing.
+const TYPED_IN: [&str; 24] = [
+    "foot",
+    "footclient",
+    "kitty",
+    "alacritty",
+    "org.wezfurlong.wezterm",
+    "com.mitchellh.ghostty",
+    "org.gnome.console",
+    "org.gnome.ptyxis",
+    "org.gnome.terminal",
+    "gnome-terminal-server",
+    "org.kde.konsole",
+    "konsole",
+    "xterm",
+    "urxvt",
+    "st",
+    "tilix",
+    "com.gexperts.tilix",
+    "terminator",
+    "code",
+    "code-oss",
+    "codium",
+    "cursor",
+    "dev.zed.zed",
+    "zed",
+];
+
+/// Whether a window of app `class` is one an agent conversation is typed in.
+fn typed_in(class: &str) -> bool {
+    let class = class.to_lowercase();
+    TYPED_IN.contains(&class.as_str()) || class.starts_with("jetbrains-")
+}
 
 /// A name as it is matched: its letters and digits, lower case.
 fn slug(name: &str) -> String {
@@ -224,7 +267,7 @@ impl Card {
 
     /// `body`, marked `mark`, kept in project `id` in TIME order after the
     /// status (a prompt from the history goes where it was said). Its id.
-    fn add_marked(&mut self, id: u64, body: String, mark: Mark, at: u64) -> Option<u64> {
+    pub(super) fn add_marked(&mut self, id: u64, body: String, mark: Mark, at: u64) -> Option<u64> {
         let fresh = self.fresh_id();
         let items = self.items_of_mut(id)?;
         let place = items
@@ -311,6 +354,21 @@ impl Card {
         Some(moved)
     }
 
+    /// Item `item` of project `id` goes — a note or a prompt; its status
+    /// is written again, never taken away. Whose it was, when it went.
+    fn remove_item(&mut self, id: u64, item: u64) -> Result<Option<String>, &'static str> {
+        let items = self.items_of_mut(id).ok_or("no list")?;
+        let at = items
+            .iter()
+            .position(|it| it.id == item)
+            .ok_or("no such item in that project")?;
+        if is_status(&items[at]) {
+            return Err("a status is written again (status), not removed");
+        }
+        let gone = items.remove(at);
+        Ok(gone.mark.and_then(|m| m.by))
+    }
+
     /// Project `id` as `list` says it.
     fn project_line(&self, id: u64) -> Option<Value> {
         let past = self.memory.iter().find(|p| p.id == id)?;
@@ -340,6 +398,9 @@ impl Card {
         let status = items.first().filter(|it| is_status(it));
         out["status"] = json!(status.map(|s| s.body.clone()));
         out["status_by"] = json!(status.and_then(|s| s.mark.as_ref()?.by.clone()));
+        if let Some(past) = self.memory.iter().find(|p| p.id == id) {
+            out["handed"] = json!(past.handed);
+        }
         out["list"] = items
             .iter()
             .filter(|it| !is_status(it))
@@ -446,8 +507,9 @@ impl App {
                 let n = text.chars().count();
                 match self.card.prompt(thread, cut(&text, PROMPT_MAX), at) {
                     Some(id) => {
+                        let linked = self.card_project_window(id);
                         self.card_project_changed(id, None);
-                        format!("project prompt into {id} ({n} chars)")
+                        format!("project prompt into {id} ({n} chars){linked}")
                     }
                     None => {
                         self.card_save();
@@ -487,13 +549,51 @@ impl App {
                 self.card_project_changed(id, None);
                 format!("project rename {id}")
             }
+            "remove" => {
+                let (r, item) = word(rest);
+                let Some(id) = self.card.project_ref(r) else {
+                    return refuse("project remove: no such project");
+                };
+                let Ok(item) = item.trim().trim_start_matches('#').parse::<u64>() else {
+                    return refuse(USAGE);
+                };
+                match self.card.remove_item(id, item) {
+                    Ok(by) => {
+                        self.card_project_changed(id, None);
+                        crate::ipc::reply(json!({ "removed": item }).to_string());
+                        let by = by.as_deref().unwrap_or("the owner");
+                        format!("project remove {id}: item {item} (its words were {by}'s)")
+                    }
+                    Err(why) => refuse(&format!("project remove: {why}")),
+                }
+            }
             _ => refuse(USAGE),
         }
     }
 
+    /// A prompt of project `id`'s conversation came: the window it was
+    /// typed in — the focused one, if it is a terminal's or an editor's —
+    /// works with the project from now on (until it closes): the card opens
+    /// on it there, the bar's pill says its status. What the log says.
+    fn card_project_window(&mut self, id: u64) -> &'static str {
+        let Some((addr, class)) = crate::hypr::active_window_class() else {
+            return "";
+        };
+        if !super::valid_addr(&addr) || !typed_in(&class) {
+            return "";
+        }
+        if self.card.wins.get(&addr).and_then(|w| w.session) == Some(id) {
+            return "";
+        }
+        self.card.give(&addr, None, id);
+        self.card_save_session();
+        self.draw_options();
+        "; its window linked"
+    }
+
     /// Project `id` changed (item `item` in it, when one did): what is
     /// drawn of it is drawn again, and it is kept.
-    fn card_project_changed(&mut self, id: u64, item: Option<u64>) {
+    pub(super) fn card_project_changed(&mut self, id: u64, item: Option<u64>) {
         if let Some(item) = item {
             self.card.lines.remove(&item);
         }
@@ -582,6 +682,56 @@ mod tests {
         );
         let past = c.memory.iter().find(|p| p.id == id).unwrap();
         assert_eq!(past.status().unwrap().at, 50);
+    }
+
+    #[test]
+    fn a_note_or_a_prompt_can_be_removed_but_never_the_status() {
+        let mut c = card();
+        let id = c.new_project("Lock screen", 10);
+        c.attach(id, "t1");
+        c.prompt("t1", "misfiled".into(), 20);
+        let status = c
+            .set_status(id, "Live".into(), "Claude".into(), 30)
+            .unwrap();
+        let note = c
+            .add_marked(
+                id,
+                "a wrong note".into(),
+                Mark {
+                    by: Some("Claude".into()),
+                    role: Role::Note,
+                },
+                40,
+            )
+            .unwrap();
+        let prompt = c.items_of(id).unwrap()[1].id;
+        assert_eq!(c.remove_item(id, note), Ok(Some("Claude".to_owned())));
+        assert_eq!(c.remove_item(id, prompt), Ok(None));
+        assert!(c.remove_item(id, status).is_err());
+        assert!(c.remove_item(id, 9999).is_err());
+        assert_eq!(roles(&c, id), vec![(Role::Status, "Live".into())]);
+    }
+
+    #[test]
+    fn only_a_window_an_agent_is_typed_in_is_linked_to_its_project() {
+        for class in [
+            "foot",
+            "kitty",
+            "com.mitchellh.ghostty",
+            "Code",
+            "jetbrains-idea",
+        ] {
+            assert!(typed_in(class), "{class}");
+        }
+        for class in [
+            "firefox",
+            "seam",
+            "webapp-whatsapp",
+            "org.gnome.Nautilus",
+            "",
+        ] {
+            assert!(!typed_in(class), "{class}");
+        }
     }
 
     #[test]
