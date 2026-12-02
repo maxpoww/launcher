@@ -383,11 +383,22 @@ const fn icon(glyph: &'static str, scale: f32, ink: f32) -> Icon {
 //
 // The bluetooth rune gets a further nudge down: it is narrow, so its height
 // dominates how big it reads, and pure area leaves it towering.
+//
+// RE-MEASURED 2026-12-01 from the font itself (Max: "the wifi icon on the gear
+// pill is oversized… we cant have this"): each glyph rendered from
+// JetBrainsMono Nerd Font Mono at the size it is drawn and trimmed to its ink
+// box. Every factor sits ON the area rule or deliberately BELOW it (battery,
+// bluetooth, the card) — except the aerial, whose 1.35 came from that 16×13
+// screenshot and is 8 % over its own rule: drawn 15.5×12.2 (box 190), the
+// widest thing in the row and the biggest to stand in the gear's circle
+// (the drive 11.5×14.4 = 165, the chip 171, the stack 166, the gear 10.2×11 =
+// 113). At 1.25: 14.2×11.4 = 162. The moments' own key symbols are sized the
+// same way (`moments.rs`, `key_scale`).
 const SCALE_CPU: f32 = 1.14;
 const SCALE_RAM: f32 = 1.05;
 const SCALE_DISK: f32 = 1.00; // the reference
 const SCALE_BATTERY: f32 = 1.35;
-const SCALE_WIFI: f32 = 1.35;
+const SCALE_WIFI: f32 = 1.25;
 const SCALE_BT: f32 = 0.86;
 /// The graphics card is the FLATTEST glyph in the set (ink 60×30 at a common
 /// size, against the drive's 60×76), so area-normalising alone would blow it up

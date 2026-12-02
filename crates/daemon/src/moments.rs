@@ -385,7 +385,21 @@ impl Look {
 
     /// A key's answer: its symbol (sized as the readout's), its words, its level.
     fn key(glyph: &'static str, rank: u8, words: String, level: Option<f32>) -> Self {
-        Self { glyph, scale: 1.1, ink: 0.6, signal: None, beat: false, rank, short: String::new(), words, level }
+        Self { glyph, scale: key_scale(glyph), ink: 0.6, signal: None, beat: false, rank, short: String::new(), words, level }
+    }
+}
+
+/// A key symbol's size factor, so each stands in the gear's circle at the
+/// readout's weight: an ink box of ~160 px² at scale 1, as the drive's (165)
+/// and the chip's (171). Measured from the font (2026-12-01): at a common 1.1
+/// the microphone was 12.6×17.2 (218) and the speaker with one wave 12.6×15.0
+/// (189), the two tallest things ever to stand there; the others (speaker
+/// with two waves 156, muted 159, sun 159, microphone off 169) keep 1.1.
+fn key_scale(glyph: &str) -> f32 {
+    match glyph {
+        G_MIC => 0.95,
+        G_VOLUME_LOW => 1.0,
+        _ => 1.1,
     }
 }
 
