@@ -16,7 +16,7 @@ use std::sync::Mutex;
 use super::actions::{self, Family, Way, FAMILIES};
 use super::device::{self, Ask, Facts, Learn};
 use super::{cid_key, GESTURE_WAYS};
-use crate::controls::{choice_of, group_of, line_of, on_off_of, slider_of, Choice, ControlView, Group};
+use crate::controls::{choice_of, group_of, line_of, on_off_of, Choice, ControlView, Group};
 use crate::display::GolemSettings;
 use crate::i18n::{fill, tr};
 
@@ -60,6 +60,25 @@ fn dpi_row(list: &[u16], now: u16) -> Vec<u16> {
         row.sort_unstable();
     }
     row
+}
+
+/// When SmartShift frees the wheel (the mouse's 1..=50: how fast it must
+/// be turned); Normal is where the MX Master 4 came.
+const SHIFTS: [(u8, &str); 3] = [(6, "Sooner"), (12, "Normal"), (24, "Later")];
+/// How hard the wheel's clicks are (1..=100); Normal is as it came.
+const TORQUES: [(u8, &str); 3] = [(40, "Softer"), (75, "Normal"), (100, "Firmer")];
+
+/// A word row's choices, the one nearest `now` lit.
+fn words_near(stops: &[(u8, &'static str)], now: u8) -> Vec<Choice> {
+    let lit = stops.iter().enumerate().min_by_key(|(_, (v, _))| v.abs_diff(now)).map_or(0, |(i, _)| i);
+    stops.iter().enumerate().map(|(i, (v, n))| choice_of(tr(n), i == lit, v.to_string())).collect()
+}
+
+/// The haptic panel's press: half way to its lightest, as made, half way
+/// to its firmest (the mouse's own units and default).
+fn force_stops(f: device::Force) -> [(u16, &'static str); 3] {
+    let d = f.default.clamp(f.min, f.max);
+    [(d - (d - f.min) / 2, "Soft"), (d, "Normal"), (d + (f.max - d) / 2, "Firm")]
 }
 
 /// The haptics' strengths (the mouse's 0..=100; Logitech's four, and off).
@@ -193,20 +212,13 @@ fn scrolling(view: &mut ControlView, s: &GolemSettings, m: Option<&Facts>) {
             .map(|(v, n)| choice_of(tr(n), *v == now, *v))
             .collect();
         view.groups.push(row("Wheel", "mouse-wheel", ways));
+        // (Word rows, not sliders, Max 2026-12-03: a slider's caption ran
+        // under its track, and the DPI's row read better.)
         if let Wheel::Smart(at) = w.wheel {
-            // (1 frees it at the slowest turn, 50 only at the fastest.)
-            let level = (u32::from(at.clamp(1, 50)) * 100 / 50) as u8;
-            view.groups.push(Group {
-                caption: Some(tr("SmartShift frees the wheel · when turned faster →").to_owned()),
-                mark: Some(0.2),
-                ..slider_of("mouse-shift", level)
-            });
+            view.groups.push(row("SmartShift frees it", "mouse-shift", words_near(&SHIFTS, c.shift_at.unwrap_or(at))));
         }
         if let Some(t) = w.torque {
-            view.groups.push(Group {
-                caption: Some(tr("The wheel's clicks · firmer →").to_owned()),
-                ..slider_of("mouse-torque", c.torque.unwrap_or(t).min(100))
-            });
+            view.groups.push(row("Wheel clicks", "mouse-torque", words_near(&TORQUES, c.torque.unwrap_or(t))));
         }
     }
     if m.thumb {
@@ -257,7 +269,7 @@ fn buttons_part(view: &mut ControlView, m: &Facts) {
     }
     let way = o.way.filter(|_| gestures).unwrap_or("click");
     if gestures {
-        let ways = GESTURE_WAYS.iter().map(|(v, n, _)| choice_of(tr(n), *v == way, *v)).collect();
+        let ways = GESTURE_WAYS.iter().map(|(v, n, _)| choice_of(crate::i18n::trc(n), *v == way, *v)).collect();
         view.groups.push(row("Hold it and move", "mouse-way", ways));
     }
     let lit = if gestures { c.gesture(way).to_owned() } else { given.to_owned() };
@@ -304,16 +316,23 @@ fn haptics(view: &mut ControlView, m: &Facts) {
     }
     if let Some(f) = m.force {
         let now = c.force.unwrap_or(f.now).clamp(f.min, f.max);
-        let span = u32::from(f.max - f.min).max(1);
-        let level = (u32::from(now - f.min) * 100 / span) as u8;
-        view.groups.push(Group {
-            caption: Some(tr("Pressing the haptic panel · firmer →").to_owned()),
-            mark: Some(f32::from(f.default.saturating_sub(f.min)) / span as f32),
-            ..slider_of("mouse-force", level)
-        });
+        let stops = force_stops(f);
+        let lit = stops.iter().enumerate().min_by_key(|(_, (v, _))| v.abs_diff(now)).map_or(1, |(i, _)| i);
+        let words = stops.iter().enumerate().map(|(i, (v, n))| choice_of(tr(n), i == lit, v.to_string())).collect();
+        view.groups.push(row("Haptic panel press", "mouse-force", words));
     }
     if m.haptic.is_some() {
         view.groups.push(buttons("mouse-feel", vec![choice_of(tr("Try it"), false, "try")]));
+    }
+}
+
+/// The page left (its box gone, the panel put away): a wait for a pressed
+/// button ends (the buttons are given back at once, not after
+/// `LEARN_FOR`), and it opens on the list next time.
+pub(crate) fn left() {
+    set_open(|o| *o = Open::default());
+    if device::learning() == Learn::Waiting {
+        device::ask(Ask::Learn(false));
     }
 }
 
@@ -357,8 +376,8 @@ pub(crate) fn apply(key: &str, value: &str) -> bool {
             }
         }
         "mouse-shift" => {
-            if let (Some(n), Ok(level)) = (name(), value.parse::<u32>()) {
-                device::change(&n, |c| c.shift_at = Some(((level.min(100) * 50 / 100) as u8).max(1)));
+            if let (Some(n), Ok(at)) = (name(), value.parse::<u8>()) {
+                device::change(&n, |c| c.shift_at = Some(at.clamp(1, 50)));
             }
         }
         "mouse-torque" => {
@@ -450,10 +469,9 @@ pub(crate) fn apply(key: &str, value: &str) -> bool {
             }
         }
         "mouse-force" => {
-            let (Some(m), Ok(level)) = (the_mouse(), value.parse::<u32>()) else { return true };
+            let (Some(m), Ok(v)) = (the_mouse(), value.parse::<u16>()) else { return true };
             let Some(f) = m.force else { return true };
-            let v = f.min + (u32::from(f.max - f.min) * level.min(100) / 100) as u16;
-            device::change(&m.name, |c| c.force = Some(v));
+            device::change(&m.name, |c| c.force = Some(v.clamp(f.min, f.max)));
         }
         "mouse-feel" => device::ask(Ask::Feel),
         _ => return false,
@@ -477,6 +495,18 @@ mod tests {
         assert_eq!(dpi_row(&mx4, 1250), vec![400, 800, 1000, 1250, 1600, 2400, 3200, 4000, 8000]);
         // A sensor with fewer: only what it has.
         assert_eq!(dpi_row(&[400, 800, 1600, 3200], 800), vec![400, 800, 1600, 3200]);
+    }
+
+    #[test]
+    fn the_wheel_and_the_panel_have_three_words_each() {
+        let lit = |c: Vec<Choice>| c.iter().position(|c| c.on);
+        assert_eq!(lit(words_near(&SHIFTS, 12)), Some(1));
+        assert_eq!(lit(words_near(&SHIFTS, 3)), Some(0));
+        assert_eq!(lit(words_near(&TORQUES, 75)), Some(1));
+        assert_eq!(lit(words_near(&TORQUES, 90)), Some(2));
+        // The MX Master 4's panel: 4203..6988, made at 5254.
+        let f = device::Force { now: 5254, default: 5254, min: 4203, max: 6988 };
+        assert_eq!(force_stops(f).map(|s| s.0), [4729, 5254, 6121]);
     }
 
     #[test]
@@ -508,6 +538,8 @@ mod tests {
             .chain(SPEEDS.iter().map(|s| s.1))
             .chain(SCROLLS.iter().map(|s| s.1))
             .chain(STRENGTHS.iter().map(|s| s.1))
+            .chain(SHIFTS.iter().chain(TORQUES.iter()).map(|s| s.1))
+            .chain(["Soft", "Firm"])
             .chain(["Middle button", "Back button", "Forward button", "Gesture button", "Wheel mode button", "Thumb wheel button", "Haptic panel", "SmartShift", "Click by click", "Free spin", "Adaptive", "Flat", "One action"]);
         let missing: Vec<&str> = words.filter(|w| !es.contains_key(*w)).collect();
         assert!(missing.is_empty(), "no Spanish for {missing:?}");

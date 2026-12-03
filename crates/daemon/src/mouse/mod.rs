@@ -101,7 +101,8 @@ pub(crate) struct DeviceChoice {
 /// overview, sideways the desks beside, down the launcher.
 pub(crate) const GESTURE_WAYS: [(&str, &str, &str); 5] = [
     ("click", "Click", "overview"),
-    ("up", "Up", "overview"),
+    // (A way, not the verb "Up" the catalogues have: `trc`.)
+    ("up", "Up|way", "overview"),
     ("down", "Down", "launcher"),
     ("left", "Left", "desk-prev"),
     ("right", "Right", "desk-next"),

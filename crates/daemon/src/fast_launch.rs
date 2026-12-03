@@ -635,6 +635,10 @@ impl App {
             if label == crate::ai_page::LABEL {
                 crate::ai_page::end();
             }
+            // (The Mouse page waiting for a button stops waiting.)
+            if label == "Mouse" {
+                crate::mouse::page::left();
+            }
             self.quick_left(label);
             // (A palette being made goes with its box, however it went: the
             // keyboard to a window, the screen locked, another box called.)

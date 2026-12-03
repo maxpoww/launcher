@@ -945,11 +945,6 @@ fn line(text: String) -> Group {
 pub(crate) const SLIDER_STEP: u8 = 5;
 const MADE: u8 = 50;
 
-/// [`slider`], for the pages built in their own modules.
-pub(crate) fn slider_of(key: &'static str, level: u8) -> Group {
-    slider(key, level)
-}
-
 /// A slider from 0 to 100, the stop nearest `level` lit.
 fn slider(key: &'static str, level: u8) -> Group {
     let lit = (level + SLIDER_STEP / 2) / SLIDER_STEP;

@@ -3704,6 +3704,8 @@ impl Panel {
             p.op = 1.0;
         }
         info!("control panel: panel reset, every tile home");
+        // (The Mouse page waiting for a button stops waiting with it.)
+        crate::mouse::page::left();
     }
 
     /// Advance the field by `dt`; `pointer` is in surface coordinates.

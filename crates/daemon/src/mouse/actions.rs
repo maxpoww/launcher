@@ -51,7 +51,8 @@ pub(crate) enum Family {
 
 pub(crate) const FAMILIES: [(Family, &str); 5] = [
     (Family::Mouse, "Mouse"),
-    (Family::Windows, "Windows"),
+    // (Not "Windows": that is the other system's name in the catalogues.)
+    (Family::Windows, "Windows and desks"),
     (Family::Golem, "Golem"),
     (Family::Keys, "Keys"),
     (Family::Media, "Sound and music"),

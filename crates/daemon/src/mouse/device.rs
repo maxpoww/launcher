@@ -189,7 +189,7 @@ pub(crate) fn start(to_loop: calloop::channel::Sender<waverunner_proto::Command>
         return;
     }
     let spawned = std::thread::Builder::new().name("mouse".into()).spawn(move || {
-        let mut w = Worker { devs: Vec::new(), to_loop, ctl: crate::hypr::ctl_program().map(|p| p.to_string_lossy().into_owned()), learn_until: None };
+        let mut w = Worker { devs: Vec::new(), to_loop, ctl: crate::hypr::ctl_program().map(|p| p.to_string_lossy().into_owned()), learn_until: None, play: None };
         w.run(&rx, &wake2);
     });
     if spawned.is_err() {
@@ -384,6 +384,9 @@ struct Worker {
     to_loop: calloop::channel::Sender<waverunner_proto::Command>,
     ctl: Option<String>,
     learn_until: Option<Instant>,
+    /// A test's stand-in: the choices to use, and the actions done are
+    /// written down instead of run. None in the dock.
+    play: Option<(DeviceChoice, Vec<&'static str>)>,
 }
 
 impl Worker {
@@ -565,7 +568,7 @@ impl Worker {
     /// The owner's choices put on mouse `i`; its node kept open only while
     /// something of it is ours to hear.
     fn apply(&mut self, i: usize) {
-        let choice = GolemSettings::load().mouse.devices.get(&self.devs[i].facts.name).cloned().unwrap_or_default();
+        let choice = self.choice(i);
         let learning = self.learn_until.is_some();
         let dev = &mut self.devs[i];
         if !dev.open() {
@@ -716,10 +719,17 @@ impl Worker {
     }
 
     fn choice(&self, i: usize) -> DeviceChoice {
+        if let Some((c, _)) = &self.play {
+            return c.clone();
+        }
         GolemSettings::load().mouse.devices.get(&self.devs[i].facts.name).cloned().unwrap_or_default()
     }
 
-    fn act(&self, action: &actions::Action) {
+    fn act(&mut self, action: &'static actions::Action) {
+        if let Some((_, done)) = self.play.as_mut() {
+            done.push(action.id);
+            return;
+        }
         match actions::deed(action, self.ctl.as_deref()) {
             Deed::Lua(lua) => {
                 if !crate::hypr::eval_ok(&lua) {
@@ -1141,6 +1151,137 @@ mod tests {
         let at = dev.idx(feature::THUMB_WHEEL).unwrap();
         println!("thumb status {:02x?}", dev.call(at, 1, &[]).map(|r| r[..4].to_vec()));
         println!("every write taken");
+    }
+
+    /// A worker with one made-up mouse (no node: nothing reaches a device)
+    /// that plays `choice` and writes down what it would do.
+    fn played(choice: DeviceChoice) -> Worker {
+        let (to_loop, _) = calloop::channel::channel();
+        let mut index = HashMap::new();
+        index.insert(feature::REPROG_CONTROLS_V4, 13);
+        index.insert(feature::THUMB_WHEEL, 19);
+        let dev = Dev {
+            node: "hidraw-test-none".into(),
+            file: None,
+            device: hidpp::DIRECT,
+            index,
+            controls: Vec::new(),
+            reporting: HashMap::new(),
+            facts: Facts { name: "Test".into(), node: "hidraw-test-none".into(), bluetooth: true, buttons: Vec::new(), dpi: None, wheel: None, thumb: true, haptic: None, force: None },
+            held: Vec::new(),
+            gesture: None,
+            thumb_job: None,
+            thumb_reversed: false,
+            thumb_turned: 0,
+            thumb_step: THUMB_STEP,
+            later: Vec::new(),
+        };
+        Worker { devs: vec![dev], to_loop, ctl: None, learn_until: None, play: Some((choice, Vec::new())) }
+    }
+
+    fn held(w: &mut Worker, cids: &[u16]) {
+        let mut data = vec![0u8; 16];
+        for (k, c) in cids.iter().enumerate() {
+            data[2 * k..2 * k + 2].copy_from_slice(&c.to_be_bytes());
+        }
+        w.event(0, &Report::Event { device: hidpp::DIRECT, index: 13, function: 0, data });
+    }
+
+    fn moved(w: &mut Worker, dx: i16, dy: i16) {
+        let mut data = vec![0u8; 16];
+        data[..2].copy_from_slice(&dx.to_be_bytes());
+        data[2..4].copy_from_slice(&dy.to_be_bytes());
+        w.event(0, &Report::Event { device: hidpp::DIRECT, index: 13, function: 1, data });
+    }
+
+    fn turned(w: &mut Worker, by: i16) {
+        let mut data = vec![0u8; 16];
+        data[..2].copy_from_slice(&by.to_be_bytes());
+        w.event(0, &Report::Event { device: hidpp::DIRECT, index: 19, function: 0, data });
+    }
+
+    fn done(w: &Worker) -> Vec<&'static str> {
+        w.play.as_ref().map(|p| p.1.clone()).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_button_given_an_action_does_it_once_as_pressed() {
+        let mut c = DeviceChoice::default();
+        c.buttons.insert(super::super::cid_key(0x53), "copy".into());
+        let mut w = played(c);
+        held(&mut w, &[0x53]);
+        held(&mut w, &[0x53]); // (the same held again: no second press)
+        held(&mut w, &[]);
+        assert_eq!(done(&w), ["copy"]);
+        // A button with no action given does nothing here.
+        held(&mut w, &[0x56]);
+        held(&mut w, &[]);
+        assert_eq!(done(&w), ["copy"]);
+    }
+
+    #[test]
+    fn a_gesture_does_the_way_it_went_on_release() {
+        let mut c = DeviceChoice::default();
+        c.buttons.insert(super::super::cid_key(0xC3), "gestures".into());
+        let mut w = played(c);
+        held(&mut w, &[0xC3]);
+        moved(&mut w, 50, 4);
+        moved(&mut w, 60, -3);
+        assert!(done(&w).is_empty(), "nothing while held");
+        held(&mut w, &[]);
+        held(&mut w, &[0xC3]);
+        moved(&mut w, 0, -90);
+        held(&mut w, &[]);
+        held(&mut w, &[0xC3]);
+        moved(&mut w, 5, 5);
+        held(&mut w, &[]);
+        assert_eq!(done(&w), ["desk-next", "overview", "overview"]);
+        // The owner's own way, over Golem's.
+        let mut c = DeviceChoice::default();
+        c.buttons.insert(super::super::cid_key(0xC3), "gestures".into());
+        c.gestures.insert("down".into(), "mute".into());
+        let mut w = played(c);
+        held(&mut w, &[0xC3]);
+        moved(&mut w, -10, 200);
+        held(&mut w, &[]);
+        assert_eq!(done(&w), ["mute"]);
+    }
+
+    #[test]
+    fn the_thumb_wheel_steps_its_job_and_keeps_the_rest() {
+        let mut w = played(DeviceChoice::default());
+        w.devs[0].thumb_job = Some("desks".into());
+        turned(&mut w, 40); // two steps of 15, 10 kept
+        turned(&mut w, -30); // -20: one step back, -5 kept
+        assert_eq!(done(&w), ["desk-next", "desk-next", "desk-prev"]);
+        assert_eq!(w.devs[0].thumb_turned, -5);
+        w.devs[0].thumb_reversed = true;
+        w.devs[0].thumb_job = Some("volume".into());
+        turned(&mut w, -25); // reversed: +25 → 20, one step, 5 kept
+        assert_eq!(done(&w), ["desk-next", "desk-next", "desk-prev", "volume-up"]);
+        // Its own sideways scroll is the mouse's: nothing here.
+        w.devs[0].thumb_job = None;
+        turned(&mut w, 100);
+        assert_eq!(done(&w).len(), 4);
+    }
+
+    #[test]
+    fn a_button_pressed_while_the_page_waits_is_told_not_done() {
+        let mut c = DeviceChoice::default();
+        c.buttons.insert(super::super::cid_key(0x1A0), "overview".into());
+        let mut w = played(c);
+        w.learn_until = Some(Instant::now() + LEARN_FOR);
+        SEEN.lock().unwrap().learn = Learn::Waiting;
+        held(&mut w, &[0x1A0]);
+        held(&mut w, &[]);
+        assert_eq!(learning(), Learn::Got(0x1A0));
+        assert!(w.learn_until.is_none());
+        assert!(done(&w).is_empty(), "the page's press runs nothing");
+        learn_seen();
+        assert_eq!(learning(), Learn::Off);
+        // The wait over, the button does its job again.
+        held(&mut w, &[0x1A0]);
+        assert_eq!(done(&w), ["overview"]);
     }
 
     #[test]
