@@ -48,6 +48,20 @@ fn set_open(f: impl FnOnce(&mut Open)) {
 const SPEEDS: [(f64, &str); 5] = [(-0.6, "Slowest"), (-0.3, "Slow"), (0.0, "Normal"), (0.3, "Fast"), (0.6, "Fastest")];
 /// How far a notch scrolls (the compositor's `scroll_factor`).
 const SCROLLS: [(f64, &str); 4] = [(0.5, "Slow"), (1.0, "Normal"), (1.6, "Fast"), (2.5, "Faster")];
+/// The sensor's values the page offers (where the sensor has them).
+const DPI_ROW: [u16; 8] = [400, 800, 1000, 1600, 2400, 3200, 4000, 8000];
+
+/// The row of DPI values: the common ones the sensor has, with the one it
+/// is at put in its place among them.
+fn dpi_row(list: &[u16], now: u16) -> Vec<u16> {
+    let mut row: Vec<u16> = DPI_ROW.iter().copied().filter(|v| list.contains(v)).collect();
+    if !row.contains(&now) {
+        row.push(now);
+        row.sort_unstable();
+    }
+    row
+}
+
 /// The haptics' strengths (the mouse's 0..=100; Logitech's four, and off).
 const STRENGTHS: [(u8, &str); 5] = [(0, "Off"), (15, "Subtle"), (45, "Low"), (60, "Medium"), (100, "High")];
 /// The thumb wheel's jobs.
@@ -146,15 +160,13 @@ fn pointer(view: &mut ControlView, s: &GolemSettings, m: Option<&Facts>) {
         vec![choice_of(tr("Adaptive"), !flat, "adaptive"), choice_of(tr("Flat"), flat, "flat")],
     ));
     if let Some((m, d)) = m.and_then(|m| m.dpi.as_ref().map(|d| (m, d))) {
-        let want = device::choice_of(&m.name).dpi.unwrap_or(d.now);
-        let at = d.list.iter().position(|x| *x >= want).unwrap_or(d.list.len().saturating_sub(1));
-        let level = if d.list.len() > 1 { (at * 100 / (d.list.len() - 1)) as u8 } else { 0 };
-        let made = d.list.iter().position(|x| *x >= d.default).map(|i| i as f32 / (d.list.len().max(2) - 1) as f32);
-        view.groups.push(Group {
-            caption: Some(fill(tr("Sensor · {dpi} DPI"), &[("dpi", &d.list.get(at).copied().unwrap_or(want).to_string())])),
-            mark: made,
-            ..slider_of("mouse-dpi", level)
-        });
+        // A ROW OF THE COMMON VALUES (Max, 2026-12-03: "make the DPI a row
+        // of common values"; a slider of 21 stops over 157 values jumped
+        // ~400 a step): those the sensor has, and the one it is at if it is
+        // none of them.
+        let now = device::choice_of(&m.name).dpi.filter(|v| d.list.contains(v)).unwrap_or(d.now);
+        let words = dpi_row(&d.list, now).into_iter().map(|v| choice_of(v.to_string(), v == now, v.to_string())).collect();
+        view.groups.push(row("Sensor DPI", "mouse-dpi", words));
     }
     view.groups.push(on_off_of(Some("Left-handed"), "left-handed", s.left_handed.unwrap_or(false)));
     view.groups.push(crate::input_page::cursor_group(s));
@@ -332,11 +344,11 @@ pub(crate) fn apply(key: &str, value: &str) -> bool {
             }
         }
         "mouse-dpi" => {
-            let (Some(m), Ok(level)) = (the_mouse(), value.parse::<usize>()) else { return true };
-            let Some(d) = m.dpi else { return true };
-            let at = (level.min(100) * (d.list.len().saturating_sub(1)) + 50) / 100;
-            if let Some(dpi) = d.list.get(at).copied() {
-                device::change(&m.name, |c| c.dpi = (dpi != d.default).then_some(dpi));
+            let (Some(m), Ok(dpi)) = (the_mouse(), value.parse::<u16>()) else { return true };
+            // (Kept even when it is the sensor's own: an absent value would
+            // leave the mouse where it was until it next connects.)
+            if m.dpi.is_some_and(|d| d.list.contains(&dpi)) {
+                device::change(&m.name, |c| c.dpi = Some(dpi));
             }
         }
         "mouse-wheel" if matches!(value, "smart" | "ratchet" | "free") => {
@@ -441,7 +453,7 @@ pub(crate) fn apply(key: &str, value: &str) -> bool {
             let (Some(m), Ok(level)) = (the_mouse(), value.parse::<u32>()) else { return true };
             let Some(f) = m.force else { return true };
             let v = f.min + (u32::from(f.max - f.min) * level.min(100) / 100) as u16;
-            device::change(&m.name, |c| c.force = (v != f.default).then_some(v));
+            device::change(&m.name, |c| c.force = Some(v));
         }
         "mouse-feel" => device::ask(Ask::Feel),
         _ => return false,
@@ -455,6 +467,16 @@ mod tests {
 
     fn button(cid: u16, divertable: bool, gestures: bool, remaps: &[u16]) -> device::Button {
         device::Button { cid, name: "x".into(), divertable, gestures, remaps: remaps.to_vec() }
+    }
+
+    #[test]
+    fn the_dpi_row_is_the_common_values_the_sensor_has() {
+        let mx4: Vec<u16> = (200..=8000).step_by(50).collect();
+        assert_eq!(dpi_row(&mx4, 1000), DPI_ROW.to_vec());
+        // A value picked elsewhere stands in its place among them.
+        assert_eq!(dpi_row(&mx4, 1250), vec![400, 800, 1000, 1250, 1600, 2400, 3200, 4000, 8000]);
+        // A sensor with fewer: only what it has.
+        assert_eq!(dpi_row(&[400, 800, 1600, 3200], 800), vec![400, 800, 1600, 3200]);
     }
 
     #[test]
