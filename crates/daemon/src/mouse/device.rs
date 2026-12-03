@@ -1087,6 +1087,62 @@ mod tests {
         }
     }
 
+    /// Every write the page makes, on the real mouse, each with the value
+    /// it already holds (nothing changes in the hand), read back: the byte
+    /// layouts proved. The haptic panel is diverted for a moment and given
+    /// back. `cargo test -p waverunner-daemon -- --ignored a_real_mouse_takes --nocapture`.
+    #[test]
+    #[ignore]
+    fn a_real_mouse_takes_its_writes() {
+        let Some((node, bus, _, name)) = logitech_nodes().into_iter().next() else { return };
+        let mut dev = Dev {
+            node: node.clone(),
+            file: Some(open_node(&node).unwrap()),
+            device: hidpp::DIRECT,
+            index: HashMap::new(),
+            controls: Vec::new(),
+            reporting: HashMap::new(),
+            facts: Facts { name, node, bluetooth: bus == 5, buttons: Vec::new(), dpi: None, wheel: None, thumb: false, haptic: None, force: None },
+            held: Vec::new(),
+            gesture: None,
+            thumb_job: None,
+            thumb_reversed: false,
+            thumb_turned: 0,
+            thumb_step: THUMB_STEP,
+            later: Vec::new(),
+        };
+        assert!(probe(&mut dev));
+        let at = dev.idx(feature::REPROG_CONTROLS_V4).unwrap();
+        let read = |dev: &mut Dev| dev.call(at, 2, &[0x01, 0xA0]).and_then(|d| hidpp::reporting(&d));
+        assert!(dev.call(at, 3, &hidpp::set_reporting_params(0x1A0, true, false, 0)).is_some());
+        println!("panel diverted: {:?}", read(&mut dev));
+        assert_eq!(read(&mut dev), Some((true, false, 0)));
+        assert!(dev.call(at, 3, &hidpp::set_reporting_params(0x1A0, false, false, 0)).is_some());
+        println!("panel given back: {:?}", read(&mut dev));
+        assert_eq!(read(&mut dev), Some((false, false, 0)));
+        let d = dev.facts.dpi.clone().unwrap();
+        let at = dev.idx(feature::ADJUSTABLE_DPI).unwrap();
+        assert!(dev.call(at, 3, &hidpp::set_dpi_params(d.now)).is_some());
+        assert_eq!(dev.call(at, 2, &[0]).and_then(|r| hidpp::dpi_now(&r)).map(|r| r.0), Some(d.now));
+        let w = dev.facts.wheel.clone().unwrap();
+        let at = dev.idx(feature::SMART_SHIFT_ENHANCED).unwrap();
+        assert!(dev.call(at, 2, &hidpp::set_wheel_params(w.wheel, w.torque)).is_some());
+        let back = dev.call(at, 1, &[]).and_then(|r| hidpp::wheel_mode(&r));
+        println!("wheel {:?} → {back:?}", (w.wheel, w.torque));
+        assert_eq!(back, Some((w.wheel, w.torque)));
+        let h = dev.facts.haptic.clone().unwrap();
+        let at = dev.idx(feature::HAPTIC).unwrap();
+        assert!(dev.call(at, hidpp::HAPTIC_SET, &hidpp::set_haptic_params(h.level)).is_some());
+        assert_eq!(dev.call(at, hidpp::HAPTIC_GET, &[]).and_then(|r| hidpp::haptic_level(&r)), Some(h.level));
+        let f = dev.facts.force.unwrap();
+        let at = dev.idx(feature::FORCE_BUTTON).unwrap();
+        assert!(dev.call(at, 3, &hidpp::set_force_params(0, f.now)).is_some());
+        assert_eq!(dev.call(at, 2, &[0]).and_then(|r| hidpp::force_now(&r)), Some(f.now));
+        let at = dev.idx(feature::THUMB_WHEEL).unwrap();
+        println!("thumb status {:02x?}", dev.call(at, 1, &[]).map(|r| r[..4].to_vec()));
+        println!("every write taken");
+    }
+
     #[test]
     fn the_wheels_choice_reads() {
         let mut c = DeviceChoice::default();
