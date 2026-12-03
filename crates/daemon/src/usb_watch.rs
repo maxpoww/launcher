@@ -15,8 +15,16 @@ use tracing::{debug, warn};
 
 type Listener = Box<dyn FnMut() -> bool + Send>;
 
+/// What a listener wants to hear of: USB devices, or HID raw nodes (a
+/// mouse on Bluetooth is a `hidraw` node with no USB under it, 2026-12-03).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Usb,
+    Hidraw,
+}
+
 /// Who wants to know. A listener answers whether it still does.
-static LISTENERS: Mutex<Vec<Listener>> = Mutex::new(Vec::new());
+static LISTENERS: Mutex<Vec<(Kind, Listener)>> = Mutex::new(Vec::new());
 /// The socket's thread started, and whether it stands.
 static STARTED: Mutex<Option<bool>> = Mutex::new(None);
 
@@ -24,10 +32,20 @@ static STARTED: Mutex<Option<bool>> = Mutex::new(None);
 /// time a USB device or interface comes or goes. False: nobody will be told
 /// here; the caller keeps looking by itself.
 pub(crate) fn listen(told: impl FnMut() -> bool + Send + 'static) -> bool {
+    listen_for(Kind::Usb, Box::new(told))
+}
+
+/// [`listen`] for HID raw nodes coming and going (`/dev/hidraw*`: the
+/// mouse's worker, `mouse/`).
+pub(crate) fn listen_hidraw(told: impl FnMut() -> bool + Send + 'static) -> bool {
+    listen_for(Kind::Hidraw, Box::new(told))
+}
+
+fn listen_for(kind: Kind, told: Listener) -> bool {
     let mut started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
     let stands = *started.get_or_insert_with(start);
     if stands {
-        LISTENERS.lock().unwrap_or_else(|e| e.into_inner()).push(Box::new(told));
+        LISTENERS.lock().unwrap_or_else(|e| e.into_inner()).push((kind, told));
     }
     stands
 }
@@ -35,8 +53,17 @@ pub(crate) fn listen(told: impl FnMut() -> bool + Send + 'static) -> bool {
 /// Whether a kernel event is a USB device or interface coming or going
 /// (`add@/devices/…\0ACTION=add\0…SUBSYSTEM=usb\0…`).
 fn is_usb_change(event: &[u8]) -> bool {
+    is_change_of(event, b"SUBSYSTEM=usb")
+}
+
+/// Whether a kernel event is a HID raw node coming or going.
+fn is_hidraw_change(event: &[u8]) -> bool {
+    is_change_of(event, b"SUBSYSTEM=hidraw")
+}
+
+fn is_change_of(event: &[u8], subsystem: &[u8]) -> bool {
     let coming_or_going = [&b"add@"[..], b"remove@", b"bind@", b"unbind@"].iter().any(|a| event.starts_with(a));
-    coming_or_going && event.split(|b| *b == 0).any(|field| field == b"SUBSYSTEM=usb")
+    coming_or_going && event.split(|b| *b == 0).any(|field| field == subsystem)
 }
 
 fn start() -> bool {
@@ -50,22 +77,30 @@ fn start() -> bool {
         loop {
             // SAFETY: the buffer is ours and as long as we say.
             let n = unsafe { libc::recv(socket.as_raw_fd(), event.as_mut_ptr().cast(), event.len(), 0) };
-            let usb = if n < 0 {
+            let (usb, hidraw) = if n < 0 {
                 match std::io::Error::last_os_error().raw_os_error() {
                     Some(libc::EINTR) => continue,
                     // Its queue overflowed: something happened, and it may be this.
-                    Some(libc::ENOBUFS) => true,
+                    Some(libc::ENOBUFS) => (true, true),
                     _ => {
                         warn!("usb: the uevent socket ended; the workers' slow looks remain");
                         return;
                     }
                 }
             } else {
-                is_usb_change(&event[..n as usize])
+                let event = &event[..n as usize];
+                (is_usb_change(event), is_hidraw_change(event))
             };
-            if usb {
-                debug!("usb: the kernel says a device came or went");
-                LISTENERS.lock().unwrap_or_else(|e| e.into_inner()).retain_mut(|told| told());
+            if usb || hidraw {
+                debug!("usb: the kernel says a device came or went (usb {usb}, hidraw {hidraw})");
+                LISTENERS
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .retain_mut(|(kind, told)| match kind {
+                        Kind::Usb if !usb => true,
+                        Kind::Hidraw if !hidraw => true,
+                        _ => told(),
+                    });
             }
         }
     });
@@ -112,5 +147,14 @@ mod tests {
         // Not fooled by a field that only begins or holds the same words.
         assert!(!is_usb_change(b"add@/devices/x\0ACTION=add\0SUBSYSTEM=usbmisc\0"));
         assert!(!is_usb_change(b"add@/devices/SUBSYSTEM=usb\0ACTION=add\0SUBSYSTEM=block\0"));
+    }
+
+    #[test]
+    fn a_hid_raw_node_coming_or_going_counts_for_its_own() {
+        let bt = b"add@/devices/virtual/misc/uhid/0005:046D:B042.0005/hidraw/hidraw3\0ACTION=add\0SUBSYSTEM=hidraw\0";
+        assert!(is_hidraw_change(bt));
+        assert!(!is_usb_change(bt));
+        assert!(is_hidraw_change(b"remove@/x/hidraw/hidraw3\0ACTION=remove\0SUBSYSTEM=hidraw\0"));
+        assert!(!is_hidraw_change(b"change@/x/hidraw/hidraw3\0ACTION=change\0SUBSYSTEM=hidraw\0"));
     }
 }

@@ -783,7 +783,8 @@ pub(crate) fn is_control(label: &str) -> bool {
             | "AI"
             | "Rounded corners"
             | "Your account"
-            | "Mouse and touchpad"
+            | "Touchpad"
+            | "Mouse"
             | "Accessibility"
             | "Startup apps"
             | "Lock screen"
@@ -943,6 +944,11 @@ fn line(text: String) -> Group {
 /// A slider's stops, and where the palette AS MADE sits on it.
 pub(crate) const SLIDER_STEP: u8 = 5;
 const MADE: u8 = 50;
+
+/// [`slider`], for the pages built in their own modules.
+pub(crate) fn slider_of(key: &'static str, level: u8) -> Group {
+    slider(key, level)
+}
 
 /// A slider from 0 to 100, the stop nearest `level` lit.
 fn slider(key: &'static str, level: u8) -> Group {
@@ -2906,7 +2912,8 @@ pub(crate) fn read(label: &'static str, ui: &UiFacts, zone: &mut ZonePick) -> Co
             }
             None => view.subtitle = tr("This computer has one power mode.").to_owned(),
         },
-        "Mouse and touchpad" => crate::input_page::mouse_view(&mut view),
+        "Touchpad" => crate::input_page::mouse_view(&mut view),
+        "Mouse" => crate::mouse::page::view(&mut view),
         "Accessibility" => crate::access_page::view(&mut view),
         "Lock screen" => crate::idle_page::lock_view(&mut view),
         "Sleep" => crate::idle_page::sleep_view(&mut view),
@@ -3565,7 +3572,8 @@ pub(crate) fn apply(key: &str, value: &str, zone: &mut ZonePick) -> Applied {
                 }
             }
         }
-        k if crate::input_page::apply(k, value)
+        k if crate::mouse::page::apply(k, value)
+            || crate::input_page::apply(k, value)
             || crate::access_page::apply(k, value)
             || crate::idle_page::apply(k, value)
             || crate::startup_page::apply(k, value)

@@ -75,7 +75,8 @@ fn right_click_group(s: &GolemSettings) -> Group {
 /// in later, a second one or one renamed by its plug order ran at the
 /// touchpad's speed while the page showed the mouse's).
 pub(crate) fn remember_mice() {
-    if GolemSettings::load().mouse_speed.is_none() {
+    let s = GolemSettings::load();
+    if s.mouse_speed.is_none() && !s.mouse.has_compositor_part() {
         return;
     }
     let (mice, pads) = crate::hypr::pointers();
@@ -89,7 +90,7 @@ pub(crate) fn remember_mice() {
 /// `seen` added to `kept`, the oldest going past [`MICE_KEPT`]; a kept name
 /// that is a touchpad now (by its name, or among `pads`) is let go. True
 /// when the list changed.
-fn add_mice(kept: &mut Vec<String>, seen: &[String], pads: &[String]) -> bool {
+pub(crate) fn add_mice(kept: &mut Vec<String>, seen: &[String], pads: &[String]) -> bool {
     let before = kept.clone();
     kept.retain(|n| !crate::hypr::touchpad_name(n) && !pads.contains(n));
     for name in seen {
@@ -103,15 +104,12 @@ fn add_mice(kept: &mut Vec<String>, seen: &[String], pads: &[String]) -> bool {
     *kept != before
 }
 
-/// Controls → Mouse and touchpad.
+/// Controls → Touchpad (the mouse has a page of its own since 2026-12-03:
+/// `mouse/page.rs`).
 pub(crate) fn mouse_view(view: &mut ControlView) {
     let s = GolemSettings::load();
-    let mice = crate::hypr::mouse_names();
-    view.subtitle = tr(if mice.is_empty() { "The touchpad. A mouse gets its own speed when it is plugged in." } else { "The touchpad, and the mouse." }).to_owned();
+    view.subtitle = tr("The touchpad. The mouse has a page of its own.").to_owned();
     view.groups.push(speed_group("Touchpad speed", "speed", s.pointer_speed.unwrap_or(0.0)));
-    if !mice.is_empty() {
-        view.groups.push(speed_group("Mouse speed", "mouse-speed", s.mouse_speed.unwrap_or(0.0)));
-    }
     view.groups.push(on_off_of(Some("Tap to click"), "tap", s.tap_to_click.unwrap_or(true)));
     view.groups.push(right_click_group(&s));
     view.groups.push(on_off_of(Some("Natural scrolling"), "natural", s.natural_scroll.unwrap_or(true)));

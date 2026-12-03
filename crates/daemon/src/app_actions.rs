@@ -120,6 +120,9 @@ const CTL_LAUNCHER: &str = r##"<rect x="1.8" y="10.4" width="12.4" height="3.4" 
 const CTL_MONITORS: &str = r#"<rect x="1.6" y="3.2" width="8" height="6" rx="1"/><path d="M9.6 5.4h3.6a1.2 1.2 0 0 1 1.2 1.2v4.2a1.2 1.2 0 0 1-1.2 1.2H8.4a1.2 1.2 0 0 1-1.2-1.2V9.2M5.6 9.2v2.4M3.6 11.6h4"/>"#;
 const CTL_POWER: &str = r#"<path d="M8.8 1.8 3.4 8.8h4.2l-.8 5.4 5.4-7H8z"/>"#;
 const CTL_MOUSE: &str = r#"<rect x="4.6" y="1.8" width="6.8" height="12.4" rx="3.4"/><path d="M8 1.8v4M4.6 5.8h6.8"/>"#;
+// The touchpad (Controls → Touchpad): its pad, the line of its click and
+// the split between the two buttons.
+const CTL_TOUCHPAD: &str = r#"<rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.8"/><path d="M1.8 10h12.4M8 10v3.2"/>"#;
 const CTL_SHORTCUTS: &str = r#"<rect x="1.8" y="4.4" width="12.4" height="7.4" rx="1.6"/><path d="M4.8 7.2h6.4M4.8 9.4h2.4"/>"#;
 const CTL_ACCESS: &str = r##"<circle cx="8" cy="8" r="6.2"/><circle cx="8" cy="4.9" r=".9" fill="#fff" stroke="none"/><path d="M4.9 6.8l3.1.7 3.1-.7M8 7.5v2.5l-1.5 2.7M8 10l1.5 2.7"/>"##;
 const CTL_SLEEP: &str = r#"<path d="M1.8 13.6h4.4l-4.4-4.8h4.4"/><path d="M8 7h6l-6-5h6"/>"#;
@@ -204,6 +207,7 @@ const SYMBOLS: &[(&str, Symbol)] = &[
     ("ctl-keyboard", Symbol::Glyph("keyboard")),
     ("ctl-power", Symbol::Lines(CTL_POWER)),
     ("ctl-mouse", Symbol::Lines(CTL_MOUSE)),
+    ("ctl-touchpad", Symbol::Lines(CTL_TOUCHPAD)),
     ("ctl-shortcuts", Symbol::Lines(CTL_SHORTCUTS)),
     ("ctl-access", Symbol::Lines(CTL_ACCESS)),
     ("ctl-lock", Symbol::Glyph("lock")),

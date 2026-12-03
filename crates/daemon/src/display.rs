@@ -493,6 +493,11 @@ pub(crate) struct GolemSettings {
     pub mouse_speed: Option<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mouse_names: Vec<String>,
+    /// THE MOUSE'S OWN PAGE (Controls → Mouse, 2026-12-03, `mouse/`): the
+    /// wheel's direction and speed and the acceleration (the compositor's,
+    /// for the mice by name), and each model's own choices (its protocol's).
+    #[serde(default, skip_serializing_if = "crate::mouse::MouseChoice::is_default")]
+    pub mouse: crate::mouse::MouseChoice,
     /// THE KEYS: how often a held key repeats (a second) and after how long
     /// (ms).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -769,9 +774,26 @@ impl GolemSettings {
         if let Some(on) = self.typing_stills_touchpad {
             lines.push(format!("hl.config({{ [\"input.touchpad.disable_while_typing\"] = {on} }})"));
         }
-        if let Some(speed) = self.mouse_speed.filter(|s| (-1.0..=1.0).contains(s)) {
+        // The mice by name, everything of theirs in one call (2026-12-03:
+        // the wheel's direction and speed and the acceleration joined the
+        // speed; the compositor takes them all per device).
+        let speed = self.mouse_speed.filter(|s| (-1.0..=1.0).contains(s));
+        let mut theirs = Vec::new();
+        if let Some(speed) = speed {
+            theirs.push(format!("sensitivity = {speed}"));
+        }
+        if let Some(on) = self.mouse.natural {
+            theirs.push(format!("natural_scroll = {on}"));
+        }
+        if let Some(f) = self.mouse.scroll.filter(|f| (0.1..=10.0).contains(f)) {
+            theirs.push(format!("scroll_factor = {f}"));
+        }
+        if let Some(a) = self.mouse.accel.as_deref().filter(|a| matches!(*a, "flat" | "adaptive")) {
+            theirs.push(format!("accel_profile = \"{a}\""));
+        }
+        if !theirs.is_empty() {
             for name in self.mouse_names.iter().filter(|n| !n.is_empty() && n.len() <= 120) {
-                lines.push(format!("hl.device({{ name = {}, sensitivity = {speed} }})", lua_quote(name)));
+                lines.push(format!("hl.device({{ name = {}, {} }})", lua_quote(name), theirs.join(", ")));
             }
         }
         // The delay rides with the rate in ONE call (2026-11-09): the

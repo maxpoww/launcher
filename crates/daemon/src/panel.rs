@@ -56,7 +56,7 @@ type Item = (&'static str, u8, &'static str);
 /// The settings in the order they stand on the grid — kin beside kin: how
 /// Golem looks, the screen and the sound, the connections, power, the
 /// owner's security, the keys and the system. Fixed: use moves nothing.
-const SETTINGS: [Item; 45] = [
+const SETTINGS: [Item; 46] = [
     // (name, kin, search keywords: what else people call it or look for
     // it by).
     // How Golem looks.
@@ -119,7 +119,13 @@ const SETTINGS: [Item; 45] = [
     ("AI", 4, "ai artificial intelligence ask question answer model local llm chat help golem"),
     // The keys and the system.
     ("Keyboard layout", 5, "input language typing keys layouts switch repeat delay caps lock compose"),
-    ("Mouse and touchpad", 5, "trackpad mouse pointer cursor speed tap click right click left handed scrolling natural size"),
+    // THE MOUSE (Max, 2026-12-03, a new MX Master 4: "i want a Controls of
+    // mouse"; `mouse/`): a page of its own — speed, acceleration, the wheel,
+    // and on a mouse that speaks Logitech's protocol its DPI, SmartShift,
+    // thumb wheel, a job for every button and its haptics. The touchpad
+    // keeps the rest of what was "Mouse and touchpad".
+    ("Mouse", 5, "mouse pointer cursor speed dpi sensor acceleration buttons button gesture gestures wheel smartshift scroll scrolling thumb haptic haptics logitech mx master left handed size"),
+    ("Touchpad", 5, "trackpad touchpad pointer cursor speed tap click right click two fingers corner left handed scrolling natural typing size"),
     ("Natural scrolling", 5, "touchpad trackpad mouse scroll direction"),
     ("Shortcuts", 5, "keyboard shortcuts keys hotkeys super combinations binds"),
     ("Accessibility", 5, "accessibility text size bigger larger magnifier zoom reduce motion animations contrast pointer cursor screen reader"),
@@ -175,10 +181,10 @@ pub(crate) fn setting_named(name: &str) -> Option<&'static str> {
     if flat(name) == "darkmode" {
         return Some("Colours");
     }
-    // (Touchpad speed was a page of its own until 2026-11-06: the mouse and
-    // touchpad have one page now.)
-    if flat(name) == "touchpadspeed" {
-        return Some("Mouse and touchpad");
+    // (Touchpad speed was a page of its own until 2026-11-06, and the
+    // touchpad shared "Mouse and touchpad" with the mouse until 2026-12-03.)
+    if matches!(flat(name).as_str(), "touchpadspeed" | "mouseandtouchpad") {
+        return Some("Touchpad");
     }
     SETTINGS.iter().map(|s| s.0).find(|label| flat(label) == flat(name))
 }
@@ -465,7 +471,8 @@ fn symbol_of(label: &str) -> &'static str {
         "Keyboard layout" => "ctl-keyboard",
         "Power mode" => "ctl-power",
         "Your account" => "person",
-        "Mouse and touchpad" => "ctl-mouse",
+        "Mouse" => "ctl-mouse",
+        "Touchpad" => "ctl-touchpad",
         "Shortcuts" => "ctl-shortcuts",
         "Screenshots" => "camera",
         "Accessibility" => "ctl-access",
@@ -6380,7 +6387,7 @@ mod tests {
         // ones have their two lines too.
         let room = g.cell_w - 12.0;
         assert!(p.pills.iter().all(|q| crate::options::est_text_w(&q.one, content::LABEL_FONT_PX) <= room + 0.5));
-        let long = p.pills.iter().find(|q| q.label == "Mouse and touchpad").unwrap();
+        let long = p.pills.iter().find(|q| q.label == "About StandardOS").unwrap();
         assert!(long.one.ends_with('…') && long.two.is_some(), "{:?} / {:?}", long.one, long.two);
     }
 

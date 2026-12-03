@@ -57,6 +57,7 @@ mod shots_page;
 mod corners;
 mod title_bars;
 mod input_page;
+mod mouse;
 mod access_page;
 mod idle_page;
 mod phone_unlock;
@@ -1524,6 +1525,23 @@ fn main() -> anyhow::Result<()> {
             }
         }) {
             warn!("cannot hear about plugged-in drives: {e}");
+        }
+    }
+
+    // THE MOUSE'S OWN PROTOCOL (`mouse/`): a Logitech mouse's choices put on
+    // it as it comes, its diverted buttons heard; the dock's own verbs a
+    // button runs come here. Never in a test rig (the mouse there is the
+    // REAL one: its buttons would be diverted to the rig's dock) unless
+    // asked with GOLEM_RIG_MOUSE.
+    if std::env::var_os("GOLEM_RIG").is_none() || std::env::var_os("GOLEM_RIG_MOUSE").is_some() {
+        let (mouse_tx, mouse_rx) = calloop::channel::channel::<Command>();
+        mouse::device::start(mouse_tx);
+        if let Err(e) = event_loop.handle().insert_source(mouse_rx, |event, _, app: &mut App| {
+            if let calloop::channel::Event::Msg(command) = event {
+                app.handle_command(command);
+            }
+        }) {
+            warn!("the mouse's buttons cannot reach the dock: {e}");
         }
     }
 
