@@ -1140,6 +1140,7 @@ mod tests {
             twin: false,
             mirror: false,
             vrr_capable: None,
+            hdr_capable: None,
         }
     }
 

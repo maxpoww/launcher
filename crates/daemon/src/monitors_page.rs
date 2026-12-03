@@ -92,6 +92,12 @@ pub(crate) struct MonitorsChoice {
     /// the rate on the battery.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub refresh: crate::refresh::Refresh,
+    /// HDR, by selector, for a screen that has it (the page's HDR row):
+    /// absent = the system's default, which is on (Standard's Hyprland,
+    /// hyprland-hdr-default.patch: HDR and 10-bit wherever the screen takes
+    /// them, its own peak as everyday white). Off = sRGB, as before HDR.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub hdr: BTreeMap<String, bool>,
     /// THE ARRANGEMENT OF EACH SET OF SCREENS (the plan's F11.4): the places
     /// as they were last kept with exactly these screens connected, by the
     /// set ([`set_key`]) then by selector. `places` is one drawing for every
@@ -495,6 +501,9 @@ pub(crate) struct PageScreen {
     pub focused: bool,
     /// It shows another screen (Mirror).
     pub mirror: bool,
+    /// It can show HDR (the compositor says so): whether it does. `None`:
+    /// it cannot, or the compositor does not say.
+    pub hdr: Option<bool>,
 }
 
 impl PageScreen {
@@ -553,6 +562,7 @@ pub(crate) fn page_screens(screens: &[Monitor], choice: &MonitorsChoice) -> Vec<
             let mut rates: Vec<f64> = m.modes.iter().filter(|x| (x.w, x.h) == mode).map(|x| x.hz).collect();
             rates.sort_by(f64::total_cmp);
             rates.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+            let hdr = (m.hdr_capable == Some(true)).then(|| choice.hdr.get(&sel).copied().unwrap_or(true));
             PageScreen {
                 dynamic: crate::refresh::can_dynamic(&m.name, m.vrr_capable),
                 hz: m.mode.hz,
@@ -572,6 +582,7 @@ pub(crate) fn page_screens(screens: &[Monitor], choice: &MonitorsChoice) -> Vec<
                 stops,
                 focused: m.focused,
                 mirror: m.mirror,
+                hdr,
             }
         })
         .collect();
@@ -867,6 +878,12 @@ pub(crate) fn view(view: &mut ControlView) {
     if !p.mirror {
         view.groups.push(Group { labelled: true, ..crate::controls::group_of(Some("Scale"), "monitors-scale", stops) });
     }
+    // HDR, where the screen has it: on by default (the system's), its own
+    // peak as everyday white; off = sRGB, as before. (Not on a mirror: a rule
+    // put on it ends the mirror.)
+    if let (Some(on), false) = (p.hdr, p.mirror) {
+        view.groups.push(Group { labelled: true, ..crate::controls::on_off_of(Some("HDR"), "monitors-hdr", on) });
+    }
     if many {
         view.groups.push(words("Screens", "monitors-screens", &SCREENS, saved.screens.as_deref().unwrap_or("extend")));
         if !mirrored {
@@ -896,7 +913,7 @@ impl App {
         let mut arranged = false;
         // RESOLUTION AND SCALE are the picked screen's own, applied live
         // (the display settings' way: tried and kept, or under a dissolve).
-        if matches!(key, "monitors-mode" | "monitors-scale" | "monitors-rate" | "monitors-battery") {
+        if matches!(key, "monitors-mode" | "monitors-scale" | "monitors-rate" | "monitors-battery" | "monitors-hdr") {
             let saved = GolemSettings::load().monitors;
             let screens = page_screens(&crate::display::monitors_shown(), &saved);
             let Some(sel) = picked(&screens, &saved).map(|p| p.sel.clone()) else { return };
@@ -907,6 +924,10 @@ impl App {
             }
             if key == "monitors-battery" {
                 self.refresh_pick_battery(&sel, value);
+                return;
+            }
+            if key == "monitors-hdr" {
+                self.display_pick_hdr(&sel, value == "on");
                 return;
             }
             if key == "monitors-mode" {
@@ -1626,6 +1647,7 @@ mod tests {
             dynamic: false,
             focused: false,
             mirror: false,
+            hdr: None,
         }
     }
 
@@ -1828,6 +1850,7 @@ mod tests {
             twin: false,
             mirror: false,
             vrr_capable: None,
+            hdr_capable: None,
         };
         assert_eq!(real_mm(&m, (1920.0, 1080.0)), (530.0, 300.0), "a 24-inch says so");
         let guess = (1920.0 * 25.4 / 96.0, 1080.0 * 25.4 / 96.0);
@@ -1853,6 +1876,7 @@ mod tests {
             twin: false,
             mirror,
             vrr_capable: None,
+            hdr_capable: None,
         };
         // Two monitors, no built-in: the mirror stands at the main one's corner.
         let s = [screen("DP-2", "Dell U2720Q", (0.0, 0.0), true), screen("DP-1", "LG 27UL850", (0.0, 0.0), false)];

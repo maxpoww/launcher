@@ -134,6 +134,9 @@ pub(crate) struct Monitor {
     /// Whether it can do adaptive sync, as the compositor says (Golem's
     /// Hyprland: `vrrCapable`, the kernel's word); `None`: it does not say.
     pub vrr_capable: Option<bool>,
+    /// Whether it can show HDR, as the compositor says (Golem's Hyprland:
+    /// `hdrCapable`, from its EDID); `None`: it does not say.
+    pub hdr_capable: Option<bool>,
 }
 
 impl Monitor {
@@ -214,6 +217,7 @@ pub(crate) fn parse_monitors(json: &serde_json::Value) -> Vec<Monitor> {
                 twin: false,
                 mirror: m["mirrorOf"].as_str().is_some_and(|of| of != "none"),
                 vrr_capable: m["vrrCapable"].as_bool(),
+                hdr_capable: m["hdrCapable"].as_bool(),
             })
         })
         .collect();
@@ -705,7 +709,8 @@ impl GolemSettings {
             // (The file's own choices, not the ones on disk: it is being
             // written from them.)
             let vrr = crate::refresh::vrr_of(&self.monitors.refresh, selector);
-            match monitor_rule_vrr(selector, choice, vrr).and_then(|rule| with_mirror(rule, mirror)) {
+            let hdr = self.monitors.hdr.get(selector).copied();
+            match monitor_rule_vrr(selector, choice, vrr, hdr).and_then(|rule| with_mirror(rule, mirror)) {
                 Some(rule) => {
                     out.push_str(&rule);
                     out.push('\n');
@@ -997,7 +1002,24 @@ fn valid_position(text: &str) -> bool {
 /// starts from the compositor's blank rule (1280×720 at 0,0), not from the
 /// one it overrides.
 fn monitor_rule(selector: &str, choice: &DisplayChoice) -> Option<String> {
-    monitor_rule_vrr(selector, choice, live_vrr(selector))
+    monitor_rule_vrr(selector, choice, live_vrr(selector), live_hdr(selector))
+}
+
+/// The screen's HDR as the Monitors page has it (`None`: the system's
+/// default), for a rule put on the screen now. As [`live_vrr`], a rule under
+/// a connector is the screen's all the same.
+fn live_hdr(selector: &str) -> Option<bool> {
+    if cfg!(test) {
+        return None;
+    }
+    let hdr = GolemSettings::load().monitors.hdr;
+    if hdr.is_empty() {
+        return None;
+    }
+    hdr.get(selector).copied().or_else(|| {
+        let m = monitors().into_iter().find(|m| m.name == selector)?;
+        hdr.get(&m.selector()).copied()
+    })
 }
 
 /// The screen's adaptive sync as its Refresh rate row has it (`refresh.rs`),
@@ -1020,8 +1042,10 @@ fn live_vrr(selector: &str) -> Option<u8> {
 
 /// [`monitor_rule`] with the screen's adaptive sync said (`vrr`: 1 on the
 /// desktop too — Dynamic —, 2 for a fullscreen window only) or left to the
-/// system's default.
-fn monitor_rule_vrr(selector: &str, choice: &DisplayChoice, vrr: Option<u8>) -> Option<String> {
+/// system's default, and its HDR (`cm`: "hdr" or "srgb") said when the
+/// Monitors page set it. (Said both ways: a rule given live keeps what it
+/// does not say, so HDR turned back on must say so.)
+fn monitor_rule_vrr(selector: &str, choice: &DisplayChoice, vrr: Option<u8>, hdr: Option<bool>) -> Option<String> {
     let mode = Mode::parse(&choice.mode)?;
     let scale = choice.scale;
     if selector.is_empty() || !(SCALE_RANGE.0..=SCALE_RANGE.1).contains(&scale) {
@@ -1043,8 +1067,13 @@ fn monitor_rule_vrr(selector: &str, choice: &DisplayChoice, vrr: Option<u8>) -> 
         Some(_) => return None,
         None => String::new(),
     };
+    let cm = match hdr {
+        Some(true) => ", cm = \"hdr\"",
+        Some(false) => ", cm = \"srgb\"",
+        None => "",
+    };
     Some(format!(
-        "hl.monitor({{ output = {}, mode = \"{}\", position = \"{position}\", scale = {scale}{transform}{vrr} }})",
+        "hl.monitor({{ output = {}, mode = \"{}\", position = \"{position}\", scale = {scale}{transform}{vrr}{cm} }})",
         lua_quote(selector),
         mode.rule(),
     ))
@@ -1688,6 +1717,31 @@ impl App {
         self.display_changed();
     }
 
+    /// A pick of the Monitors page's HDR row on screen `sel`: saved, and put
+    /// on the screen at once with the rest of its rule. A screen with no rule
+    /// of its own gets one where it stands (settings.lua says HDR in it).
+    pub(crate) fn display_pick_hdr(&mut self, sel: &str, on: bool) {
+        let Some(m) = self.display_target_of(Some(sel)) else {
+            return;
+        };
+        let sel = m.selector();
+        info!("monitors: HDR {} on {}", if on { "on" } else { "off" }, m.name);
+        let here = DisplayChoice {
+            mode: m.mode.rule(),
+            scale: m.scale,
+            position: Some(format!("{}x{}", m.pos.0.round() as i64, m.pos.1.round() as i64)),
+            transform: (m.transform != 0).then_some(m.transform),
+        };
+        let choice = GolemSettings::change(|store| {
+            store.monitors.hdr.insert(sel.clone(), on);
+            let choice = store.displays.entry(sel.clone()).or_insert(here).clone();
+            store.save();
+            choice
+        });
+        apply(&sel, &choice);
+        self.display_changed();
+    }
+
     /// A pick of the On battery row on screen `sel`: a rate, or `same`.
     pub(crate) fn refresh_pick_battery(&mut self, sel: &str, value: &str) {
         let hz = if value == "same" { Some(0.0) } else { value.parse::<f64>().ok().filter(|hz| *hz > 0.0) };
@@ -2107,6 +2161,34 @@ mod tests {
         assert!(monitor_rule("HDMI-A-1", &left).unwrap().contains(r#"position = "-3840x0", scale = 1, transform = 0"#));
         // A turn that is not a quarter: no rule.
         assert!(monitor_rule("HDMI-A-1", &DisplayChoice { transform: Some(9), ..choice }).is_none());
+    }
+
+    #[test]
+    fn hdr_is_said_only_when_the_page_set_it_and_both_ways() {
+        let choice = DisplayChoice { mode: "3840x2160@120.00".to_owned(), scale: 1.5, position: Some("2560x-789".to_owned()), transform: None };
+        let tcl = "desc:Technical Concepts Ltd 27R94 2507NTF0000";
+        // Never touched: the system's default (HDR where the screen has it).
+        assert!(!monitor_rule_vrr(tcl, &choice, None, None).unwrap().contains("cm ="));
+        // Off, and back on: a rule given live keeps what it does not say.
+        assert!(monitor_rule_vrr(tcl, &choice, None, Some(false)).unwrap().ends_with(r#"scale = 1.5, cm = "srgb" })"#));
+        assert!(monitor_rule_vrr(tcl, &choice, Some(2), Some(true)).unwrap().ends_with(r#"scale = 1.5, vrr = 2, cm = "hdr" })"#));
+        // The compositor's copy says it in the screen's own rule.
+        let mut store = GolemSettings::default();
+        store.displays.insert(tcl.to_owned(), choice);
+        store.monitors.hdr.insert(tcl.to_owned(), false);
+        let lua = store.lua();
+        assert!(lua.lines().any(|l| l.starts_with("hl.monitor(") && l.contains(tcl) && l.ends_with(r#"cm = "srgb" })"#)), "{lua}");
+    }
+
+    #[test]
+    fn hdr_capable_is_read_when_the_compositor_says_it() {
+        let json: serde_json::Value = serde_json::from_str(
+            r#"[{"name":"DP-1","description":"T 27R94 1","width":3840,"height":2160,"refreshRate":120.0,"scale":1.5,"availableModes":["3840x2160@120.00Hz"],"hdrCapable":true},
+                {"name":"eDP-1","description":"L 1","width":3200,"height":2000,"refreshRate":165.0,"scale":1.25,"availableModes":["3200x2000@165.00Hz"]}]"#,
+        )
+        .unwrap();
+        let all = parse_monitors(&json);
+        assert_eq!(all.iter().map(|m| m.hdr_capable).collect::<Vec<_>>(), [Some(true), None]);
     }
 
     #[test]
