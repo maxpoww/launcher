@@ -417,6 +417,7 @@ mod tests {
             mirror: false,
             vrr_capable: None,
             hdr_capable: None,
+            hdr_on: false,
         }
     }
 

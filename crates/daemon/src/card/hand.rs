@@ -529,7 +529,7 @@ mod tests {
         assert!(text.chars().count() <= HAND_MAX + 400);
         assert!(text.contains("the status"));
         // The newest are in it; the oldest are said to be left out.
-        assert!(n >= 2 && n < 11);
+        assert!((2..11).contains(&n));
         assert!(text.contains(&format!("({} older items are not in it.)", 11 - n)));
         let asked = asked_about("Big", &items);
         assert!(asked.chars().count() <= ASK_SELECTION_MAX);

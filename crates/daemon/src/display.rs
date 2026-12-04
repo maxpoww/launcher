@@ -137,6 +137,10 @@ pub(crate) struct Monitor {
     /// Whether it can show HDR, as the compositor says (Golem's Hyprland:
     /// `hdrCapable`, from its EDID); `None`: it does not say.
     pub hdr_capable: Option<bool>,
+    /// Whether it SHOWS HDR now (the compositor's `colorManagementPreset`):
+    /// Golem's default "auto" is HDR on a real HDR panel only, so the page
+    /// says what is, not what a default would be.
+    pub hdr_on: bool,
 }
 
 impl Monitor {
@@ -218,6 +222,7 @@ pub(crate) fn parse_monitors(json: &serde_json::Value) -> Vec<Monitor> {
                 mirror: m["mirrorOf"].as_str().is_some_and(|of| of != "none"),
                 vrr_capable: m["vrrCapable"].as_bool(),
                 hdr_capable: m["hdrCapable"].as_bool(),
+                hdr_on: m["colorManagementPreset"].as_str().is_some_and(|cm| cm.starts_with("hdr")),
             })
         })
         .collect();
@@ -271,6 +276,19 @@ pub(crate) fn part_twins(monitors: &[Monitor], mut rename: impl FnMut(&str, &[St
             if let Some(place) = g.monitors.places.remove(key) {
                 for name in names {
                     g.monitors.places.entry(name.clone()).or_insert(place);
+                }
+                changed = true;
+            }
+            // (And what its Refresh rate and HDR rows chose.)
+            if let Some(refresh) = g.monitors.refresh.remove(key) {
+                for name in names {
+                    g.monitors.refresh.entry(name.clone()).or_insert_with(|| refresh.clone());
+                }
+                changed = true;
+            }
+            if let Some(hdr) = g.monitors.hdr.remove(key) {
+                for name in names {
+                    g.monitors.hdr.entry(name.clone()).or_insert(hdr);
                 }
                 changed = true;
             }
@@ -1141,17 +1159,31 @@ pub(crate) fn apply_mirroring(choices: &[(String, DisplayChoice)], of: &str) -> 
 /// own rule again (`saved`) — a rule without `disabled = false` leaves it
 /// off (probed in the rig, 2026-10-22).
 pub(crate) fn set_screen_on(m: &Monitor, on: bool, saved: Option<&DisplayChoice>) -> bool {
-    let mut lua = format!("hl.monitor({{ output = {}, disabled = {} }}) ", lua_quote(&m.name), !on);
-    if on {
-        if let Some(rule) = saved.and_then(|c| monitor_rule(&m.name, c)) {
-            lua.push_str(&rule);
-        }
-    }
+    // (Its adaptive sync and HDR by the screen's own name: a screen that is
+    // off is not among the compositor's screens, so looking them up by its
+    // connector found nothing and the rule went out without them — the
+    // laptop's Dynamic refresh was lost every time the lid opened, 2026-12-03.)
+    let settings = if on && saved.is_some() { Some(GolemSettings::load()) } else { None };
+    let vrr = settings.as_ref().and_then(|s| crate::refresh::vrr_of(&s.monitors.refresh, &m.selector()));
+    let hdr = settings.as_ref().and_then(|s| s.monitors.hdr.get(&m.selector()).copied());
+    let lua = screen_on_lua(&m.name, on, saved, vrr, hdr);
     let ok = hypr::eval_ok(&lua);
     if !ok {
         warn!("display: the compositor refused {lua}");
     }
     ok
+}
+
+/// What turns a screen on or off: its `disabled`, and on the way back its
+/// saved rule with the adaptive sync and HDR its owner chose.
+fn screen_on_lua(name: &str, on: bool, saved: Option<&DisplayChoice>, vrr: Option<u8>, hdr: Option<bool>) -> String {
+    let mut lua = format!("hl.monitor({{ output = {}, disabled = {} }}) ", lua_quote(name), !on);
+    if on {
+        if let Some(rule) = saved.and_then(|c| monitor_rule_vrr(name, c, vrr, hdr)) {
+            lua.push_str(&rule);
+        }
+    }
+    lua
 }
 
 /// Put a choice on the screen now.
@@ -1596,7 +1628,11 @@ impl App {
         };
         self.display_pending = None;
         GolemSettings::change(|store| {
-            if store.displays.remove(&m.selector()).is_some() {
+            // (Its HDR too: the row read Off while the screen went back to
+            // the system's HDR.)
+            let had_rule = store.displays.remove(&m.selector()).is_some();
+            let had_hdr = store.monitors.hdr.remove(&m.selector()).is_some();
+            if had_rule || had_hdr {
                 store.save();
             }
         });
@@ -2186,6 +2222,16 @@ mod tests {
     }
 
     #[test]
+    fn a_screen_turned_back_on_keeps_its_dynamic_refresh_and_hdr() {
+        let choice = DisplayChoice { mode: "3200x2000@165.00".to_owned(), scale: 1.25, position: Some("0x0".to_owned()), transform: Some(0) };
+        let lua = screen_on_lua("eDP-1", true, Some(&choice), Some(1), Some(false));
+        assert!(lua.starts_with(r#"hl.monitor({ output = "eDP-1", disabled = false }) "#), "{lua}");
+        assert!(lua.ends_with(r#"scale = 1.25, transform = 0, vrr = 1, cm = "srgb" })"#), "{lua}");
+        // Off: only that.
+        assert_eq!(screen_on_lua("eDP-1", false, Some(&choice), Some(1), None), r#"hl.monitor({ output = "eDP-1", disabled = true }) "#);
+    }
+
+    #[test]
     fn hdr_is_said_only_when_the_page_set_it_and_both_ways() {
         let choice = DisplayChoice { mode: "3840x2160@120.00".to_owned(), scale: 1.5, position: Some("2560x-789".to_owned()), transform: None };
         let tcl = "desc:Technical Concepts Ltd 27R94 2507NTF0000";
@@ -2205,12 +2251,14 @@ mod tests {
     #[test]
     fn hdr_capable_is_read_when_the_compositor_says_it() {
         let json: serde_json::Value = serde_json::from_str(
-            r#"[{"name":"DP-1","description":"T 27R94 1","width":3840,"height":2160,"refreshRate":120.0,"scale":1.5,"availableModes":["3840x2160@120.00Hz"],"hdrCapable":true},
+            r#"[{"name":"DP-1","description":"T 27R94 1","width":3840,"height":2160,"refreshRate":120.0,"scale":1.5,"availableModes":["3840x2160@120.00Hz"],"hdrCapable":true,"colorManagementPreset":"hdr"},
                 {"name":"eDP-1","description":"L 1","width":3200,"height":2000,"refreshRate":165.0,"scale":1.25,"availableModes":["3200x2000@165.00Hz"]}]"#,
         )
         .unwrap();
         let all = parse_monitors(&json);
         assert_eq!(all.iter().map(|m| m.hdr_capable).collect::<Vec<_>>(), [Some(true), None]);
+        // What it shows now, not what a default would be ("auto" may be sRGB).
+        assert_eq!(all.iter().map(|m| m.hdr_on).collect::<Vec<_>>(), [true, false]);
     }
 
     #[test]

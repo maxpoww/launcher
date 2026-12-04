@@ -93,9 +93,9 @@ pub(crate) struct MonitorsChoice {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub refresh: crate::refresh::Refresh,
     /// HDR, by selector, for a screen that has it (the page's HDR row):
-    /// absent = the system's default, which is on (Standard's Hyprland,
-    /// hyprland-hdr-default.patch: HDR and 10-bit wherever the screen takes
-    /// them, its own peak as everyday white). Off = sRGB, as before HDR.
+    /// absent = the system's default (Standard's Hyprland,
+    /// hyprland-hdr-default.patch: "auto", HDR on a real HDR panel, its own
+    /// peak as everyday white; sRGB on a lesser one). Off = sRGB.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub hdr: BTreeMap<String, bool>,
     /// THE ARRANGEMENT OF EACH SET OF SCREENS (the plan's F11.4): the places
@@ -562,7 +562,7 @@ pub(crate) fn page_screens(screens: &[Monitor], choice: &MonitorsChoice) -> Vec<
             let mut rates: Vec<f64> = m.modes.iter().filter(|x| (x.w, x.h) == mode).map(|x| x.hz).collect();
             rates.sort_by(f64::total_cmp);
             rates.dedup_by(|a, b| (*a - *b).abs() < 0.5);
-            let hdr = (m.hdr_capable == Some(true)).then(|| choice.hdr.get(&sel).copied().unwrap_or(true));
+            let hdr = (m.hdr_capable == Some(true)).then(|| choice.hdr.get(&sel).copied().unwrap_or(m.hdr_on));
             PageScreen {
                 dynamic: crate::refresh::can_dynamic(&m.name, m.vrr_capable),
                 hz: m.mode.hz,
@@ -1851,6 +1851,7 @@ mod tests {
             mirror: false,
             vrr_capable: None,
             hdr_capable: None,
+            hdr_on: false,
         };
         assert_eq!(real_mm(&m, (1920.0, 1080.0)), (530.0, 300.0), "a 24-inch says so");
         let guess = (1920.0 * 25.4 / 96.0, 1080.0 * 25.4 / 96.0);
@@ -1877,6 +1878,7 @@ mod tests {
             mirror,
             vrr_capable: None,
             hdr_capable: None,
+            hdr_on: false,
         };
         // Two monitors, no built-in: the mirror stands at the main one's corner.
         let s = [screen("DP-2", "Dell U2720Q", (0.0, 0.0), true), screen("DP-1", "LG 27UL850", (0.0, 0.0), false)];
