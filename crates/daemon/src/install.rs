@@ -423,6 +423,15 @@ impl PkgIcons {
     }
 }
 
+/// Whether the hits up may show for `query`. Any while a word is being
+/// typed (a 1-letter query keeps what is up: no flash to empty), but the
+/// EMPTY query shows only its own storefront: the hits of the query just
+/// cleared (Esc) came up for one frame with blank icons, an Install row for
+/// a search that was gone (the manual's box recording, 22-Nov).
+fn hits_fit(query: &str, hits_query: Option<&str>) -> bool {
+    !query.is_empty() || hits_query == Some("")
+}
+
 impl App {
     /// A message from the nix threads: the index became searchable, a
     /// rank answer arrived, or a profile mutation finished.
@@ -805,6 +814,9 @@ impl App {
         {
             self.pkg_asked = Some(query.clone());
             self.nix.request(nix::Request::Rank { query: query.clone() });
+        }
+        if !hits_fit(&query, self.pkg_hits_query.as_deref()) {
+            return Vec::new();
         }
         let hits = self.pkg_hits.clone();
         let main_n = self.pkg_main.min(hits.len());
@@ -1698,6 +1710,15 @@ mod tests {
 
     fn pkg(attr: &str) -> nix::PkgEntry {
         nix::PkgEntry { attr: attr.into(), name: attr.into(), version: String::new(), haystack: attr.into(), icons: Vec::new(), icon_path: None }
+    }
+
+    #[test]
+    fn a_cleared_search_shows_the_storefront_only_never_the_last_query_s_hits() {
+        assert!(!super::hits_fit("", Some("telegram")), "Esc: the old hits do not flash");
+        assert!(!super::hits_fit("", None), "nothing answered yet: nothing shown");
+        assert!(super::hits_fit("", Some("")), "the storefront, once it is in");
+        assert!(super::hits_fit("t", Some("te")), "a letter typed or taken back keeps what is up");
+        assert!(super::hits_fit("telegram", Some("telegra")), "typing on: no flash to empty");
     }
 
     #[test]

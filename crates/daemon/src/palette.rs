@@ -969,7 +969,7 @@ pub(crate) fn resolve(choice: &ColorChoice, dark: bool) -> Theme {
     }
 }
 
-fn golem() -> Palette {
+pub(crate) fn golem() -> Palette {
     parse(GOLEM, BUILT_IN[0].1).expect("Golem's palette parses")
 }
 

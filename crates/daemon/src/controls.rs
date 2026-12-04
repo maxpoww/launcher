@@ -616,16 +616,12 @@ fn clear_text(v: u8, made: u8) -> String {
     }
 }
 
-/// The palettes as cards: Dynamic first, every palette, and "+" to make one.
+/// The palettes as cards: Dynamic first, Standard's own, every palette, and
+/// "+" to make one.
 fn palette_cards(groups: &mut Vec<Group>, picked: &crate::palette::ColorChoice) {
-    let now = picked.palette_id().to_owned();
     // (The cards sit in the shell: they wear its look.)
     let card_dark = picked.levels_now(crate::palette::Surface::Shell).dark;
-    let mut choices = vec![Choice { swatch: Vec::new(), ..choice(tr("Dynamic"), now == crate::palette::DYNAMIC_ID, crate::palette::DYNAMIC_ID) }];
-    choices.extend(crate::palette::all().into_iter().map(|p| {
-        let swatch = crate::palette::swatch(&p, card_dark);
-        Choice { swatch, ..choice(p.name.clone(), p.id == now, p.id.clone()) }
-    }));
+    let choices = palette_choices(picked.palette_id(), card_dark, crate::palette::all());
     // Each card as a picture (drawn once, here on the worker).
     crate::palette_card::wheel(card_dark);
     for c in &choices {
@@ -633,9 +629,27 @@ fn palette_cards(groups: &mut Vec<Group>, picked: &crate::palette::ColorChoice) 
             crate::palette_card::ensure(&c.swatch);
         }
     }
+    groups.push(Group { tiles: true, ..group(None, "colors-palette", 110.0, choices) });
+}
+
+/// The cards' choices, in order: Dynamic, Standard's own, `palettes`, "+".
+fn palette_choices(now: &str, card_dark: bool, palettes: Vec<crate::palette::Palette>) -> Vec<Choice> {
+    let mut choices = vec![Choice { swatch: Vec::new(), ..choice(tr("Dynamic"), now == crate::palette::DYNAMIC_ID, crate::palette::DYNAMIC_ID) }];
+    // STANDARD'S OWN PALETTE, a card of its own (the manual's findings, 22-Nov:
+    // once another palette was picked, Standard's could not be picked again —
+    // it is not in the curated box, and only "Dynamic" led back to a default).
+    let standard = crate::palette::golem();
+    choices.push(Choice {
+        swatch: crate::palette::swatch(&standard, card_dark),
+        ..choice(standard.name.clone(), now == crate::palette::GOLEM, crate::palette::GOLEM)
+    });
+    choices.extend(palettes.into_iter().filter(|p| p.id != crate::palette::GOLEM).map(|p| {
+        let swatch = crate::palette::swatch(&p, card_dark);
+        Choice { swatch, ..choice(p.name.clone(), p.id == now, p.id.clone()) }
+    }));
     // The "+" tile at the end: make one's own.
     choices.push(choice("+", false, "new"));
-    groups.push(Group { tiles: true, ..group(None, "colors-palette", 110.0, choices) });
+    choices
 }
 
 /// The wallpapers as cards (the Backgrounds tab: the Wallpaper page's own
@@ -3792,6 +3806,25 @@ pub(crate) fn reassert() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn standard_s_own_palette_is_a_card_after_dynamic_and_comes_back_once_left() {
+        // (The manual's findings, 22-Nov: once another was picked it could
+        // not be picked again.)
+        let c = super::palette_choices("jade", true, crate::palette::all());
+        let values: Vec<&str> = c.iter().map(|c| c.value.as_str()).collect();
+        assert_eq!(values[0], crate::palette::DYNAMIC_ID);
+        assert_eq!(values[1], crate::palette::GOLEM);
+        assert_eq!(c[1].text, "Standard");
+        assert!(!c[1].swatch.is_empty(), "its card has a picture like the others");
+        assert_eq!(values.iter().filter(|v| **v == crate::palette::GOLEM).count(), 1, "one Standard card");
+        assert_eq!(*values.last().unwrap(), "new");
+        assert!(c.iter().any(|c| c.value == "jade" && c.on), "the one in use is the one on");
+        assert!(!c[1].on);
+        let c = super::palette_choices(crate::palette::GOLEM, true, crate::palette::all());
+        assert!(c[1].on, "Standard picked: its card is on");
+        assert_eq!(c.iter().filter(|c| c.on).count(), 1);
+    }
+
     #[test]
     fn the_colours_row_is_four_sliders_or_three_under_ambient() {
         use crate::palette::{ColorChoice, Surface};
