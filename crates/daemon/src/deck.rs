@@ -142,7 +142,7 @@ const SCRIM_H: f32 = 34.0;
 /// The title's size and line box. The title is the only thing telling several
 /// windows of the same app apart, so it is read at a glance from across the
 /// screen rather than merely present.
-const TITLE_PX: f32 = 18.0;
+const TITLE_PX: f32 = crate::tokens::TYPE_TITLE;
 const TITLE_LINE: f32 = 22.0;
 
 /// What a tile stands for — and so what clicking it puts on the stage.
@@ -1332,7 +1332,7 @@ impl App {
                     // air above the drawn speaker.
                     pos: (tile.x + BADGE_PAD, y + 4.0),
                     max_w: BADGE_W,
-                    font_px: 22.0,
+                    font_px: crate::tokens::TYPE_TITLE_LARGE,
                     line_px: 24.0,
                     centered: false,
                     dim: false,

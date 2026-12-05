@@ -1073,7 +1073,7 @@ fn draw(gm: &GameMode, geo: &Geo, p: Paint) -> (PanelDraw, Vec<(Rect, usize, usi
             let here = keys_row && c.cols.get(r) == Some(&col);
             if here {
                 let ring = Rect::new(t.x - 6.0 * s, t.y - 6.0 * s, t.w + 12.0 * s, t.h + 12.0 * s);
-                d.rects.push(RectInst { rect: ring, radius: 15.0 * s, color: crate::kit::linear(p.accent), glass: 0.0, border: 3.0 * s });
+                d.rects.push(RectInst { rect: ring, radius: 15.0 * s, color: crate::kit::linear(p.accent), glass: 0.0, border: crate::tokens::STROKE_FOCUS * s });
             }
             d.rects.push(rect(t, 10.0 * s, p.plate));
             let picture = game.art.cover.as_ref().or(game.art.hero.as_ref());

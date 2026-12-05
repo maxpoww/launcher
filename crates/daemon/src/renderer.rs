@@ -204,7 +204,7 @@ fn shared_text() -> (SharedFonts, SharedSwash) {
             .get_or_insert_with(|| {
                 // (Made ahead on a thread, when it was: `warm_fonts`.)
                 let ready = FONTS_AHEAD.lock().ok().and_then(|mut h| h.take()).and_then(|h| h.join().ok());
-                let mut fonts = ready.unwrap_or_else(|| {
+                let fonts = ready.unwrap_or_else(|| {
                     FontSystem::new_with_locale_and_db(
                         crate::font_index::locale(),
                         crate::font_index::database(),

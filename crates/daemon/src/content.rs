@@ -3495,7 +3495,7 @@ pub fn scene(
                     radius: rect.h * 0.22,
                     color: [1.0, 1.0, 1.0, 0.35 * bin.open * crate::options::dock_icons()],
                     glass: 0.0,
-                    border: 2.0,
+                    border: crate::tokens::STROKE_FOCUS,
                 });
             }
             // The metal bin figure (the tile behind it is the plate).
