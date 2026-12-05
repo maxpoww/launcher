@@ -1242,7 +1242,8 @@ const BOX_SLAB: [f32; 3] = [0.10, 0.10, 0.12];
 /// how it looked — one band frosted, the next flat.
 /// THE STANDARD D9: the glass of what appears and goes. Drawn through
 /// `tokens::glass_surface()` (solid under Reduce transparency); this const is
-/// the audit's reference value.
+/// the legibility audit's reference value.
+#[cfg(test)]
 pub(crate) const BOX_ALPHA: f32 = crate::tokens::GLASS_SURFACE;
 
 /// The height EVERY open box on this bar grows to — the clipboard's history,
@@ -1371,8 +1372,10 @@ pub(crate) fn push_hover_frame(scene: &mut Scene, r: Rect, ink: [f32; 4], alpha:
     });
 }
 
-/// How much of the ink the hover wash is, at full presence.
-const HOVER_WASH: f32 = 0.11;
+/// How much of the ink the hover wash is, at full presence: the callers
+/// pass [`HOVER_FRAME_ALPHA`] × presence, so the row under the pointer is
+/// the ink at THE STANDARD's `STATE_HOVER` (D11).
+const HOVER_WASH: f32 = crate::tokens::STATE_HOVER / HOVER_FRAME_ALPHA;
 
 /// How present the hovered row's mark is. Restrained, but it has to read at
 /// a glance.
@@ -1501,12 +1504,13 @@ impl Backdrop {
         }
     }
 
-    /// Hover wash — the stronger sibling of `rest_wash`, same asymmetry.
+    /// Hover wash — the resting plate with THE STANDARD's hover veil
+    /// (D11, `STATE_HOVER`) added on top, same asymmetry.
     fn hover_wash(&self) -> [f32; 4] {
         if self.is_bright() {
-            wash(false, 0.30)
+            wash(false, 0.10 + crate::tokens::STATE_HOVER)
         } else {
-            wash(true, 0.27)
+            wash(true, 0.11 + crate::tokens::STATE_HOVER)
         }
     }
 

@@ -394,9 +394,10 @@ pub(crate) const LAYER_SCALE: [f32; 3] = [1.53, 1.0, 0.8];
 /// one (black wash, which reads stronger at equal alpha).
 pub(crate) const LAYER_WASH_DARK: [f32; 3] = [0.19, 0.10, 0.055];
 pub(crate) const LAYER_WASH_BRIGHT: [f32; 3] = [0.16, 0.085, 0.045];
-/// The OPTIONS hover wash, the same on every layer.
-pub(crate) const HOVER_WASH_DARK: f32 = 0.27;
-pub(crate) const HOVER_WASH_BRIGHT: f32 = 0.30;
+/// The OPTIONS hover wash, the same on every layer: the bar's pill's
+/// resting plate (.11 / .10) with THE STANDARD's hover veil on top (D11).
+pub(crate) const HOVER_WASH_DARK: f32 = 0.11 + crate::tokens::STATE_HOVER;
+pub(crate) const HOVER_WASH_BRIGHT: f32 = 0.10 + crate::tokens::STATE_HOVER;
 /// Ink strength per layer.
 pub(crate) const LAYER_INK: [f32; 3] = [1.0, 0.84, 0.62];
 /// Soft glow per layer: (blur px, alpha). The far layer has none.

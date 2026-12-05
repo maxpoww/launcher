@@ -250,12 +250,12 @@ pub(crate) fn accent() -> [f32; 4] {
     crate::palette::accent_srgb()
 }
 
-/// A row under the pointer or the keys: THE ONE MENU's quiet tint of the
-/// accent, as a wash over whatever the row stands on (a menu mixes it into
-/// its solid panel; a box's glass takes it as this alpha).
+/// A row under the pointer or the keys (THE STANDARD D11): a neutral veil
+/// of the ink at `tokens::STATE_HOVER`, never the accent (the accent is for
+/// what is chosen), as a wash over whatever the row stands on (a menu mixes
+/// the same into its solid panel; a box's glass takes it as this alpha).
 pub(crate) fn row_tint(bright: bool) -> [f32; 4] {
-    let a = accent();
-    [a[0], a[1], a[2], if bright { 0.16 } else { 0.22 }]
+    crate::tokens::hover_veil(bright)
 }
 
 /// The switch's knob on the accent: dark on a light accent, light on a dark
@@ -289,11 +289,11 @@ pub(crate) fn accent_on(dark: bool) -> [f32; 4] {
     readable(accent(), dark)
 }
 
-/// The main action's ground: the accent's tint (a step stronger under the
-/// pointer), as an alpha over the box.
+/// The main action's ground: the accent's tint (THE STANDARD D11's chosen
+/// tint; the hover's veil more under the pointer), as an alpha over the box.
 pub(crate) fn main_tint(dark: bool, over: bool) -> [f32; 4] {
     let a = accent();
-    let k = if dark { 0.22 } else { 0.16 } + if over { 0.10 } else { 0.0 };
+    let k = crate::tokens::accent_tint_alpha(!dark) + if over { crate::tokens::STATE_HOVER } else { 0.0 };
     [a[0], a[1], a[2], k]
 }
 

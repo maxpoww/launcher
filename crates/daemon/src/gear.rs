@@ -799,7 +799,7 @@ struct Pen {
     ink: [f32; 4],
     dim: [f32; 4],
     hot: [f32; 4],
-    /// The row under the pointer: the kit's accent tint (`kit::row_tint`).
+    /// The row under the pointer: the kit's neutral veil (`kit::row_tint`).
     tint: [f32; 4],
     content: Rect,
 }

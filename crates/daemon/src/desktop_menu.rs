@@ -936,10 +936,11 @@ const ICON_INK: f32 = 0.75;
 const NOTE_INK: f32 = 0.5;
 const LINE_INK: f32 = 0.12;
 const OFF_INK: f32 = 0.38;
-/// How far the row under the pointer is tinted toward the accent, in the
-/// light and in the dark; toward the red on a red row.
-const HOVER: (f32, f32) = (0.16, 0.22);
-const HOVER_RED: (f32, f32) = (0.14, 0.20);
+/// How far the row under the pointer is mixed toward the panel's own INK, in
+/// the light and in the dark (THE STANDARD D11: a neutral veil at
+/// `STATE_HOVER`, never the accent); a red row the same, its words red.
+const HOVER: (f32, f32) = (crate::tokens::STATE_HOVER, crate::tokens::STATE_HOVER);
+const HOVER_RED: (f32, f32) = (crate::tokens::STATE_HOVER, crate::tokens::STATE_HOVER);
 
 /// A colour given in sRGB, as the renderer takes it.
 fn lin(c: [f32; 4]) -> [f32; 4] {
@@ -1075,16 +1076,16 @@ impl MenuPaint {
     }
 
     /// A row under the pointer (or the keys), as a menu's is: the panel
-    /// tinted toward the accent (`HOVER`), its words in the ink.
+    /// mixed toward its ink (`HOVER`), its words in the ink.
     pub fn row_tint(&self) -> [f32; 4] {
-        self.hover(self.accent, HOVER.0, HOVER.1, self.ink)
+        self.hover(self.ink, HOVER.0, HOVER.1, self.ink)
     }
 
-    /// A red row under the pointer (or the keys): tinted toward the red
+    /// A red row under the pointer (or the keys): the same neutral veil
     /// (`HOVER_RED`), its words in the red.
     pub fn red_tint(&self) -> [f32; 4] {
         let red = self.danger();
-        self.hover(red, HOVER_RED.0, HOVER_RED.1, red)
+        self.hover(self.ink, HOVER_RED.0, HOVER_RED.1, red)
     }
 
     /// The row under the pointer: the panel tinted `k` of the way toward
@@ -1870,20 +1871,18 @@ impl Menu {
                     off,
                     pic,
                 } => {
-                    // The row under the pointer: a SOFT TINT of the accent
-                    // (red for what cannot be undone), at once (Max,
-                    // 2026-10-21: a QUIET hover, as macOS and Windows — the
-                    // accent band with white words flipping row to row was
-                    // the blink — "but put at least some of the colour on
-                    // the selection"); its words and symbol keep their ink,
-                    // a red row its red.
+                    // The row under the pointer: a QUIET hover at once, as
+                    // macOS and Windows (Max, 2026-10-21) — THE STANDARD D11:
+                    // the panel mixed toward its own ink at STATE_HOVER,
+                    // neutral, never the accent (a red row the same); its
+                    // words and symbol keep their ink, a red row its red.
                     let red = paint.danger();
                     let base = if *danger { red } else { paint.ink };
                     if self.hover == Some(i) && !off {
                         let fill = if *danger {
-                            paint.hover(red, HOVER_RED.0, HOVER_RED.1, base)
+                            paint.hover(paint.ink, HOVER_RED.0, HOVER_RED.1, base)
                         } else {
-                            paint.hover(paint.accent, HOVER.0, HOVER.1, base)
+                            paint.hover(paint.ink, HOVER.0, HOVER.1, base)
                         };
                         grid.rects.push(RectInst {
                             rect,
