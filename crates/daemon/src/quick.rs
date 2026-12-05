@@ -75,6 +75,9 @@ pub(crate) enum QuickHit {
     /// plays too, beside the one in use; this one stops, the other keeps on.
     BothAdd(u32),
     BothStop(u32),
+    /// With two playing, each one's own volume (wpctl's id): a level under
+    /// its row, so a quiet screen and a loud speaker can be evened out.
+    OutVolume(u32),
     /// THE EQUALIZER (2026-11-11, the phones' and TVs' standard): its row
     /// under the output (its page), on that page its switch, the three tone
     /// controls (bass, mids, treble — levels), a preset, and the way to the
@@ -108,6 +111,8 @@ pub(crate) enum Level {
     Tone(u8),
     /// How much noise AirPods' Adaptive takes out.
     Adaptive,
+    /// One of two outputs playing at once (wpctl's id): its own volume.
+    Out(u32),
 }
 
 impl Level {
@@ -117,6 +122,7 @@ impl Level {
             Level::Bright => QuickHit::Bright,
             Level::Tone(i) => QuickHit::EqTone(i),
             Level::Adaptive => QuickHit::PodsAdaptive,
+            Level::Out(id) => QuickHit::OutVolume(id),
         })
     }
 }
@@ -135,6 +141,8 @@ pub(crate) struct QuickState {
     /// The two outputs playing at once, as asked here (node names): the
     /// combined output does not name them.
     both: Option<(String, String)>,
+    /// The volume the hand gave one of the two lately (its id, the level).
+    out_volume: Option<((u32, f32), Instant)>,
     /// The level a press took hold of, until the release.
     pub(crate) drag: Option<Level>,
     /// The warmth night light had when it was turned off (this run).
@@ -457,6 +465,30 @@ impl App {
                 trail: if on { Trail::Glyph(G_CHECK) } else { Trail::None },
                 sel: false,
             });
+            // Two playing: each one's own volume under it (the volume on the
+            // first page is the two together).
+            if in_pair {
+                let level = held(self.gear.quick.out_volume)
+                    .filter(|(id, _)| *id == o.id)
+                    .map_or(o.volume_pct as f32 / 100.0, |(_, v)| v);
+                items.push(Item::Level {
+                    hit: quick(QuickHit::OutVolume(o.id)),
+                    glyph: if level <= 0.0 {
+                        G_VOLUME_OFF
+                    } else if level < 0.4 {
+                        G_VOLUME_LOW
+                    } else {
+                        G_VOLUME
+                    },
+                    glyph_hit: Hit::None,
+                    value: level.min(1.0),
+                    word: format!("{:.0}%", level * 100.0),
+                    word_hit: Hit::None,
+                    word_on: false,
+                    quiet: false,
+                    middle: false,
+                });
+            }
         }
         let away: Vec<crate::bt_reach::Dev> = self
             .gear
@@ -816,6 +848,7 @@ impl App {
             }
             QuickHit::PodsNoise(b) => self.pods_set(crate::airpods::NOISE, b),
             QuickHit::PodsAdaptive => self.quick_level_to_ptr(Level::Adaptive),
+            QuickHit::OutVolume(id) => self.quick_level_to_ptr(Level::Out(id)),
             QuickHit::PodsSwitch(id) => {
                 if let Some(on) = self.quick_pods().and_then(|(_, p)| p.switch(id)) {
                     self.pods_set(id, if on { 2 } else { 1 });
@@ -880,6 +913,10 @@ impl App {
             Level::Adaptive => {
                 self.pods_set(crate::airpods::ADAPTIVE_LEVEL, (v * 100.0).round() as u8);
             }
+            Level::Out(id) => {
+                self.gear.quick.out_volume = Some(((id, v), now));
+                self.quick_send("out-volume", format!("{id} {v:.3}"));
+            }
         }
         self.gear_changed();
     }
@@ -898,6 +935,7 @@ impl App {
             Hit::Quick(QuickHit::Bright) => Level::Bright,
             Hit::Quick(QuickHit::EqTone(i)) => Level::Tone(i),
             Hit::Quick(QuickHit::PodsAdaptive) => Level::Adaptive,
+            Hit::Quick(QuickHit::OutVolume(id)) => Level::Out(id),
             _ => return false,
         };
         self.gear.quick.drag = Some(level);
@@ -929,6 +967,11 @@ impl App {
             }
             Hit::Quick(QuickHit::PodsAdaptive) => {
                 (Level::Adaptive, self.quick_pods().and_then(|(_, p)| p.adaptive_level).map(|l| f32::from(l) / 100.0))
+            }
+            Hit::Quick(QuickHit::OutVolume(id)) => {
+                let read = self.brain.as_ref().and_then(|c| c.outputs.iter().find(|o| o.id == id).map(|o| o.volume_pct as f32 / 100.0));
+                let held = held(self.gear.quick.out_volume).filter(|(i, _)| *i == id).map(|(_, v)| v);
+                (Level::Out(id), held.or(read))
             }
             _ => return false,
         };
