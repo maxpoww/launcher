@@ -668,11 +668,10 @@ fn output_streams(objs: &[serde_json::Value]) -> Vec<Playing> {
 /// The audio output inventory. The dev box has five sinks and the engine knew
 /// the volume of exactly one of them.
 ///
-/// Per-sink volume is not in `pw-dump` in a form worth trusting (it lives in
-/// `Props` params that the dump does not always carry), so only the DEFAULT
-/// sink's level is filled in — from the `wpctl` read the collector already
-/// does. The rest report their identity, which is what "which speakers is this
-/// going to" actually needs; a per-sink level can follow if an OPTION asks.
+/// The DEFAULT sink's level is the `wpctl` read the collector already does.
+/// Every other sink's is its `Props` param in the dump, where the dump carries
+/// it ([`dump_volume`]; 0 where it does not): two outputs playing at once each
+/// show their own level (2026-12-05).
 fn sink_inventory(
     objs: &[serde_json::Value],
     default_volume: u32,
@@ -695,6 +694,7 @@ fn sink_inventory(
             let name = props["node.name"].as_str().unwrap_or_default().to_owned();
             let is_default = !default_name.is_empty() && name == default_name;
             let facts = crate::sound_kind::facts(objs, o);
+            let own = dump_volume(o);
             AudioSink {
                 description: props["node.description"]
                     .as_str()
@@ -702,8 +702,8 @@ fn sink_inventory(
                     .to_owned(),
                 id: o["id"].as_u64().unwrap_or(0) as u32,
                 is_default,
-                volume_pct: if is_default { default_volume } else { 0 },
-                muted: is_default && default_muted,
+                volume_pct: if is_default { default_volume } else { own.map_or(0, |v| v.0) },
+                muted: if is_default { default_muted } else { own.is_some_and(|v| v.1) },
                 name,
                 kind: facts.kind.to_owned(),
                 plugged: facts.plugged,
@@ -748,6 +748,16 @@ fn source_inventory(objs: &[serde_json::Value]) -> Vec<AudioSink> {
 
 /// Parse `wpctl get-volume` output: `Volume: 0.65` or `Volume: 0.65 [MUTED]`.
 /// Volume can exceed 1.0 (boost), so the percent isn't clamped to 100.
+/// A node's own level and mute from its `Props` param in the dump, as `wpctl`
+/// would say it: the loudest channel's cube root (PipeWire keeps the linear
+/// gain, people are shown the cubic scale), in percent.
+fn dump_volume(node: &serde_json::Value) -> Option<(u32, bool)> {
+    let props = node["info"]["params"]["Props"].as_array()?;
+    let own = props.iter().find(|p| p["channelVolumes"].is_array())?;
+    let loudest = own["channelVolumes"].as_array()?.iter().filter_map(serde_json::Value::as_f64).fold(0.0_f64, f64::max);
+    Some(((loudest.cbrt() * 100.0).round() as u32, own["mute"].as_bool().unwrap_or(false)))
+}
+
 fn parse_wpctl_volume(s: &str) -> Option<(u32, bool)> {
     let rest = s.trim().strip_prefix("Volume:")?.trim();
     let vol: f32 = rest.split_whitespace().next()?.parse().ok()?;
@@ -758,6 +768,16 @@ fn parse_wpctl_volume(s: &str) -> Option<(u32, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sinks_own_level_is_read_as_wpctl_says_it() {
+        let node = serde_json::json!({ "info": { "params": { "Props": [
+            { "volume": 1.0, "mute": false, "channelVolumes": [0.843592, 0.843592] },
+            { "device": "x" }
+        ] } } });
+        assert_eq!(dump_volume(&node), Some((94, false)));
+        assert_eq!(dump_volume(&serde_json::json!({ "info": {} })), None);
+    }
 
     #[test]
     fn volume_parses_with_and_without_mute() {
