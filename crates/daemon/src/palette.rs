@@ -4323,7 +4323,7 @@ impl crate::App {
         set_looked_programs(&self.entries, c.looks_in_force());
         // The Shell's and the dock icons' Transparency, for every frame (the
         // reduce-transparency intent: none — its glass is solid already).
-        let reduce = self.config.accessibility.reduce_transparency;
+        let reduce = self.config.accessibility.reduce_transparency || crate::tokens::reduce_transparency();
         REDUCE.store(reduce, Ordering::Relaxed);
         let clear_moved = crate::options::set_clear(
             if reduce { 0 } else { c.clear_of(Surface::Shell) },

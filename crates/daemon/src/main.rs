@@ -407,7 +407,13 @@ fn main() -> anyhow::Result<()> {
     // compositor stood still and every one of ours moved again.)
     let reduce_motion = config.accessibility.reduce_motion || display::GolemSettings::load().reduce_motion == Some(true);
     animation::set_reduce_motion(reduce_motion);
-    if config.accessibility.reduce_transparency {
+    // (THE STANDARD: the Accessibility page's Reduce transparency and Increase
+    // contrast count too, as Reduce motion does above.)
+    let saved = display::GolemSettings::load();
+    crate::tokens::set_reduce_transparency(saved.reduce_transparency == Some(true));
+    crate::tokens::set_increase_contrast(saved.increase_contrast == Some(true));
+    crate::tokens::set_dim_unfocused(saved.dim_unfocused == Some(true));
+    if config.accessibility.reduce_transparency || crate::tokens::reduce_transparency() {
         config.theme.force_opaque_background();
         info!("reduce-transparency: glass surfaces drawn opaque");
     }

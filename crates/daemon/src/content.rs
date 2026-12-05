@@ -5128,7 +5128,7 @@ pub fn scene(
         // animation — so a group box reads as the same colour as the main box,
         // not a darker, more opaque panel.
         let mut panel = dock_bg;
-        if !config.accessibility.reduce_transparency {
+        if !config.accessibility.reduce_transparency && !crate::tokens::reduce_transparency() {
             panel[3] = crate::options::shell_glass(config.theme.open_alpha(panel[3]).max(dock_open_alpha));
         }
         panel[3] *= t;
@@ -5312,7 +5312,7 @@ pub fn scene(
         // solid under Reduce transparency; the full glass material, and the
         // rim the plates and the dock wear.
         let mut fill = dock_bg;
-        if !config.accessibility.reduce_transparency {
+        if !config.accessibility.reduce_transparency && !crate::tokens::reduce_transparency() {
             fill[3] = crate::options::shell_glass(crate::tokens::glass_surface());
         }
         fill[3] *= a;
@@ -5440,7 +5440,7 @@ pub fn scene(
     if let Some(q) = quick.filter(|q| q.a > 0.0) {
         let dock_bg = q.bg;
         let mut fill = dock_bg;
-        if !config.accessibility.reduce_transparency {
+        if !config.accessibility.reduce_transparency && !crate::tokens::reduce_transparency() {
             // THE STANDARD (D9): a surface that appears, `glass-surface`.
             fill[3] = crate::options::shell_glass(crate::tokens::glass_surface());
         }

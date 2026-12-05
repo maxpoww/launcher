@@ -4590,7 +4590,9 @@ mod tests {
     fn the_arrival_flash_is_not_the_leave_hold() {
         for urgency in [0, 1, 2, 9] {
             assert!(
-                flash_hold(urgency) > LEAVE_HOLD * 2,
+                // (THE STANDARD's delay-leave is 500 ms: the shortest flash,
+                // a low one's 1 s, is still twice it.)
+                flash_hold(urgency) >= LEAVE_HOLD * 2,
                 "urgency {urgency} withdraws in {:?}, near a leave-hold — unreadable",
                 flash_hold(urgency)
             );

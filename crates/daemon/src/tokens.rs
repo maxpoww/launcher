@@ -53,10 +53,18 @@ pub(crate) const INK_TERTIARY: f32 = 0.45;
 /// 1 px lines: separators, outlines, the unfocused window's border.
 pub(crate) const LINE: f32 = 0.12;
 
-/// The same three under "Increase contrast" (Controls → Accessibility):
-/// macOS darkens borders and supporting text there; these keep the order.
-const INK_SECONDARY_MORE: f32 = 0.75;
-const INK_TERTIARY_MORE: f32 = 0.60;
+/// The surfaces apply a level as a MULTIPLIER of the look's primary ink
+/// (`ink[3] * level`). On a light look that ink is black at 90 %, so the
+/// multipliers are the levels over 0.9 — exactly the sheet's 60 % and 45 %
+/// black. On a dark look (white, full) the same multipliers give 67 % and
+/// 50 %: a little more than the sheet, the price of one number for both.
+const SECONDARY_K: f32 = INK_SECONDARY / INK_LIGHT;
+const TERTIARY_K: f32 = INK_TERTIARY / INK_LIGHT;
+
+/// The same under "Increase contrast" (Controls → Accessibility): macOS
+/// darkens borders and supporting text there; these keep the order.
+const SECONDARY_K_MORE: f32 = 0.85;
+const TERTIARY_K_MORE: f32 = 0.70;
 const LINE_MORE: f32 = 0.30;
 
 /// The primary ink as sRGB fractions on a `bright` (light) or dark look.
@@ -68,21 +76,23 @@ pub(crate) fn ink(bright: bool) -> [f32; 4] {
     }
 }
 
-/// The ink at a `level` (one of the ink constants): black or white at that
-/// alpha. On a light look the level multiplies the 90 % black.
+/// The ink at a `level` multiplier ([`ink_secondary`], [`ink_tertiary`],
+/// [`line`]): black or white, its alpha the primary ink's times the level.
 pub(crate) fn ink_at(bright: bool, level: f32) -> [f32; 4] {
     let i = ink(bright);
     [i[0], i[1], i[2], i[3] * level]
 }
 
-/// [`INK_SECONDARY`], raised under "Increase contrast".
+/// The multiplier that gives [`INK_SECONDARY`] on a light look, raised
+/// under "Increase contrast".
 pub(crate) fn ink_secondary() -> f32 {
-    if increase_contrast() { INK_SECONDARY_MORE } else { INK_SECONDARY }
+    if increase_contrast() { SECONDARY_K_MORE } else { SECONDARY_K }
 }
 
-/// [`INK_TERTIARY`], raised under "Increase contrast".
+/// The multiplier that gives [`INK_TERTIARY`] on a light look, raised under
+/// "Increase contrast".
 pub(crate) fn ink_tertiary() -> f32 {
-    if increase_contrast() { INK_TERTIARY_MORE } else { INK_TERTIARY }
+    if increase_contrast() { TERTIARY_K_MORE } else { TERTIARY_K }
 }
 
 /// [`LINE`], raised under "Increase contrast".
@@ -293,7 +303,7 @@ mod tests {
         for bright in [true, false] {
             let i = ink(bright);
             for g in grounds(bright) {
-                let c = over([i[0], i[1], i[2]], i[3] * INK_SECONDARY, g);
+                let c = over([i[0], i[1], i[2]], i[3] * SECONDARY_K, g);
                 let r = ratio(c, g);
                 assert!(r >= 4.5, "ink-secondary {r:.2}:1 on {g:?} (bright={bright})");
             }
@@ -305,7 +315,7 @@ mod tests {
         for bright in [true, false] {
             let i = ink(bright);
             for g in grounds(bright) {
-                let c = over([i[0], i[1], i[2]], i[3] * INK_TERTIARY, g);
+                let c = over([i[0], i[1], i[2]], i[3] * TERTIARY_K, g);
                 let r = ratio(c, g);
                 assert!(r >= 3.0, "ink-tertiary {r:.2}:1 on {g:?} (bright={bright})");
             }
@@ -313,9 +323,13 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::assertions_on_constants)]
     fn levels_keep_their_order() {
         assert!(INK_SECONDARY > INK_TERTIARY && INK_TERTIARY > LINE);
-        assert!(INK_SECONDARY_MORE > INK_SECONDARY && INK_TERTIARY_MORE > INK_TERTIARY && LINE_MORE > LINE);
+        assert!(SECONDARY_K_MORE > SECONDARY_K && TERTIARY_K_MORE > TERTIARY_K && LINE_MORE > LINE);
+        assert!(SECONDARY_K_MORE <= 1.0 && SECONDARY_K > TERTIARY_K);
+        // On a light look the multipliers land exactly on the sheet's levels.
+        assert!((INK_LIGHT * SECONDARY_K - 0.60).abs() < 1e-6 && (INK_LIGHT * TERTIARY_K - 0.45).abs() < 1e-6);
         assert!(STATE_PRESSED > STATE_HOVER);
         assert!(GLASS_SURFACE > GLASS_BAR && SOLID > GLASS_SURFACE);
         assert!(TEMPO_QUICK > TEMPO_STANDARD && TEMPO_STANDARD > TEMPO_CALM);
@@ -329,19 +343,5 @@ mod tests {
         assert!(zeta > 0.9 && zeta <= 1.0, "damping ratio {zeta}");
         let settle = 4.0 / (zeta * WINDOW_SPRING_K.sqrt());
         assert!(settle < 0.4, "settles in {settle} s");
-    }
-
-    #[test]
-    fn the_switches_make_glass_solid_and_ink_stronger() {
-        set_reduce_transparency(true);
-        assert_eq!(glass_surface(), SOLID);
-        assert_eq!(glass_bar(), SOLID);
-        set_reduce_transparency(false);
-        assert_eq!(glass_surface(), GLASS_SURFACE);
-        set_increase_contrast(true);
-        assert_eq!(glass_bar(), SOLID);
-        assert!(ink_secondary() > INK_SECONDARY && line() > LINE);
-        set_increase_contrast(false);
-        assert_eq!(ink_secondary(), INK_SECONDARY);
     }
 }

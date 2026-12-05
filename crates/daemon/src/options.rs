@@ -1229,9 +1229,6 @@ const STAGE_ONLY: Presence = Presence {
 /// [`Backdrop::surface_wash`]).
 pub(crate) const NIGHT_DIM: f32 = 0.42;
 
-/// The inactive window border hyprland.lua sets, given back when the shell
-/// stops wearing the palette.
-const INACTIVE_BORDER: &str = "rgba(3c3836aa)";
 
 /// The theme's own box colour — the neutral OPTIONS slab, used when nothing
 /// has been sampled yet.
@@ -7683,14 +7680,9 @@ impl crate::App {
                 byte(c[2])
             )
         };
-        // The windows not in focus: the palette's border colour when the
-        // shell wears it, else the system's own (hyprland.lua's).
-        let inactive = if crate::palette::dynamic() {
-            INACTIVE_BORDER.to_owned()
-        } else {
-            let c = crate::palette::current().raised();
-            format!("rgba({}ff)", crate::palette::hex(c))
-        };
+        // The windows not in focus: THE STANDARD's line (D10) — the ink at
+        // 12 %, white over dark apps, black over light ones — in every mode.
+        let inactive = crate::palette::inactive_border_rgba(crate::palette::current().apps_dark);
         // The screen's own ground, where no wallpaper is (and under a
         // picture that does not cover it): the palette's — in both looks,
         // dynamic or not. Hyprland forgets it on a config reload like the

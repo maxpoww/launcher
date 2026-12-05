@@ -11,10 +11,7 @@ use std::path::{Path, PathBuf};
 
 /// Files that may still pass a number, and why. Keep it small: a deliberate
 /// physics, or a surface another pass converts.
-const ALLOWED: &[(&str, &str)] = &[
-    ("desktop.rs", "converted by the surfaces pass"),
-    ("desktop_top.rs", "converted by the surfaces pass"),
-];
+const ALLOWED: &[(&str, &str)] = &[];
 
 /// Every `.rs` under `dir`, as paths relative to `root`.
 fn sources(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
@@ -145,6 +142,9 @@ fn box_radius_is_written_once() {
     let defined: Vec<&str> = files
         .iter()
         .filter(|(rel, _)| rel != "standard_guard.rs")
+        // clipboard.rs keeps the card's own corner: card/view.rs imports it,
+        // and the card is never changed (Max's rule).
+        .filter(|(rel, _)| rel != "clipboard.rs")
         .filter(|(_, text)| text.lines().any(|l| l.contains("const BOX_RADIUS:")))
         .map(|(rel, _)| rel.as_str())
         .collect();
