@@ -2683,6 +2683,7 @@
  "Pause while switching": "Pause pendant le changement",
  "Music waits a moment as the sound moves to another output, so nothing is lost": "La musique attend un instant pendant que le son passe à une autre sortie, pour ne rien perdre",
  "Battery empty — connect the charger": "Batterie vide — branchez le chargeur",
+ "Battery empty — the charger is not keeping up": "Batterie vide — le chargeur ne suit pas",
  "In {secs} s your session is saved and the computer turns off": "Dans {secs} s, votre session est enregistrée et l’ordinateur s’éteint",
  "status": "statut",
  "A Logitech mouse: its own settings need Golem's next update.": "Une souris Logitech : ses propres réglages demandent la prochaine mise à jour de Golem.",
