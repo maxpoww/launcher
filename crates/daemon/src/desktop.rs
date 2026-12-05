@@ -1727,7 +1727,7 @@ pub(crate) fn place_group(
 /// The wash behind a selected item: one soft rounded band around its icon
 /// and name (the mockup's look, 2026-10-07).
 const SEL_WASH: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
-const SEL_RADIUS: f32 = 10.0;
+const SEL_RADIUS: f32 = crate::tokens::RADIUS_CONTROL;
 /// The rubber band: a faint fill and a hairline.
 const BAND_FILL: [f32; 4] = [1.0, 1.0, 1.0, 0.07];
 const BAND_LINE: [f32; 4] = [1.0, 1.0, 1.0, 0.38];
@@ -1994,7 +1994,7 @@ struct Tile<'a> {
 /// The name field while typing: its pad around the text, corner, colours.
 const FIELD_PAD_X: f32 = 7.0;
 const FIELD_PAD_Y: f32 = 2.0;
-const FIELD_RADIUS: f32 = 7.0;
+const FIELD_RADIUS: f32 = crate::tokens::RADIUS_CONTROL;
 const FIELD_BG: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
 const FIELD_RIM: [f32; 4] = [1.0, 1.0, 1.0, 0.18];
 

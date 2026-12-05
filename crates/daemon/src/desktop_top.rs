@@ -184,7 +184,7 @@ impl App {
             fill,
             ink,
             wash: self.options_hover_wash(),
-            radius: crate::clipboard::BOX_RADIUS,
+            radius: crate::kit::BOX_RADIUS,
             // (Flat, as every menu: the dark look's night light sank their
             // lower rows toward black.)
             glass: crate::content::UNLIT,

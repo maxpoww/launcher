@@ -78,11 +78,10 @@ const TEXT_GAP: f32 = 8.0;
 /// actual time string and of hover — so the measured row height and the drawn text
 /// can't disagree on where lines break.
 const TIME_COL_W: f32 = 52.0;
-/// The box's corner radius once fully open: the PILL's own corner (half of a
-/// pill's 23), so the pill grows into its box without its corner changing —
-/// and the one curve of the bar, its boxes, the card and the windows (Max,
-/// 2026-10-12: "unificar todo… respetar las curvas que tienen las píldoras").
-/// It was 10.
+/// The CARD's frame hung under the bar (`card/view.rs` reads it). The boxes
+/// take THE KIT's (`kit::BOX_RADIUS`, THE STANDARD D1); this copy stays only
+/// because the card is never changed (Max's standing rule).
+// not in the standard: the card's own corner, kept as it was.
 pub(crate) const BOX_RADIUS: f32 = 11.5;
 // Zebra striping and resting list-ink dim are shared with the notification
 // box — see `options::App::zebra_stripe`/`dim_ink`.
@@ -2472,7 +2471,7 @@ impl App {
     ) {
         scene.rects.push(RectInst {
             rect: tile,
-            radius: 6.0,
+            radius: crate::tokens::RADIUS_CONTROL,
             color: [ink[0], ink[1], ink[2], 0.10 * e],
             glass: 0.0,
             border: 0.0,

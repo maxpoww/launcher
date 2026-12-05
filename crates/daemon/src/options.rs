@@ -161,9 +161,9 @@ const SUNSET_INNER_GAP: f32 = 4.0;
 /// notif/clipboard boxes. Shared by every module: the panels are the same
 /// object seen twice, and a width that varied per module would make them two.
 pub(crate) const MODULE_BOX_W: f32 = 340.0;
-/// The open box's corner radius — a rounded RECTANGLE like the dock's open
-/// card (`BOX_CORNER_RADIUS` = 24), only smaller for this compact panel.
-pub(crate) const MODULE_PANEL_RADIUS: f32 = 24.0;
+/// The open box's corner radius: a compact box that appears and goes, as the
+/// notification and clipboard boxes are (THE STANDARD D1: a surface).
+pub(crate) const MODULE_PANEL_RADIUS: f32 = crate::tokens::RADIUS_SURFACE;
 /// The blister radius (logical px, pre-scale): how far the banner's swell
 /// fillets as it bulges around the module. The blister rect's quad is expanded
 /// by this so the bulge has room; the shader insets the SDF back. Fed to
@@ -1343,8 +1343,8 @@ fn luminance(c: [f32; 4]) -> f32 {
 /// one, and the outer-plus-inner trick would need an opaque inner fill that
 /// would punch a hole in the box's frosted blur.
 pub(crate) fn push_hover_frame(scene: &mut Scene, r: Rect, ink: [f32; 4], alpha: f32) {
-    /// Corner radius, logical px.
-    const RADIUS: f32 = 7.0;
+    /// Corner radius, logical px: a row inside its box (THE STANDARD D1).
+    const RADIUS: f32 = crate::tokens::RADIUS_CONTROL;
     // THE QUIET LANGUAGE (Max, 2026-10-16): the row under the pointer is
     // WASHED — a breath of the box's own ink behind it — not framed. (It was
     // a hairline frame on the card's edge.)

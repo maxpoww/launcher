@@ -255,7 +255,7 @@ impl Config {
             let r = Rect::new(x + VALUE_X, y - 4.0, w - VALUE_X, 25.0);
             let fade = if live { 1.0 } else { 0.4 };
             // (A field's faint hint; the wash under the pointer.)
-            b.rects.push(RectInst { rect: r, radius: 7.0, color: [wash[0], wash[1], wash[2], wash[3] * if lit(hit) { 1.2 } else { QUIET_HINT } * fade], glass: 0.0, border: 0.0 });
+            b.rects.push(RectInst { rect: r, radius: crate::tokens::RADIUS_CONTROL, color: [wash[0], wash[1], wash[2], wash[3] * if lit(hit) { 1.2 } else { QUIET_HINT } * fade], glass: 0.0, border: 0.0 });
             b.labels.push(text(value, (r.x + 10.0, y), r.w - 34.0, FONT_PX, LINE_PX, false, at(0.92 * fade)));
             b.labels.push(text("›", (r.x + r.w - 18.0, y), 12.0, FONT_PX, LINE_PX, false, at(DIM * fade)));
             if live {
@@ -293,7 +293,7 @@ impl Config {
         // The name, typed by its owner: a field.
         let field = Rect::new(x + VALUE_X, y - 4.0, w - VALUE_X, 25.0);
         let field_wash = if self.editing { 2.2 } else if lit(Hit::Name) { 1.2 } else { QUIET_HINT };
-        b.rects.push(RectInst { rect: field, radius: 7.0, color: [wash[0], wash[1], wash[2], wash[3] * field_wash], glass: 0.0, border: 0.0 });
+        b.rects.push(RectInst { rect: field, radius: crate::tokens::RADIUS_CONTROL, color: [wash[0], wash[1], wash[2], wash[3] * field_wash], glass: 0.0, border: 0.0 });
         if self.editing && self.all && !self.phone.name.is_empty() {
             // Selected whole: the first key replaces it.
             let sel_w = (self.phone.name.chars().count() as f32 * FONT_PX * 0.56 + 8.0).min(field.w - 12.0);
@@ -389,7 +389,7 @@ impl Config {
             let said = crate::i18n::fill(tr("This moves {0} off the phone into {1}. Each file is deleted from the phone only after its copy here has been checked."), &[("0", &(self.would_free().map_or_else(|| "your files".to_owned(), |b| format!("about {}", crate::desktop_props::size_text(b))))), ("1", &self.folder_text())]);
             let lines = wrapped(&said);
             let block_h = 10.0 + lines.len() as f32 * SAY_LINE + 8.0 + 23.0 + 10.0;
-            b.rects.push(RectInst { rect: Rect::new(x - 6.0, top, w + 12.0, block_h), radius: 8.0, color: tint(danger(), 0.10), glass: 0.0, border: 0.0 });
+            b.rects.push(RectInst { rect: Rect::new(x - 6.0, top, w + 12.0, block_h), radius: crate::tokens::RADIUS_CONTROL, color: tint(danger(), 0.10), glass: 0.0, border: 0.0 });
             y += 10.0;
             for line in lines {
                 b.labels.push(text(&line, (x + 4.0, y), w - 8.0, FONT_PX, SAY_LINE, false, at(0.92)));

@@ -200,7 +200,7 @@ const TILE_GAP: f32 = 9.0;
 pub(crate) const TILES_PER_PAGE: usize = 63;
 const TILE_DOTS_H: f32 = 22.0;
 const TILE_DOT: f32 = 6.0;
-const TILE_RADIUS: f32 = 8.0;
+const TILE_RADIUS: f32 = crate::tokens::RADIUS_CONTROL;
 /// A palette card's colour at Palette 100 ("full colour"), against as made.
 const CARD_FULL: f32 = 0.6;
 const TILE_MAX_W: f32 = 420.0;
@@ -438,7 +438,7 @@ const GRID_TOP: f32 = content::GRID_TOP_GAP + content::SECTION_TITLE_H;
 const GRID_BOTTOM: f32 = 56.0;
 /// The box under the pointer: its inset in the cell and its corner.
 const CELL_INSET: f32 = 4.0;
-const CELL_RADIUS: f32 = 14.0;
+const CELL_RADIUS: f32 = crate::tokens::RADIUS_SURFACE;
 /// The plate's corner as a share of its side (what a setting's box grows
 /// out of).
 const PLATE_CORNER: f32 = 0.22;

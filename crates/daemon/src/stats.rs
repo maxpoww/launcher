@@ -230,7 +230,7 @@ fn band_w(ink: f32, value_w: f32, s: f32) -> f32 {
 /// The open panel's corner radius: the CLIPBOARD's, imported rather than
 /// chosen again — it is the other box on this edge, and a second opinion about
 /// the same corner is exactly the inconsistency the bar cannot afford.
-use crate::clipboard::BOX_RADIUS;
+use crate::kit::BOX_RADIUS;
 /// How far a wheel has to travel before the box opens. The same idea as the
 /// clipboard's notch: one deliberate push, not a graze.
 const NOTCH: f32 = 1.0;

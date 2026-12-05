@@ -884,7 +884,7 @@ const ROW_H: f32 = 29.0;
 const SEP_H: f32 = 9.0;
 const NOTE_H: f32 = 22.0;
 /// A row's band's corner; the panel's is the boxes' (`MenuPaint::radius`).
-const ROW_RADIUS: f32 = 5.0;
+const ROW_RADIUS: f32 = crate::tokens::RADIUS_CONTROL;
 /// Text: size, line, and where it starts (after the symbol).
 const FONT_PX: f32 = 12.5;
 const LINE_PX: f32 = 16.0;

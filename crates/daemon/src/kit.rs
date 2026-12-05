@@ -24,8 +24,9 @@ pub(crate) const SWITCH_KNOB: f32 = 12.0;
 pub(crate) const SWITCH_LINE: f32 = 0.38;
 pub(crate) const SWITCH_KNOB_OFF: f32 = 0.75;
 
-/// A row's corner radius (times the scale).
-pub(crate) const ROW_RADIUS: f32 = 7.0;
+/// A row's corner radius (times the scale): what lives inside a surface
+/// (THE STANDARD D1).
+pub(crate) const ROW_RADIUS: f32 = crate::tokens::RADIUS_CONTROL;
 
 /// ⏏ — what lets a drive or a phone go (× only closes; the can throws away).
 pub(crate) const GLYPH_EJECT: &str = "\u{f052}";
@@ -221,8 +222,9 @@ pub(crate) fn push_name(scene: &mut Scene, r: Rect, words: &str, a: f32, s: f32)
     });
 }
 
-/// A box's corner (times the scale): every box of the banner and the dock.
-pub(crate) const BOX_RADIUS: f32 = 11.5;
+/// A box's corner (times the scale): every box of the banner and the dock —
+/// a surface that appears and goes (THE STANDARD D1).
+pub(crate) const BOX_RADIUS: f32 = crate::tokens::RADIUS_SURFACE;
 
 impl crate::App {
     /// A banner box's corner at the bar's scale (THE KIT: one corner, at every
