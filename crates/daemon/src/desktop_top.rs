@@ -207,17 +207,17 @@ impl App {
     pub(crate) fn desktop_ease_panels(&mut self, dt: f32) -> bool {
         let mut moving = false;
         if let Some(menu) = self.desktop.menu.as_mut() {
-            let (t, m) = crate::animation::ease_toward(menu.t, 1.0, dt, 20.0, 0.004);
+            let (t, m) = crate::animation::ease_toward(menu.t, 1.0, dt, crate::tokens::TEMPO_STANDARD, 0.004);
             menu.t = t;
             moving |= m;
         }
         if let Some(props) = self.desktop.props.as_mut() {
-            let (t, m) = crate::animation::ease_toward(props.t, 1.0, dt, 16.0, 0.004);
+            let (t, m) = crate::animation::ease_toward(props.t, 1.0, dt, crate::tokens::TEMPO_STANDARD, 0.004);
             props.t = t;
             moving |= m;
         }
         if let Some(config) = self.desktop.config.as_mut() {
-            let (t, m) = crate::animation::ease_toward(config.t, 1.0, dt, 16.0, 0.004);
+            let (t, m) = crate::animation::ease_toward(config.t, 1.0, dt, crate::tokens::TEMPO_STANDARD, 0.004);
             config.t = t;
             moving |= m;
         }

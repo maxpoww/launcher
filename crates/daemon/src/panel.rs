@@ -501,16 +501,18 @@ fn symbol_of(label: &str) -> &'static str {
     }
 }
 
-// ---- Motion (rates are 1/s for exponential approach) --------------------
-const GLIDE_RATE: f32 = 24.0;
-const SIZE_RATE: f32 = 26.0;
-const FADE_IN_RATE: f32 = 22.0;
+// ---- Motion (rates are 1/s for exponential approach; THE STANDARD D13:
+// what arrives at the standard tempo, what answers the pointer quick) -----
+const GLIDE_RATE: f32 = crate::tokens::TEMPO_STANDARD;
+const SIZE_RATE: f32 = crate::tokens::TEMPO_STANDARD;
+const FADE_IN_RATE: f32 = crate::tokens::TEMPO_STANDARD;
 /// How fast a pill comes closer under the pointer, and by how much: the
-/// search pill's and fast launch's (`frame.rs`, `content.rs`).
-pub(crate) const LIFT_RATE: f32 = 12.0;
+/// search pill's and fast launch's (`frame.rs`, `content.rs`). It answers
+/// the pointer: the quick tempo.
+pub(crate) const LIFT_RATE: f32 = crate::tokens::TEMPO_QUICK;
 pub(crate) const LIFT: f32 = 0.07;
-/// The open-box morph's rate.
-const OPEN_RATE: f32 = 14.0;
+/// The open-box morph's rate: a box arriving.
+const OPEN_RATE: f32 = crate::tokens::TEMPO_STANDARD;
 
 // ---- The game ------------------------------------------------------------
 /// Uses fade: one counts half after this many days.
@@ -1049,9 +1051,12 @@ pub(crate) fn left_hand(keysym: Keysym) -> Keysym {
 /// follow it: a window pops in from 1 % of its size on the spring "easy"
 /// (`windowsIn`) while it fades in over 173 ms (`fadeIn`); it pops out
 /// straight in 149 ms (`windowsOut`) while it fades over 146 ms
-/// (`fadeOut`); both fades on the curve "almostLinear".
+/// (`fadeOut`); both fades on the curve "almostLinear". The spring is THE
+/// STANDARD's one copy (`tokens::WINDOW_SPRING_K/C`); the fades and the
+/// pop-out still mirror Hyprland's animation config, changed on the system
+/// side — keep them equal to it.
 const WINDOW_POP_FROM: f32 = 0.01;
-const WINDOW_SPRING: (f32, f32) = (322.8714, 33.6891); // stiffness, dampening (mass 1)
+const WINDOW_SPRING: (f32, f32) = (crate::tokens::WINDOW_SPRING_K, crate::tokens::WINDOW_SPRING_C); // stiffness, dampening (mass 1)
 const WINDOW_FADE_IN: f32 = 0.173;
 const WINDOW_FADE_OUT: f32 = 0.146;
 const WINDOW_POP_OUT: f32 = 0.149;

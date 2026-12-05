@@ -5066,12 +5066,12 @@ impl App {
             .unwrap_or(0.0);
         let target = if self.desktop.hidden { 0.0 } else { 1.0 };
         let (shown, mut moving) =
-            crate::animation::ease_toward(self.desktop.shown, target, dt, 14.0, 0.004);
+            crate::animation::ease_toward(self.desktop.shown, target, dt, crate::tokens::TEMPO_CALM, 0.004);
         self.desktop.shown = shown;
         // Devices shown alone fade the same way, in and out.
         let solo_target = if self.desktop.hidden && self.desktop.solo_on { 1.0 } else { 0.0 };
         let (solo_t, solo_moving) =
-            crate::animation::ease_toward(self.desktop.solo_t, solo_target, dt, 14.0, 0.004);
+            crate::animation::ease_toward(self.desktop.solo_t, solo_target, dt, crate::tokens::TEMPO_CALM, 0.004);
         self.desktop.solo_t = solo_t;
         moving |= solo_moving;
         if !self.desktop.solo_on && solo_t <= 0.0 {

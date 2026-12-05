@@ -7751,8 +7751,8 @@ impl crate::App {
     /// the shell arrives where it already is; otherwise they are the
     /// dock's. Eased either way: quick, never a step.
     pub(crate) fn quick_colours(&mut self, dt: f32, dock_fill: [f32; 4], dock_ink: [f32; 4]) -> ([f32; 4], [f32; 4], bool) {
-        /// τ ≈ 80 ms: there in a quarter of a second.
-        const RATE: f32 = 12.0;
+        /// A colour change of the whole box: THE STANDARD D13's calm tempo.
+        const RATE: f32 = crate::tokens::TEMPO_CALM;
         let (fill_to, ink_to) = match self.wall_guess.filter(|_| crate::palette::dynamic()) {
             Some(guess) => {
                 // (The new picture as the shell will show it: filtered too.)
@@ -7795,12 +7795,12 @@ impl crate::App {
     ///
     /// The caller keeps frames coming while [`DockPaint::moving`] is set.
     pub(crate) fn dock_surface_eased(&mut self, dt: f32) -> DockPaint {
-        /// Fill approach rate (s⁻¹): τ ≈ 45 ms, settled in ~140 ms — just
-        /// enough blend to kill the one-frame blink, still reads instant.
-        const DOCK_FILL_RATE: f32 = 22.0;
-        /// Ink/wash approach rate (s⁻¹): faster still, so text spends the
-        /// least time between its two legible extremes.
-        const DOCK_INK_RATE: f32 = 30.0;
+        /// Fill approach rate (s⁻¹, THE STANDARD D13's standard tempo):
+        /// just enough blend to kill the one-frame blink.
+        const DOCK_FILL_RATE: f32 = crate::tokens::TEMPO_STANDARD;
+        /// Ink/wash approach rate (s⁻¹): the quick tempo, so text spends
+        /// the least time between its two legible extremes.
+        const DOCK_INK_RATE: f32 = crate::tokens::TEMPO_QUICK;
         /// Per-channel ease of an RGBA value toward `target`; `None` (and
         /// the hidden snap) seed instantly.
         fn ease_rgba(

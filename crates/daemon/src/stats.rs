@@ -105,11 +105,10 @@ pub(crate) fn pastel(ink: [f32; 4], state: [f32; 4], light_ground: bool) -> [f32
 /// How long the pointer rests on a symbol before its pill opens (THE
 /// STANDARD D14: the hover intent).
 pub(crate) const OPEN_AFTER: Duration = crate::tokens::DELAY_INTENT;
-/// Opening and closing tempos, 95 % of the way in 120 ms and in 80 ms (Max's
-/// picks, off the mockup's sliders). A deliberate exception to law 3's one
-/// tempo (`MORPH_RATE`, ~230 ms): a reading glanced at answers at once.
-pub(crate) const OPEN_RATE: f32 = 3.0 / 0.120;
-pub(crate) const CLOSE_RATE: f32 = 3.0 / 0.080;
+/// Opening and closing tempos (THE STANDARD D13): what arrives at the
+/// standard tempo, what leaves at the quick one.
+pub(crate) const OPEN_RATE: f32 = crate::tokens::TEMPO_STANDARD;
+pub(crate) const CLOSE_RATE: f32 = crate::tokens::TEMPO_QUICK;
 /// A colour goes back to a better one only once its value is this many points
 /// past the limit, so a reading that hovers round a limit does not blink.
 const SETTLE_POINTS: f32 = 3.0;
