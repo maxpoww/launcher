@@ -107,6 +107,42 @@ pub(crate) enum QuickHit {
     Dnd,
 }
 
+/// THE QUIET LISTENING while two outputs play at once (out_align.rs,
+/// `listen`): a few seconds of what plays, as sent and as the microphone
+/// hears it, now and then — often at first, seldom once they were heard
+/// together. Heard out of step twice running, the gear's pill "Align" comes
+/// (moments.rs); its click aligns them with the chirps.
+#[derive(Default)]
+struct Echo {
+    /// The watch's turn (a newer one, or the pair's end, ends an older timer).
+    turn: u64,
+    /// A listening is under way.
+    busy: bool,
+    /// Heard together this many times since the watch began.
+    together: u8,
+    /// The last listening heard them this far apart (ms), not yet said.
+    apart: Option<u32>,
+    /// The pill is out.
+    said: bool,
+    /// Not said again before this (a click found them together after all).
+    hush: Option<Instant>,
+}
+
+/// The first quiet listening after two begin to play.
+const ECHO_FIRST: Duration = Duration::from_secs(10);
+/// Then this often, until they were heard together [`ECHO_SURE`] times…
+const ECHO_OFTEN: Duration = Duration::from_secs(60);
+const ECHO_SURE: u8 = 3;
+/// …and this seldom after.
+const ECHO_SELDOM: Duration = Duration::from_secs(300);
+/// Heard apart once: heard again this soon, to be sure.
+const ECHO_AGAIN: Duration = Duration::from_secs(6);
+/// Two hearings agree within this (ms); less apart than [`ECHO_MIN`] is none.
+const ECHO_AGREE: u32 = 30;
+const ECHO_MIN: u32 = 40;
+/// A pill that was wrong is not shown again for this long.
+const ECHO_HUSH: Duration = Duration::from_secs(900);
+
 /// Where the aligning of two outputs stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Align {
@@ -163,6 +199,8 @@ pub(crate) struct QuickState {
     both_seen: bool,
     /// The aligning of the two: under way, or how it ended (the row's words).
     align: Option<Align>,
+    /// The quiet listening for an echo while two play.
+    echo: Echo,
     /// The level a press took hold of, until the release.
     pub(crate) drag: Option<Level>,
     /// The warmth night light had when it was turned off (this run).
@@ -330,6 +368,7 @@ impl App {
         self.gear.quick.both_seen = false;
         self.gear.quick.out_volume = None;
         self.gear.quick.align = None;
+        self.quick_echo_end();
         both_note(None);
         if let Some((a, b)) = &pair {
             let ids: Vec<String> = self
@@ -361,6 +400,9 @@ impl App {
             return;
         };
         if on {
+            if !self.gear.quick.both_seen {
+                self.quick_echo_watch(ECHO_FIRST);
+            }
             self.gear.quick.both_seen = true;
         } else if self.gear.quick.both_seen || !self.gear.quick.both_known {
             // (Seen and gone; or an earlier run's note with no pair playing.)
@@ -369,10 +411,100 @@ impl App {
         }
     }
 
+    // --- the quiet listening ---------------------------------------------------
+
+    /// Starts the watch over (two began to play, or were just aligned).
+    fn quick_echo_watch(&mut self, first: Duration) {
+        let echo = &mut self.gear.quick.echo;
+        echo.turn += 1;
+        echo.together = 0;
+        echo.apart = None;
+        let mine = echo.turn;
+        let timer = calloop::timer::Timer::from_duration(first);
+        let _ = self.loop_handle.insert_source(timer, move |_, _, app: &mut App| {
+            if app.gear.quick.echo.turn != mine || app.quick_both().is_none() {
+                return calloop::timer::TimeoutAction::Drop;
+            }
+            app.quick_echo_listen();
+            let echo = &app.gear.quick.echo;
+            calloop::timer::TimeoutAction::ToDuration(if echo.apart.is_some() && !echo.said {
+                ECHO_AGAIN
+            } else if echo.together < ECHO_SURE {
+                ECHO_OFTEN
+            } else {
+                ECHO_SELDOM
+            })
+        });
+    }
+
+    /// The two ended: no watch, no pill.
+    fn quick_echo_end(&mut self) {
+        let echo = &mut self.gear.quick.echo;
+        echo.turn += 1;
+        echo.apart = None;
+        if std::mem::take(&mut echo.said) {
+            self.moments_echo(false);
+        }
+    }
+
+    /// One quiet listening, off the loop (nothing while one runs, or while
+    /// the chirps do).
+    fn quick_echo_listen(&mut self) {
+        if self.gear.quick.echo.busy || self.gear.quick.align == Some(Align::Listening) {
+            return;
+        }
+        self.gear.quick.echo.busy = true;
+        let mine = self.gear.quick.echo.turn;
+        self.desktop_off_loop(
+            || crate::out_align::listen(BOTH_NODE),
+            move |app, step| {
+                use crate::out_align::Step;
+                let now = Instant::now();
+                let echo = &mut app.gear.quick.echo;
+                echo.busy = false;
+                if echo.turn != mine {
+                    return;
+                }
+                info!("quick settings: listened to the two: {step:?}");
+                match step {
+                    Step::Unknown => {}
+                    Step::Together | Step::Apart(..=ECHO_MIN) => {
+                        echo.together = echo.together.saturating_add(1);
+                        echo.apart = None;
+                        if std::mem::take(&mut echo.said) {
+                            info!("quick settings: the two play together again");
+                            app.moments_echo(false);
+                        }
+                    }
+                    Step::Apart(ms) => {
+                        echo.together = 0;
+                        let agrees = echo.apart.is_some_and(|was| was.abs_diff(ms) <= ECHO_AGREE);
+                        echo.apart = Some(ms);
+                        if agrees && !echo.said && echo.hush.is_none_or(|until| now >= until) {
+                            echo.said = true;
+                            info!("quick settings: the two are heard {ms} ms apart: the pill");
+                            app.moments_echo(true);
+                        }
+                    }
+                }
+            },
+        );
+    }
+
+    /// What the aligning says of itself while it runs or failed (the echo
+    /// pill's words then).
+    pub(crate) fn quick_align_words(&self) -> Option<&'static str> {
+        match self.gear.quick.align {
+            Some(Align::Listening) => Some(tr("Listening…")),
+            Some(Align::Unheard) => Some(tr("Could not hear both. Turn them up and try again")),
+            _ => None,
+        }
+    }
+
     /// ALIGN THE TWO: a chirp through each, the microphone listening
     /// (out_align.rs, off the loop, about six seconds); the one heard later
     /// is told so, and PipeWire holds the other back.
-    fn quick_align(&mut self) {
+    pub(crate) fn quick_align(&mut self) {
         if self.gear.quick.align == Some(Align::Listening) {
             return;
         }
@@ -410,6 +542,20 @@ impl App {
                     }
                 });
                 info!("quick settings: aligning ended {:?} ({heard:?})", app.gear.quick.align);
+                // The pill goes with an answer (found together after all: not
+                // shown again for a while); the watch begins again.
+                match app.gear.quick.align {
+                    Some(Align::Done | Align::Already) => {
+                        if app.gear.quick.align == Some(Align::Already) {
+                            app.gear.quick.echo.hush = Some(Instant::now() + ECHO_HUSH);
+                        }
+                        if std::mem::take(&mut app.gear.quick.echo.said) {
+                            app.moments_echo(false);
+                        }
+                        app.quick_echo_watch(ECHO_OFTEN);
+                    }
+                    _ => app.schedule_moments_frame(),
+                }
                 app.gear_changed();
             },
         );
