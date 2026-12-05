@@ -3240,7 +3240,10 @@ fn hyprlock_conf_with(t: &Theme, back: &LockBack, face: &LockFace) -> String {
         lock_words(&face.hint),
         card,
         card_edge,
-        if crate::corners::apps_corners().all { 0 } else { 28 },
+        // The card: THE STANDARD's window curve (D1). hyprlock draws only a
+        // circle's quarter, so the curve's SIZE (21, the superellipse of 14
+        // at power 3); square with the switch for all corners off.
+        if crate::corners::apps_corners().all { 0 } else { crate::tokens::RADIUS_WINDOW.abs().round() as i32 },
         field_fill,
         field_edge,
         on(face.media),
@@ -5522,7 +5525,7 @@ mod tests {
         assert!(!base.contains("weather"));
         assert!(base.contains("$golem_time = $TIME\n$golem_layout = \n"));
         assert!(base.contains("$golem_hint = Press any key to unlock\n"));
-        assert!(base.contains("$golem_glass_rounding = 28\n") || base.contains("$golem_glass_rounding = 0\n"));
+        assert!(base.contains("$golem_glass_rounding = 21\n") || base.contains("$golem_glass_rounding = 0\n"));
         // The glass: hex colours (the comma form's alpha is read with the locale).
         for key in ["$golem_glass = ", "$golem_glass_edge = ", "$golem_field_fill = ", "$golem_field_edge = "] {
             let line = base.lines().find(|l| l.starts_with(key)).unwrap();
