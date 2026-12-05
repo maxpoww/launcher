@@ -1240,7 +1240,10 @@ const BOX_SLAB: [f32; 3] = [0.10, 0.10, 0.12];
 /// The zebra must carry the same value: a stripe drawn opaque over a
 /// translucent panel hides the blur under every other row, which is exactly
 /// how it looked — one band frosted, the next flat.
-pub(crate) const BOX_ALPHA: f32 = 0.80;
+/// THE STANDARD D9: the glass of what appears and goes. Drawn through
+/// `tokens::glass_surface()` (solid under Reduce transparency); this const is
+/// the audit's reference value.
+pub(crate) const BOX_ALPHA: f32 = crate::tokens::GLASS_SURFACE;
 
 /// The height EVERY open box on this bar grows to — the clipboard's history,
 /// the notification drawer, the settings readout's panel. **One drawer, one
@@ -1284,14 +1287,21 @@ pub(crate) const LIST_DIM: f32 = 0.67;
 pub(crate) const LIST_DIM_LIGHT: f32 = 0.88;
 
 impl crate::App {
+    /// Every glass drawn solid: the config's intent or Controls →
+    /// Accessibility's Reduce transparency (or Increase contrast) — THE
+    /// STANDARD's switch, `tokens::reduce_transparency`.
+    pub(crate) fn reduce_transparency(&self) -> bool {
+        self.config.accessibility.reduce_transparency || crate::tokens::reduce_transparency()
+    }
+
     /// The open boxes' panel/zebra alpha: [`BOX_ALPHA`] glass normally, the
     /// theme's `open_opacity` where set (the light tier: no blur behind),
     /// fully opaque under the reduce-transparency intent.
     pub(crate) fn box_panel_alpha(&self) -> f32 {
-        if self.config.accessibility.reduce_transparency {
-            return 1.0;
+        if self.reduce_transparency() {
+            return crate::tokens::SOLID;
         }
-        let a = self.config.theme.open_alpha(BOX_ALPHA);
+        let a = self.config.theme.open_alpha(crate::tokens::glass_surface());
         // DENSE ENOUGH TO READ ON over whatever is behind (`worst_behind`) —
         // its words: the ink, and the accent and the red the boxes write in.
         let (fill, ink) = self.options_box_surface();
@@ -3213,7 +3223,7 @@ impl App {
     pub(crate) fn options_bar_fill(&self) -> ([f32; 4], bool) {
         match self.options_bar_matched {
             Some(c) => (c, true),
-            None if self.options_paused() || self.config.accessibility.reduce_transparency => {
+            None if self.options_paused() || self.reduce_transparency() => {
                 (self.options_box_surface().0, true)
             }
             None => ([0.0, 0.0, 0.0, 0.10], false),
@@ -7738,7 +7748,7 @@ impl crate::App {
     /// the screen (no palette pair on the shell) and what is behind it is
     /// near-white (`tone_of`).
     pub(crate) fn dock_tone(&self) -> f32 {
-        if crate::palette::shell().is_some() || self.config.accessibility.reduce_transparency {
+        if crate::palette::shell().is_some() || self.reduce_transparency() {
             return 0.0;
         }
         self.dock_regime().get().map_or(0.0, tone_of)
@@ -7937,7 +7947,7 @@ impl crate::App {
         // white page read 2.8:1, its titles nearly gone (the rig, 2026-10-23
         // — the frost is sampled beside the card, not under it). And what it
         // shows under its words then, for the faint ones (`faded_on`).
-        let base = if self.config.accessibility.reduce_transparency { 1.0 } else { self.config.theme.open_alpha(fill[3]) };
+        let base = if self.reduce_transparency() { crate::tokens::SOLID } else { self.config.theme.open_alpha(fill[3]) };
         let worst = worst_behind(ink);
         let open_alpha = dense_enough(fill, ink, worst, base);
         let seen = seen_through(fill, open_alpha, worst);
