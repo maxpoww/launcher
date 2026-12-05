@@ -163,7 +163,7 @@ pub(crate) fn edit_parts_for(r: Rect, crop_waiting: bool, pdf: Option<bool>) -> 
     };
     let mut items: Vec<(Btn, f32)> = tools
         .iter()
-        .map(|&t| (Btn::Tool(t), word_w(btn_word(Btn::Tool(t)), 12.0) + 22.0))
+        .map(|&t| (Btn::Tool(t), word_w(btn_word(Btn::Tool(t)), crate::tokens::TYPE_LABEL) + 22.0))
         .collect();
     if pdf.is_none() {
         items.push((Btn::Turn, word_w(btn_word(Btn::Turn), crate::tokens::TYPE_LABEL) + 22.0));
