@@ -13,7 +13,14 @@ mod app_actions;
 mod app_caps;
 mod web_actions;
 mod animation;
+// (Some of THE STANDARD's words are not spoken here yet — the states, the
+// spaces, the person's dim — and the surfaces' pass speaks them: allowed
+// until every surface does.)
+#[allow(dead_code)]
 mod tokens;
+// THE STANDARD's "no loose numbers" for the rates, read from the sources.
+#[cfg(test)]
+mod standard_guard;
 mod app_themes;
 mod applier;
 mod apps;
