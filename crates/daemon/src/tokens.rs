@@ -200,6 +200,19 @@ pub(crate) const DIM_UNFOCUSED: f32 = 0.0;
 /// … and when the person asks for the dimming (Controls).
 pub(crate) const DIM_UNFOCUSED_ON: f32 = 0.20;
 
+static DIM_ASKED: AtomicBool = AtomicBool::new(false);
+
+/// The person's "Dim windows out of focus" (Controls; off as shipped).
+pub(crate) fn set_dim_unfocused(on: bool) {
+    DIM_ASKED.store(on, Ordering::Relaxed);
+}
+
+/// How dark an unfocused window goes now: [`DIM_UNFOCUSED`], or
+/// [`DIM_UNFOCUSED_ON`] when the person asked for the dimming.
+pub(crate) fn dim_unfocused() -> f32 {
+    if DIM_ASKED.load(Ordering::Relaxed) { DIM_UNFOCUSED_ON } else { DIM_UNFOCUSED }
+}
+
 // ── Space and targets ───────────────────────────────────────────────────
 
 /// The unit: every space is a multiple of 4.
