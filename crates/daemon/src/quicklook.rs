@@ -2433,7 +2433,7 @@ impl App {
             if hot {
                 g.rects.push(RectInst {
                     rect: x,
-                    radius: 12.0,
+                    radius: crate::tokens::radius_full(x.h),
                     color: [1.0, 1.0, 1.0, 0.16 * open],
                     glass: 0.0,
                     border: 0.0,
@@ -2669,7 +2669,7 @@ impl App {
                         Rect::new(body.x + (body.w - w) / 2.0, body.y + body.h - 38.0, w, 24.0);
                     g.rects.push(RectInst {
                         rect: pill,
-                        radius: 12.0,
+                        radius: crate::tokens::radius_full(pill.h),
                         color: [0.0, 0.0, 0.0, 0.55 * open],
                         glass: 0.0,
                         border: 0.0,
@@ -3118,7 +3118,7 @@ impl App {
                 };
                 ng.rects.push(RectInst {
                     rect: pill,
-                    radius: 14.0,
+                    radius: crate::tokens::radius_full(pill.h),
                     color: [0.06, 0.07, 0.09, 0.85 * fade],
                     glass: 0.0,
                     border: 0.0,

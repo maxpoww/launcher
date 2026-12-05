@@ -149,9 +149,9 @@ pub(crate) fn edit_parts(r: Rect, crop_waiting: bool) -> EditParts {
 /// The same for a PDF's page (`pdf`: whether a signature is kept, to offer
 /// drawing a new one): its own tools.
 pub(crate) fn edit_parts_for(r: Rect, crop_waiting: bool, pdf: Option<bool>) -> EditParts {
-    let save_w = word_w(tr("Save"), 12.0) + 28.0;
-    let copy_w = word_w(tr("Save copy"), 12.0) + 28.0;
-    let cancel_w = word_w(tr("Click again to discard"), 12.0).max(word_w(tr("Cancel"), 12.0)) + 28.0;
+    let save_w = word_w(tr("Save"), crate::tokens::TYPE_LABEL) + 28.0;
+    let copy_w = word_w(tr("Save copy"), crate::tokens::TYPE_LABEL) + 28.0;
+    let cancel_w = word_w(tr("Click again to discard"), crate::tokens::TYPE_LABEL).max(word_w(tr("Cancel"), crate::tokens::TYPE_LABEL)) + 28.0;
     let save = Rect::new(r.x + r.w - 12.0 - save_w, r.y + 10.0, save_w, 26.0);
     let copy = Rect::new(save.x - 8.0 - copy_w, r.y + 10.0, copy_w, 26.0);
     let cancel = Rect::new(copy.x - 8.0 - cancel_w, r.y + 10.0, cancel_w, 26.0);
@@ -166,18 +166,18 @@ pub(crate) fn edit_parts_for(r: Rect, crop_waiting: bool, pdf: Option<bool>) -> 
         .map(|&t| (Btn::Tool(t), word_w(btn_word(Btn::Tool(t)), 12.0) + 22.0))
         .collect();
     if pdf.is_none() {
-        items.push((Btn::Turn, word_w(btn_word(Btn::Turn), 12.0) + 22.0));
+        items.push((Btn::Turn, word_w(btn_word(Btn::Turn), crate::tokens::TYPE_LABEL) + 22.0));
     }
     if pdf == Some(true) {
-        items.push((Btn::NewSign, word_w(btn_word(Btn::NewSign), 12.0) + 22.0));
+        items.push((Btn::NewSign, word_w(btn_word(Btn::NewSign), crate::tokens::TYPE_LABEL) + 22.0));
     }
     for i in 0..INKS.len() {
         items.push((Btn::Ink(i), 22.0));
     }
     if crop_waiting {
-        items.push((Btn::Apply, word_w(btn_word(Btn::Apply), 12.0) + 22.0));
+        items.push((Btn::Apply, word_w(btn_word(Btn::Apply), crate::tokens::TYPE_LABEL) + 22.0));
     }
-    items.push((Btn::Undo, word_w(btn_word(Btn::Undo), 12.0) + 22.0));
+    items.push((Btn::Undo, word_w(btn_word(Btn::Undo), crate::tokens::TYPE_LABEL) + 22.0));
     let gap = 4.0;
     let total: f32 =
         items.iter().map(|(_, w)| w).sum::<f32>() + gap * (items.len() as f32 - 1.0) + 12.0;
@@ -250,9 +250,9 @@ pub(crate) fn pad_parts(r: Rect) -> PadParts {
     );
     let draw = Rect::new(panel.x + 14.0, panel.y + 38.0, w, draw_h);
     let by = draw.y + draw_h + 10.0;
-    let done_w = word_w(tr("Use"), 12.0) + 28.0;
-    let clear_w = word_w(tr("Clear"), 12.0) + 28.0;
-    let cancel_w = word_w(tr("Cancel"), 12.0) + 28.0;
+    let done_w = word_w(tr("Use"), crate::tokens::TYPE_LABEL) + 28.0;
+    let clear_w = word_w(tr("Clear"), crate::tokens::TYPE_LABEL) + 28.0;
+    let cancel_w = word_w(tr("Cancel"), crate::tokens::TYPE_LABEL) + 28.0;
     let done = Rect::new(draw.x + draw.w - done_w, by, done_w, 26.0);
     let clear = Rect::new(done.x - 8.0 - clear_w, by, clear_w, 26.0);
     let cancel = Rect::new(clear.x - 8.0 - cancel_w, by, cancel_w, 26.0);
@@ -1397,11 +1397,11 @@ impl App {
         // A signature: where to put it said; or its box to draw it in.
         if edit.tool == Tool::Sign && edit.sig.is_some() && edit.pad.is_none() {
             let word = tr("Click where the signature goes");
-            let w = word_w(word, 12.0) + 28.0;
+            let w = word_w(word, crate::tokens::TYPE_LABEL) + 28.0;
             let hint = Rect::new(r.x + (r.w - w) / 2.0, parts.bar.y - 36.0, w, 26.0);
             over.rects.push(RectInst {
                 rect: hint,
-                radius: 13.0,
+                radius: crate::tokens::radius_full(hint.h),
                 color: [0.06, 0.07, 0.09, 0.84 * open],
                 glass: 0.0,
                 border: 0.0,
