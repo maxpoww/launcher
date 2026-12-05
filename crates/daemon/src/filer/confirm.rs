@@ -27,7 +27,7 @@ const BTN_H: f32 = 28.0;
 const BTN_PAD: f32 = 14.0;
 const BTN_GAP: f32 = 8.0;
 const BTN_TOP: f32 = 18.0;
-const BTN_RADIUS: f32 = 6.0;
+const BTN_RADIUS: f32 = crate::tokens::RADIUS_CONTROL;
 /// The buttons at rest: the panel a step toward the ink.
 const BTN_REST: f32 = 0.07;
 /// How fast it comes up (what arrives).

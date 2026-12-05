@@ -707,7 +707,7 @@ impl App {
             }
             // (The place the sidebar cycle has lit: a menu row's quiet tint.)
             if win.cycle.is_some_and(|(c, _)| c == n) {
-                list.rects.push(rect(row, 6.0, cycle_tint));
+                list.rects.push(rect(row, crate::tokens::RADIUS_CONTROL, cycle_tint));
             }
             // (A place a drag is held on wears the box — and loses it for
             // a blink just before it opens.)
@@ -716,9 +716,9 @@ impl App {
             // (`..` with nowhere up: in its spot, at a disabled row's ink.)
             let dim = if place.nowhere() { NOWHERE_INK } else { 1.0 };
             if here {
-                list.rects.push(rect(row, 6.0, tones.sunk));
+                list.rects.push(rect(row, crate::tokens::RADIUS_CONTROL, tones.sunk));
             } else if win.hover == Spot::Place(n) {
-                list.rects.push(rect(row, 6.0, tones.hover));
+                list.rects.push(rect(row, crate::tokens::RADIUS_CONTROL, tones.hover));
             }
             let key = win.place_key(place);
             let at = Rect::new(row.x + 8.0, row.y + (row_h - icon) / 2.0, icon, icon);
@@ -847,9 +847,9 @@ impl App {
             |g: &mut GridContent, win: &Win, r: Rect, sign: &str, pressed: bool, spot: Spot| {
                 let pointed = win.hover == spot;
                 if pressed {
-                    g.rects.push(rect(r, 6.0, tones.field));
+                    g.rects.push(rect(r, crate::tokens::RADIUS_CONTROL, tones.field));
                 } else if pointed {
-                    g.rects.push(rect(r, 6.0, tones.hover));
+                    g.rects.push(rect(r, crate::tokens::RADIUS_CONTROL, tones.hover));
                 }
                 let c = if pressed || pointed { ink } else { tones.dim };
                 symbol(g, win, &glyph(sign), square(mid(r), BTN_ICON), c);
@@ -869,7 +869,7 @@ impl App {
         if let (Some((sign, words, action)), Some(r)) = (here, here_rect) {
             let pointed = win.hover == Spot::Here;
             if pointed {
-                g.rects.push(rect(r, 6.0, tones.hover));
+                g.rects.push(rect(r, crate::tokens::RADIUS_CONTROL, tones.hover));
             }
             let c = if pointed { ink } else { tones.dim };
             symbol(
@@ -893,9 +893,9 @@ impl App {
             // there or it is not.)
             let pointed = win.hover == Spot::Undo;
             if win.hist_open {
-                g.rects.push(rect(undo, 6.0, faded(tones.field, u)));
+                g.rects.push(rect(undo, crate::tokens::RADIUS_CONTROL, faded(tones.field, u)));
             } else if pointed {
-                g.rects.push(rect(undo, 6.0, faded(tones.hover, u)));
+                g.rects.push(rect(undo, crate::tokens::RADIUS_CONTROL, faded(tones.hover, u)));
             }
             let c = if win.hist_open || pointed {
                 ink
@@ -1070,7 +1070,7 @@ impl App {
                     // The way here as a field: the whole path, its end in sight.
                     let text = win.go_to.clone().unwrap_or_default();
                     let field = Rect::new(x, cy - CHIP_H / 2.0, field_w.min(tw), CHIP_H);
-                    g.rects.push(rect(field, 6.0, tones.field));
+                    g.rects.push(rect(field, crate::tokens::RADIUS_CONTROL, tones.field));
                     let text_w = measure(win, &text, LINE_PX, None);
                     let tx = (field.x + 9.0).min(field.x + field.w - 9.0 - text_w);
                     // (A problem: THE KIT's warning colour, readable here.)
@@ -1109,7 +1109,7 @@ impl App {
                             .max(0.0);
                         let hit = Rect::new(x, cy - 10.0, bw, 20.0);
                         if win.hover == Spot::Crumb(hits.crumbs.len()) {
-                            g.rects.push(rect(hit, 4.0, tones.hover));
+                            g.rects.push(rect(hit, crate::tokens::RADIUS_CONTROL, tones.hover));
                         }
                         let mut tx = x + 4.0;
                         if j > 0 {
@@ -1165,7 +1165,7 @@ impl App {
                 hits.pencil = pen;
                 if on_current || editing {
                     if win.hover == Spot::Pencil {
-                        g.rects.push(rect(pen, 4.0, tones.hover));
+                        g.rects.push(rect(pen, crate::tokens::RADIUS_CONTROL, tones.hover));
                     }
                     let c = if editing || win.hover == Spot::Pencil {
                         ink
@@ -1179,7 +1179,7 @@ impl App {
                     hits.tab_x.push((xr, i));
                     if on_current || win.hover == Spot::TabX(i) {
                         if win.hover == Spot::TabX(i) {
-                            g.rects.push(rect(xr, 4.0, tones.hover));
+                            g.rects.push(rect(xr, crate::tokens::RADIUS_CONTROL, tones.hover));
                         }
                         let c = if win.hover == Spot::TabX(i) {
                             ink
@@ -1241,7 +1241,7 @@ impl App {
                 );
                 if pointed {
                     if win.hover == Spot::TabX(i) {
-                        g.rects.push(rect(xr, 4.0, tones.hover));
+                        g.rects.push(rect(xr, crate::tokens::RADIUS_CONTROL, tones.hover));
                     }
                     symbol(
                         &mut g,
@@ -1264,7 +1264,7 @@ impl App {
         let add = Rect::new(cursor, cy - ADD_BOX / 2.0, ADD_BOX, ADD_BOX);
         hits.tab_add = add;
         if win.hover == Spot::TabAdd {
-            g.rects.push(rect(add, 6.0, tones.hover));
+            g.rects.push(rect(add, crate::tokens::RADIUS_CONTROL, tones.hover));
         }
         symbol(
             &mut g,
@@ -1351,11 +1351,11 @@ impl App {
         }
         g.rects.push(RectInst {
             glass: crate::content::UNLIT,
-            ..rect(card, 12.0, tones.card)
+            ..rect(card, crate::tokens::RADIUS_SURFACE, tones.card)
         });
         g.rects.push(RectInst {
             border: 1.0,
-            ..rect(card, 12.0, faded(tones.card_rim, 0.6))
+            ..rect(card, crate::tokens::RADIUS_SURFACE, faded(tones.card_rim, 0.6))
         });
         let Some((info_name, info_kind, _, icon, free)) = info else {
             return Some(g);
@@ -1819,7 +1819,7 @@ impl App {
             // washed by the pointer.)
             let mut ground = fill;
             if hot {
-                g.rects.push(rect(row, 5.0, paint.wash));
+                g.rects.push(rect(row, crate::tokens::RADIUS_CONTROL, paint.wash));
                 let a = paint.wash[3];
                 for (c, wc) in ground.iter_mut().zip(paint.wash).take(3) {
                     *c = *c * (1.0 - a) + wc * a;

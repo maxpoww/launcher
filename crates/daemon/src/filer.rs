@@ -3016,10 +3016,10 @@ impl Typed {
         (ground, hair, accent, ink): ([f32; 4], [f32; 4], [f32; 4], [f32; 4]),
     ) {
         let field = Rect::new(x - NAME_PAD.0, top - NAME_PAD.1, self.width() + 2.0 * NAME_PAD.0, line + 2.0 * NAME_PAD.1);
-        g.rects.push(rect(field, 4.0, ground));
+        g.rects.push(rect(field, crate::tokens::RADIUS_CONTROL, ground));
         g.rects.push(RectInst {
             border: 1.0,
-            ..rect(field, 4.0, hair)
+            ..rect(field, crate::tokens::RADIUS_CONTROL, hair)
         });
         if self.mark_w > 0.0 {
             g.rects.push(rect(Rect::new(x, top, self.mark_w, line), 2.0, accent));
@@ -6126,7 +6126,7 @@ impl App {
                         // (A step darker than the band it is on.)
                         let under = if i % 2 == 1 { band_on_stripe } else { pic_mark };
                         let step = if dark { ([1.0, 1.0, 1.0, 1.0], 0.10) } else { ([0.0, 0.0, 0.0, 1.0], 0.075) };
-                        grid.rects.push(rect(r, 4.0, chrome::mix(under, step.0, step.1)));
+                        grid.rects.push(rect(r, crate::tokens::RADIUS_CONTROL, chrome::mix(under, step.0, step.1)));
                     }
                     grid.labels.push(label(&name, (name_x, top), name_w + 2.0, false, faded));
                 }
@@ -6187,10 +6187,10 @@ impl App {
                 // (Unlit: the dark look's light would shade its foot black.)
                 grid.rects.push(RectInst {
                     glass: crate::content::UNLIT,
-                    ..rect(outer, 9.0, pic_mark)
+                    ..rect(outer, crate::tokens::RADIUS_CONTROL, pic_mark)
                 });
                 if typing_here.is_none() {
-                    grid.rects.push(rect(name_box, 4.0, name_mark));
+                    grid.rects.push(rect(name_box, crate::tokens::RADIUS_CONTROL, name_mark));
                 }
             }
             if let Some(typed) = typing_here {

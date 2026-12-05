@@ -77,7 +77,7 @@ const TEXT_LINE: f32 = 16.0;
 /// A key cap: its height, air, corner and words; the gap to its words.
 const CAP_H: f32 = 17.0;
 const CAP_PAD: f32 = 5.0;
-const CAP_RADIUS: f32 = 4.0;
+const CAP_RADIUS: f32 = crate::tokens::RADIUS_CONTROL;
 const CAP_PX: f32 = crate::tokens::TYPE_CAPTION;
 const CAP_GAP: f32 = 8.0;
 /// The widest key cap a column keeps room for.
