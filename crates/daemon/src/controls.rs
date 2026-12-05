@@ -3370,6 +3370,7 @@ pub(crate) fn apply(key: &str, value: &str, zone: &mut ZonePick) -> Applied {
                 let params = format!("{{ latencyOffsetNsec = {} }}", ms * 1_000_000);
                 run("pw-cli", &["set-param", id, "Props", &params]);
             }
+            crate::out_boost::save_late();
         }
         // The two ended: neither keeps its gain past 100 % (ids, a line each).
         "out-boost-off" => {

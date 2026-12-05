@@ -119,6 +119,7 @@ mod font_index;
 mod fractional;
 mod gear;
 mod kit;
+mod out_align;
 mod out_boost;
 mod quick;
 mod sound_names;
