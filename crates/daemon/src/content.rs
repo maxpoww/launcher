@@ -330,13 +330,18 @@ const GRID_BOTTOM_PAD: f32 = 6.0;
 const SEARCH_LIFT: f32 = 8.0;
 const SEARCH_LIFT_AIR: f32 = 4.0;
 /// Text metrics for the app-name labels.
-pub const LABEL_FONT_PX: f32 = 12.0;
+pub const LABEL_FONT_PX: f32 = crate::tokens::TYPE_LABEL;
 pub const LABEL_LINE_PX: f32 = 16.0;
 /// Section titles (Apps, Install, Files, Controls), from Max's mockup
-/// (2026-09-30): small and bold, faint, raised a little in their band.
-pub(crate) const TITLE_FONT_PX: f32 = 13.0;
+/// (2026-09-30): small and strong, quieter than the names, raised a little in
+/// their band. THE STANDARD: `body` (D3) in `ink-secondary` (D5 — the .3 they
+/// had gave 2.7 : 1).
+pub(crate) const TITLE_FONT_PX: f32 = crate::tokens::TYPE_BODY;
 const TITLE_LINE_PX: f32 = 16.0;
-pub(crate) const TITLE_ALPHA: f32 = 0.3;
+/// The section titles' ink level ([`crate::tokens::ink_secondary`]).
+pub(crate) fn title_alpha() -> f32 {
+    crate::tokens::ink_secondary()
+}
 const TITLE_DROP: f32 = -1.0;
 /// Search box: height, inner padding, text metrics.
 const SEARCH_H: f32 = 28.0;
@@ -448,7 +453,7 @@ pub const TERM_TABS_GAP: f32 = 30.0;
 /// The completions' gap, their words' air inside them, the notes' size.
 const TERM_COMP_GAP: f32 = 2.0;
 const TERM_COMP_PAD_X: f32 = 14.0;
-pub const TERM_NOTE_PX: f32 = 12.5;
+pub const TERM_NOTE_PX: f32 = crate::tokens::TYPE_LABEL;
 
 /// The terminal's tab words where they stand: centred over the field,
 /// each `tabs_w` wide.
@@ -578,9 +583,10 @@ pub(crate) const JELLY_KICK: f32 = 11.0;
 /// Scale from pos-deviation (around 1.0) to pixels of edge displacement.
 pub(crate) const JELLY_SCALE: f32 = 2.0;
 
-/// Corner radius shared by every "box" — the fully-open main card and the
-/// pop-out folder boxes all round to this. Clearly rounder than the docked
-/// card (`theme.corner_radius`), which stays subtle for a macOS-dock look.
+/// The corner the control panel's open setting grows into (`panel.rs`). Not
+/// the dock's any more: THE STANDARD (D1) gives the card, docked AND open,
+/// the windows' curve ([`crate::tokens::RADIUS_WINDOW`]), the quick controls'
+/// box too; a box in the grid is a surface ([`crate::tokens::RADIUS_SURFACE`]).
 pub(crate) const BOX_CORNER_RADIUS: f32 = 24.0;
 
 /// How much of the theme's card translucency the RESTING dock keeps (Max,
@@ -592,11 +598,6 @@ pub(crate) const BOX_CORNER_RADIUS: f32 = 24.0;
 /// resting card reads as CLEAR glass — crisp see-through, no layer blur —
 /// with the frost arriving as the fill crosses the threshold mid-open.
 pub(crate) const DOCK_REST_FILL: f32 = 0.65;
-
-/// FAST LAUNCH's card: the theme's card translucency it keeps — the
-/// theme's 0.502 → 0.49, the densest under the `ignore_alpha` threshold
-/// (0.5): clear glass, no blur.
-const FAST_FILL: f32 = 0.97;
 
 /// Dock drop shadow. One continuous soft shadow wraps the whole rounded
 /// dock; `BLUR` is how far the penumbra reaches out from every edge, and the
@@ -720,8 +721,9 @@ fn dock_dots_col(rects: &mut Vec<RectInst>, x: f32, cy: f32, n: usize, max_h: f3
         });
     }
 }
-/// Width (px) of the divider between the pinned and running-unpinned zones.
-const DOCK_DIVIDER_W: f32 = 1.5;
+/// Width (px) of the divider between the pinned and running-unpinned zones:
+/// THE STANDARD's hairline (D12; it was 1.5).
+const DOCK_DIVIDER_W: f32 = crate::tokens::STROKE_HAIRLINE;
 /// Extra air before the minimized-window tiles, setting them off from the
 /// pinned/trash icons as their own group (Max, 2026-09-16). Base px, scaled
 /// by `icon_scale` at use.
@@ -1079,8 +1081,11 @@ fn picture_tiles_as(scene: &mut Scene, images: &[(Rect, u32, f32)], radius: f32,
 }
 
 /// How solid what is ON the quick box is (its choices, its previews'
-/// frames): the plate under each one's wash.
-const QUICK_SOLID: f32 = 0.92;
+/// frames): the plate under each one's wash — THE STANDARD's `glass-surface`
+/// (D9; it was .92), solid under Reduce transparency.
+fn quick_solid() -> f32 {
+    crate::tokens::glass_surface()
+}
 
 /// What FAST LAUNCH draws this frame (see `fast_launch.rs`).
 #[derive(Debug, Clone, Copy)]
@@ -2719,8 +2724,8 @@ pub struct FrameInput<'a> {
     pub card_push: (f32, f32, f32, f32),
     /// Same per-edge jelly offsets for the open group box panel.
     pub box_push: (f32, f32, f32, f32),
-    /// Dock→open progress (0 = docked, 1 = fully open). Rounds the card
-    /// corners from `theme.corner_radius` (dock) to `BOX_CORNER_RADIUS` (open).
+    /// Dock→open progress (0 = docked, 1 = fully open). (The card's corner
+    /// is the windows' curve throughout: THE STANDARD, D1.)
     pub card_open: f32,
     /// Card drop-shadow strength: `1.0` while revealed (docked or open as the
     /// main box), fading to `0.0` when hidden. Emits the card's wraparound
@@ -3193,9 +3198,11 @@ pub fn scene(
         layout.card_w + spread_x + 2.0 * breath_offset - jl + jr,
         card_h + spread_y + 2.0 * breath_offset - jt + jb,
     );
-    // Subtle/macOS-dock rounding while docked, rounding up to the shared box
-    // radius as the card opens — so the open card matches the folder boxes.
-    let card_radius = lerp(config.theme.corner_radius, BOX_CORNER_RADIUS, card_open);
+    // THE STANDARD (D1): the windows' curve, docked and open (it was 16
+    // docked, rounding up to 24 open) — Max's "one curve". Negative: every
+    // pass that draws the card (fill, rim, shadow, frost) draws the
+    // superellipse for it.
+    let card_radius = crate::tokens::RADIUS_WINDOW;
     // One continuous soft drop shadow around the whole rounded card — the
     // dock when docked and the main box when open (fades out only when
     // hidden). Per-edge strengths keep the top and sides subtle and the
@@ -3220,7 +3227,11 @@ pub fn scene(
     // box panel, tooltip pills, and icon plates keep their own fills.
     // Reduce-transparency keeps its forced-opaque card in every state.
     let mut card_fill = dock_bg;
-    if !config.accessibility.reduce_transparency {
+    // THE STANDARD (D9): the dock is `glass-bar` — the theme's #05070980 is
+    // it (a denser theme, the light tier's, keeps its own) — and SOLID under
+    // Reduce transparency, the config's or the standard's switch.
+    card_fill[3] = card_fill[3].max(crate::tokens::glass_bar());
+    if !config.accessibility.reduce_transparency && !crate::tokens::reduce_transparency() {
         // Open, the card reaches `theme.open_opacity` when one is set (the
         // light tier's denser box), else the background's own alpha.
         // (Open, dense enough for its words over anything behind.)
@@ -3484,7 +3495,7 @@ pub fn scene(
                     radius: rect.h * 0.22,
                     color: [1.0, 1.0, 1.0, 0.35 * bin.open * crate::options::dock_icons()],
                     glass: 0.0,
-                    border: 2.0,
+                    border: crate::tokens::STROKE_FOCUS,
                 });
             }
             // The metal bin figure (the tile behind it is the plate).
@@ -3765,7 +3776,8 @@ pub fn scene(
                         Side::Right => (slot.x + slot.w - DOCK_BASELINE_PAD * icon_scale - size - dock_lift(entry_idx) - 6.0 - pill_w / 2.0, vcx - pill_h / 2.0),
                     };
                     let mut bg = dock_bg;
-                    bg[3] = crate::options::shell_glass(bg[3].max(0.92));
+                    // (A name that appears: `glass-surface`, D9; it was .92.)
+                    bg[3] = crate::options::shell_glass(bg[3].max(crate::tokens::glass_surface()));
                     scene.rects.push(RectInst {
                         rect: Rect::new(pill_cx - pill_w / 2.0, pill_y, pill_w, pill_h),
                         radius: pill_h / 2.0,
@@ -4001,8 +4013,8 @@ pub fn scene(
             // Glyphs cache only at rest (an easing size would fill it).
             cache: (query.is_empty() || search_expand < 0.5) && (k - 1.0).abs() < 0.001,
             family: crate::options::TEXT_FONT,
-            // (The placeholder: the renderer's .45 dim, laid solid.)
-            color: Some(if dim { faded_on(dock_ink, dock_seen, 0.45, 4.5) } else { ink }),
+            // (The placeholder: `ink-tertiary`, laid solid.)
+            color: Some(if dim { faded_on(dock_ink, dock_seen, crate::tokens::ink_tertiary(), 4.5) } else { ink }),
             clip: Some(reveal_clip(draw_rect)),
         });
         // A real caret sitting exactly after the shaped text, only once
@@ -4030,7 +4042,7 @@ pub fn scene(
     }
 
     // The section titles' ink.
-    let title_ink = faded_on(dock_ink, dock_seen, TITLE_ALPHA, 3.0);
+    let title_ink = faded_on(dock_ink, dock_seen, title_alpha(), 4.5);
     // The three sections: title, grid cells with per-section horizontal
     // paging, page dots, and per-section empty states.
     for (s, sec) in layout.sections.iter().enumerate() {
@@ -4099,13 +4111,13 @@ pub fn scene(
             // A search that left no app: "No results" under the title, as
             // the line makes room for it (`files_take_apps_row`).
             let line = LABEL_LINE_PX + 2.0;
-            let mut color = faded_on(dock_ink, dock_seen, 0.45, 4.5);
+            let mut color = faded_on(dock_ink, dock_seen, crate::tokens::ink_secondary(), 4.5);
             color[3] *= (sec.viewport.h / NO_APPS_H).clamp(0.0, 1.0);
             grid.labels.push(Label {
                 text: crate::i18n::tr("No results").to_string(),
                 pos: (sec.viewport.x + sec.viewport.w / 2.0, sec.viewport.y + NO_APPS_H - line),
                 max_w: 200.0,
-                font_px: LABEL_FONT_PX + 2.0,
+                font_px: crate::tokens::TYPE_BODY,
                 line_px: line,
                 centered: true,
                 dim: false,
@@ -4136,14 +4148,14 @@ pub fn scene(
                 ),
                 // (A side dock's one-column section: within its column.)
                 max_w: if sec.vertical { sec.viewport.w + 2.0 * SECTION_GAP } else { 200.0 },
-                font_px: LABEL_FONT_PX + 2.0,
+                font_px: crate::tokens::TYPE_BODY,
                 line_px: LABEL_LINE_PX + 2.0,
                 centered: true,
                 dim: false,
                 cache: true,
                 family: None,
-                // (The empty state: the .45 dim, laid solid.)
-                color: Some(faded_on(dock_ink, dock_seen, 0.45, 4.5)),
+                // (The empty state: `ink-secondary` — it is read — laid solid.)
+                color: Some(faded_on(dock_ink, dock_seen, crate::tokens::ink_secondary(), 4.5)),
                 clip: Some(reveal_rect),
             });
             scene.grids.push(grid);
@@ -4592,7 +4604,7 @@ pub fn scene(
                     text: sub.clone(),
                     pos: (cx, cell.y + grid_icon_top + grid_icon + GRID_LABEL_GAP + SECOND_LINE - 1.0),
                     max_w: cell.w - 12.0,
-                    font_px: LABEL_FONT_PX - 1.5,
+                    font_px: crate::tokens::TYPE_CAPTION,
                     line_px: LABEL_LINE_PX - 2.0,
                     centered: true,
                     dim: false,
@@ -4625,7 +4637,7 @@ pub fn scene(
                     text: "✓".to_string(),
                     pos: (bx, by + r - 7.0),
                     max_w: 2.0 * r,
-                    font_px: 12.0,
+                    font_px: crate::tokens::TYPE_LABEL,
                     line_px: 14.0,
                     centered: true,
                     dim: false,
@@ -5074,12 +5086,13 @@ pub fn scene(
         let t = group_expand.clamp(0.0, 1.0);
         // The corner of where it is open: the dock's over the dock, the
         // open card's in the grid.
+        // (THE STANDARD, D1: over the dock the dock's own curve, the
+        // windows'; in the grid a surface's 12 — it was 14 → 24 as it opened.)
         let radius = if box_over_dock {
-            config.theme.corner_radius
+            crate::tokens::RADIUS_WINDOW
         } else {
-            lerp(14.0, BOX_CORNER_RADIUS, t)
-        }
-        .min(box_rect.h / 2.0);
+            crate::tokens::RADIUS_SURFACE.min(box_rect.h / 2.0)
+        };
         // Max, 2026-10-13: "centrados en la línea… desde el borde superior
         // se deslice hacia abajo", and over the dock "la misma animación
         // hacia arriba": the members ride out from behind the edge the box
@@ -5293,15 +5306,14 @@ pub fn scene(
     if let Some(f) = fast.filter(|f| f.a > 0.0) {
         let a = f.a;
         let dock_ink = f.ink;
-        // CLEAR GLASS AT ITS DENSEST (Max, 2026-10-21: "make less transparent
-        // the plate on fast launcher", "less transparent", then of the open
-        // box's frost "that is too much"): just under the compositor's blur
-        // threshold, so no blur — the full glass material, and the rim the
-        // plates and the dock wear. (The resting dock's 0.65 since
-        // 2026-10-02: "more transparent" → "i want that".)
+        // THE STANDARD (D9): a surface that appears wears `glass-surface`
+        // (.80; it was the theme's .502 × .97 ≈ .49, just under the
+        // compositor's blur threshold — Max, 2026-10-21: "less transparent"),
+        // solid under Reduce transparency; the full glass material, and the
+        // rim the plates and the dock wear.
         let mut fill = dock_bg;
         if !config.accessibility.reduce_transparency {
-            fill[3] = crate::options::shell_glass(fill[3] * FAST_FILL);
+            fill[3] = crate::options::shell_glass(crate::tokens::glass_surface());
         }
         fill[3] *= a;
         scene.rects.push(RectInst { rect: f.card, radius: f.radius, color: fill, glass: 1.0, border: 0.0 });
@@ -5356,7 +5368,7 @@ pub fn scene(
             };
             if p.front {
                 // Nothing typed: the whole name bright, as on the panel.
-                let rest_k = if p.typed.is_empty() { 1.0 } else { 0.45 };
+                let rest_k = if p.typed.is_empty() { 1.0 } else { crate::tokens::ink_secondary() };
                 part(&p.typed, left, 1.0);
                 part(&p.rest, left + p.typed_w, rest_k);
                 // The underline: the tabs' hairline (1 px at their 13 px),
@@ -5429,7 +5441,8 @@ pub fn scene(
         let dock_bg = q.bg;
         let mut fill = dock_bg;
         if !config.accessibility.reduce_transparency {
-            fill[3] = crate::options::shell_glass(config.theme.open_alpha(fill[3]));
+            // THE STANDARD (D9): a surface that appears, `glass-surface`.
+            fill[3] = crate::options::shell_glass(crate::tokens::glass_surface());
         }
         fill[3] *= q.a;
         // Everything about the box's centre, at the size it is this frame.
@@ -5441,7 +5454,9 @@ pub fn scene(
             Rect::new(x, y, r.w * k, r.h * k)
         };
         let still = (k - 1.0).abs() < 0.001;
-        let radius = BOX_CORNER_RADIUS * k;
+        // A large free surface mid-screen: the windows' curve (D1), as Quick
+        // Look's (it was the box's 24).
+        let radius = crate::tokens::RADIUS_WINDOW * k;
         let frame = place(q.rect);
         scene.rects.push(RectInst { rect: frame, radius, color: fill, glass: 1.0, border: 0.0 });
         scene.rects.push(RectInst { rect: frame, radius, color: plate_rim(fill), glass: 0.0, border: 1.0 });
@@ -5453,7 +5468,7 @@ pub fn scene(
                 scene.rects.push(RectInst {
                     rect: r.rect,
                     radius: r.radius,
-                    color: [dock_bg[0], dock_bg[1], dock_bg[2], QUICK_SOLID * q.a],
+                    color: [dock_bg[0], dock_bg[1], dock_bg[2], quick_solid() * q.a],
                     glass: 0.0,
                     border: 0.0,
                 });
@@ -5508,7 +5523,7 @@ pub fn scene(
                         dim: false,
                         cache: false,
                         family: crate::options::TEXT_FONT,
-                        color: Some([q.ink[0], q.ink[1], q.ink[2], q.ink[3] * 0.5]),
+                        color: Some([q.ink[0], q.ink[1], q.ink[2], q.ink[3] * crate::tokens::ink_secondary()]),
                         clip: Some(*tile),
                     },
                 );
@@ -5629,7 +5644,7 @@ fn push_term(scene: &mut Scene, t: TermDraw, layout: &Layout, ink: [f32; 4], see
             dim: false,
             cache: true,
             family: crate::options::TEXT_FONT,
-            color: Some(faded_on(ink, seen, 0.55, 2.5)),
+            color: Some(faded_on(ink, seen, crate::tokens::ink_secondary(), 2.5)),
             clip: Some(clip),
         });
     }
@@ -5697,7 +5712,7 @@ fn push_term(scene: &mut Scene, t: TermDraw, layout: &Layout, ink: [f32; 4], see
     // The completions: what is typed in full ink, the rest quieter, the
     // note at the row's end; the one picked on a faint ground.
     let k = t.line_px / crate::term::LINE_PX;
-    let quiet = faded_on(ink, seen, 0.55, 2.5);
+    let quiet = faded_on(ink, seen, crate::tokens::ink_secondary(), 2.5);
     for (i, (r, c)) in comp_rects.iter().zip(t.comps).enumerate() {
         let ground = if i == t.comp_sel {
             0.12

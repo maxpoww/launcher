@@ -20,7 +20,8 @@ use crate::animation::ease_toward;
 /// de la tapa abierta"), and how far it tilts.
 const LIFT: f32 = 8.0;
 const TILT: f32 = 5.0;
-/// The ease of every state change (≈ the lab's 220 ms, soft).
+/// The ease of every state change (≈ the lab's 220 ms, soft). Not in the
+/// standard: the figure's own motion (the lid, the can), not a surface's tempo.
 const RATE: f32 = 16.0;
 /// The can's shake: its length and its swings (degrees) at those shares of it.
 const SHAKE_SECS: f32 = 0.44;

@@ -22,7 +22,7 @@
 use super::*;
 
 /// The pointer rests this long on the sidebar before it opens.
-pub(super) const SIDE_WAIT: Duration = Duration::from_millis(120);
+pub(super) const SIDE_WAIT: Duration = crate::tokens::DELAY_INTENT;
 /// The sidebar's air at its sides.
 const SIDE_PAD: f32 = 8.0;
 /// The two modes: their top, height and the gap between them open; the line
@@ -40,7 +40,7 @@ pub(super) const SEC_H: f32 = 30.0;
 const PIN_BOX: f32 = 16.0;
 const PIN_ICON: f32 = 11.0;
 /// THE TOP LINE: its words, the air at its ends and between tabs.
-const LINE_PX: f32 = 12.0;
+const LINE_PX: f32 = crate::tokens::TYPE_LABEL;
 const LINE_LH: f32 = 16.0;
 const LINE_PAD: f32 = 12.0;
 const TAB_GAP: f32 = 6.0;
@@ -97,7 +97,7 @@ const NOWHERE_INK: f32 = 0.35;
 /// The path line's chip (`zones`): its height, air, words and lock.
 const TAG_H: f32 = 18.0;
 const TAG_PAD: f32 = 7.0;
-const TAG_PX: f32 = 11.0;
+const TAG_PX: f32 = crate::tokens::TYPE_CAPTION;
 const TAG_ICON: f32 = 10.0;
 const PEN_ICON: f32 = 14.0;
 const X_BOX: f32 = 16.0;
@@ -128,7 +128,7 @@ const CARD_TOP: f32 = 40.0;
 const CARD_PAD: f32 = 16.0;
 const CARD_PIC: f32 = 130.0;
 /// How fast a tab folds and unfolds, and the search field slides.
-const TAB_RATE: f32 = 14.0;
+const TAB_RATE: f32 = crate::tokens::TEMPO_CALM;
 
 /// One tab: its folder and its own way back and forward.
 pub(super) struct Tab {
@@ -636,7 +636,7 @@ impl App {
                 top.rects
                     .push(rect(*b, MODE_H / 2.0, faded(tones.hover, alpha)));
             }
-            let name_w = measure(win, name, 13.0, None);
+            let name_w = measure(win, name, crate::tokens::TYPE_BODY, None);
             // (The symbol, and its name beside it once there is room.)
             let full = MODE_ICON + 6.0 + name_w;
             let shown = (b.w - 12.0).min(full);
@@ -660,7 +660,7 @@ impl App {
                         name,
                         (x0 + MODE_ICON + 6.0, mid(*b).1 - 8.5),
                         name_w + 2.0,
-                        13.0,
+                        crate::tokens::TYPE_BODY,
                         faded(ink, open * alpha),
                     )
                 });
@@ -707,7 +707,7 @@ impl App {
             }
             // (The place the sidebar cycle has lit: a menu row's quiet tint.)
             if win.cycle.is_some_and(|(c, _)| c == n) {
-                list.rects.push(rect(row, 6.0, cycle_tint));
+                list.rects.push(rect(row, crate::tokens::RADIUS_CONTROL, cycle_tint));
             }
             // (A place a drag is held on wears the box — and loses it for
             // a blink just before it opens.)
@@ -716,9 +716,9 @@ impl App {
             // (`..` with nowhere up: in its spot, at a disabled row's ink.)
             let dim = if place.nowhere() { NOWHERE_INK } else { 1.0 };
             if here {
-                list.rects.push(rect(row, 6.0, tones.sunk));
+                list.rects.push(rect(row, crate::tokens::RADIUS_CONTROL, tones.sunk));
             } else if win.hover == Spot::Place(n) {
-                list.rects.push(rect(row, 6.0, tones.hover));
+                list.rects.push(rect(row, crate::tokens::RADIUS_CONTROL, tones.hover));
             }
             let key = win.place_key(place);
             let at = Rect::new(row.x + 8.0, row.y + (row_h - icon) / 2.0, icon, icon);
@@ -739,14 +739,14 @@ impl App {
                 let full = place.name.clone();
                 let room = win.side_open_w() - 2.0 * SIDE_PAD - icon - 25.0;
                 let name =
-                    crate::desktop::fit_name(&full, room, &mut |t| measure(win, t, 13.0, None));
+                    crate::desktop::fit_name(&full, room, &mut |t| measure(win, t, crate::tokens::TYPE_BODY, None));
                 list.labels.push(Label {
                     clip: Some(row),
                     ..words(
                         &name,
                         (row.x + 8.0 + icon + 9.0, row.y + (row_h - 17.0) / 2.0),
                         inner - icon - 25.0,
-                        13.0,
+                        crate::tokens::TYPE_BODY,
                         faded(ink, open * dim),
                     )
                 });
@@ -847,9 +847,9 @@ impl App {
             |g: &mut GridContent, win: &Win, r: Rect, sign: &str, pressed: bool, spot: Spot| {
                 let pointed = win.hover == spot;
                 if pressed {
-                    g.rects.push(rect(r, 6.0, tones.field));
+                    g.rects.push(rect(r, crate::tokens::RADIUS_CONTROL, tones.field));
                 } else if pointed {
-                    g.rects.push(rect(r, 6.0, tones.hover));
+                    g.rects.push(rect(r, crate::tokens::RADIUS_CONTROL, tones.hover));
                 }
                 let c = if pressed || pointed { ink } else { tones.dim };
                 symbol(g, win, &glyph(sign), square(mid(r), BTN_ICON), c);
@@ -869,7 +869,7 @@ impl App {
         if let (Some((sign, words, action)), Some(r)) = (here, here_rect) {
             let pointed = win.hover == Spot::Here;
             if pointed {
-                g.rects.push(rect(r, 6.0, tones.hover));
+                g.rects.push(rect(r, crate::tokens::RADIUS_CONTROL, tones.hover));
             }
             let c = if pointed { ink } else { tones.dim };
             symbol(
@@ -893,9 +893,9 @@ impl App {
             // there or it is not.)
             let pointed = win.hover == Spot::Undo;
             if win.hist_open {
-                g.rects.push(rect(undo, 6.0, faded(tones.field, u)));
+                g.rects.push(rect(undo, crate::tokens::RADIUS_CONTROL, faded(tones.field, u)));
             } else if pointed {
-                g.rects.push(rect(undo, 6.0, faded(tones.hover, u)));
+                g.rects.push(rect(undo, crate::tokens::RADIUS_CONTROL, faded(tones.hover, u)));
             }
             let c = if win.hist_open || pointed {
                 ink
@@ -1070,7 +1070,7 @@ impl App {
                     // The way here as a field: the whole path, its end in sight.
                     let text = win.go_to.clone().unwrap_or_default();
                     let field = Rect::new(x, cy - CHIP_H / 2.0, field_w.min(tw), CHIP_H);
-                    g.rects.push(rect(field, 6.0, tones.field));
+                    g.rects.push(rect(field, crate::tokens::RADIUS_CONTROL, tones.field));
                     let text_w = measure(win, &text, LINE_PX, None);
                     let tx = (field.x + 9.0).min(field.x + field.w - 9.0 - text_w);
                     // (A problem: THE KIT's warning colour, readable here.)
@@ -1109,7 +1109,7 @@ impl App {
                             .max(0.0);
                         let hit = Rect::new(x, cy - 10.0, bw, 20.0);
                         if win.hover == Spot::Crumb(hits.crumbs.len()) {
-                            g.rects.push(rect(hit, 4.0, tones.hover));
+                            g.rects.push(rect(hit, crate::tokens::RADIUS_CONTROL, tones.hover));
                         }
                         let mut tx = x + 4.0;
                         if j > 0 {
@@ -1165,7 +1165,7 @@ impl App {
                 hits.pencil = pen;
                 if on_current || editing {
                     if win.hover == Spot::Pencil {
-                        g.rects.push(rect(pen, 4.0, tones.hover));
+                        g.rects.push(rect(pen, crate::tokens::RADIUS_CONTROL, tones.hover));
                     }
                     let c = if editing || win.hover == Spot::Pencil {
                         ink
@@ -1179,7 +1179,7 @@ impl App {
                     hits.tab_x.push((xr, i));
                     if on_current || win.hover == Spot::TabX(i) {
                         if win.hover == Spot::TabX(i) {
-                            g.rects.push(rect(xr, 4.0, tones.hover));
+                            g.rects.push(rect(xr, crate::tokens::RADIUS_CONTROL, tones.hover));
                         }
                         let c = if win.hover == Spot::TabX(i) {
                             ink
@@ -1241,7 +1241,7 @@ impl App {
                 );
                 if pointed {
                     if win.hover == Spot::TabX(i) {
-                        g.rects.push(rect(xr, 4.0, tones.hover));
+                        g.rects.push(rect(xr, crate::tokens::RADIUS_CONTROL, tones.hover));
                     }
                     symbol(
                         &mut g,
@@ -1264,7 +1264,7 @@ impl App {
         let add = Rect::new(cursor, cy - ADD_BOX / 2.0, ADD_BOX, ADD_BOX);
         hits.tab_add = add;
         if win.hover == Spot::TabAdd {
-            g.rects.push(rect(add, 6.0, tones.hover));
+            g.rects.push(rect(add, crate::tokens::RADIUS_CONTROL, tones.hover));
         }
         symbol(
             &mut g,
@@ -1351,11 +1351,11 @@ impl App {
         }
         g.rects.push(RectInst {
             glass: crate::content::UNLIT,
-            ..rect(card, 12.0, tones.card)
+            ..rect(card, crate::tokens::RADIUS_SURFACE, tones.card)
         });
         g.rects.push(RectInst {
             border: 1.0,
-            ..rect(card, 12.0, faded(tones.card_rim, 0.6))
+            ..rect(card, crate::tokens::RADIUS_SURFACE, faded(tones.card_rim, 0.6))
         });
         let Some((info_name, info_kind, _, icon, free)) = info else {
             return Some(g);
@@ -1376,12 +1376,12 @@ impl App {
         };
         // (Its name cut in the middle, as names are: `desktop::fit_name`.)
         let name = crate::desktop::fit_name(&info_name, inner, &mut |t| {
-            measure(win, t, 13.0, Some(crate::content::FONT_BOLD))
+            measure(win, t, crate::tokens::TYPE_BODY, Some(crate::content::FONT_BOLD))
         });
         g.labels.push(Label {
             family: Some(crate::content::FONT_BOLD),
             centered: true,
-            ..words(&name, (x + CARD_W / 2.0, name_y), inner, 13.0, ink)
+            ..words(&name, (x + CARD_W / 2.0, name_y), inner, crate::tokens::TYPE_BODY, ink)
         });
         g.labels.push(Label {
             centered: true,
@@ -1449,14 +1449,14 @@ impl App {
             ),
             (k, true) => fill(tr("{k} of {n} selected"), &[("k", &k), ("n", &n)]),
         };
-        let about = fit(win, &about, inner, 11.5, None);
+        let about = fit(win, &about, inner, crate::tokens::TYPE_CAPTION, None);
         g.labels.push(Label {
             centered: true,
             ..words(
                 &about,
                 (x + CARD_W / 2.0, about_y),
                 inner,
-                11.5,
+                crate::tokens::TYPE_CAPTION,
                 tones.dim_text,
             )
         });
@@ -1756,15 +1756,15 @@ impl App {
             .collect();
         let right_w = |win: &mut Win, words: &str, button: bool| {
             if button {
-                measure(win, words, 11.5, None) + 18.0
+                measure(win, words, crate::tokens::TYPE_CAPTION, None) + 18.0
             } else {
-                measure(win, words, 11.0, None) + 8.0
+                measure(win, words, crate::tokens::TYPE_CAPTION, None) + 8.0
             }
         };
         // As wide as its longest row wants, between the two widths.
         let mut want: f32 = 0.0;
         for (_, text, _, under, button, right) in &shown {
-            let words = measure(win, text, 12.0, None).max(measure(win, under, 10.5, None));
+            let words = measure(win, text, crate::tokens::TYPE_LABEL, None).max(measure(win, under, crate::tokens::TYPE_CAPTION, None));
             // (A few pixels to spare: the words are fitted with a little slack.)
             want = want
                 .max(10.0 + 13.0 + 9.0 + words + 4.0 + 9.0 + right_w(win, right, *button) + 6.0);
@@ -1819,7 +1819,7 @@ impl App {
             // washed by the pointer.)
             let mut ground = fill;
             if hot {
-                g.rects.push(rect(row, 5.0, paint.wash));
+                g.rects.push(rect(row, crate::tokens::RADIUS_CONTROL, paint.wash));
                 let a = paint.wash[3];
                 for (c, wc) in ground.iter_mut().zip(paint.wash).take(3) {
                     *c = *c * (1.0 - a) + wc * a;
@@ -1850,7 +1850,7 @@ impl App {
                         right,
                         (b.x + 9.0, cy - 15.5 / 2.0),
                         rw,
-                        11.5,
+                        crate::tokens::TYPE_CAPTION,
                         [paint.ink[0], paint.ink[1], paint.ink[2], 1.0],
                     )
                 });
@@ -1858,7 +1858,7 @@ impl App {
             } else {
                 g.labels.push(Label {
                     clip: Some(panel),
-                    ..words(right, (rx + 4.0, cy - 15.0 / 2.0), rw, 11.0, dim)
+                    ..words(right, (rx + 4.0, cy - 15.0 / 2.0), rw, crate::tokens::TYPE_CAPTION, dim)
                 });
             }
             // The words: what was done (struck through once taken back),
@@ -1867,7 +1867,7 @@ impl App {
             let tx = row.x + 10.0 + 13.0 + 9.0;
             let room = (rx - 9.0 - tx).max(20.0);
             let fitted =
-                crate::desktop::fit_label(&text, room, &mut |t| measure(win, t, 12.0, None));
+                crate::desktop::fit_label(&text, room, &mut |t| measure(win, t, crate::tokens::TYPE_LABEL, None));
             let ty = row.y + 5.0;
             g.labels.push(Label {
                 clip: Some(panel),
@@ -1875,20 +1875,20 @@ impl App {
                     &fitted,
                     (tx, ty),
                     room + 2.0,
-                    12.0,
+                    crate::tokens::TYPE_LABEL,
                     if done { dim } else { ink },
                 )
             });
             if done {
-                let tw = measure(win, &fitted, 12.0, None).min(room);
+                let tw = measure(win, &fitted, crate::tokens::TYPE_LABEL, None).min(room);
                 g.rects
                     .push(rect(Rect::new(tx, ty + 9.0, tw, 1.0), 0.0, dim));
             }
             let under =
-                crate::desktop::fit_label(&under, room, &mut |t| measure(win, t, 10.5, None));
+                crate::desktop::fit_label(&under, room, &mut |t| measure(win, t, crate::tokens::TYPE_CAPTION, None));
             g.labels.push(Label {
                 clip: Some(panel),
-                ..words(&under, (tx, ty + 17.0), room + 2.0, 10.5, dim)
+                ..words(&under, (tx, ty + 17.0), room + 2.0, crate::tokens::TYPE_CAPTION, dim)
             });
         }
         Some(g)
@@ -1948,7 +1948,7 @@ pub(super) const FLASH: Duration = Duration::from_millis(2600);
 const PILL_H: f32 = 34.0;
 const PILL_LEFT: f32 = 14.0;
 const PILL_RIGHT: f32 = 5.0;
-const PILL_PX: f32 = 12.0;
+const PILL_PX: f32 = crate::tokens::TYPE_LABEL;
 const PILL_BTN: f32 = 24.0;
 const PILL_ICON: f32 = 13.0;
 const PILL_NAME: f32 = 220.0;
@@ -2562,7 +2562,7 @@ mod tests {
     /// starts under it too — and the words beside it stay.
     #[test]
     fn words_under_a_panel_are_left_out() {
-        let at = |text: &str, x: f32, y: f32| words(text, (x, y), 200.0, 12.0, [1.0; 4]);
+        let at = |text: &str, x: f32, y: f32| words(text, (x, y), 200.0, crate::tokens::TYPE_LABEL, [1.0; 4]);
         let mut labels = vec![
             at("Print", 100.0, 500.0),
             at("Copy", 300.0, 500.0),

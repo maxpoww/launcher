@@ -2736,6 +2736,7 @@ dependencies = [
  "calloop",
  "calloop-wayland-source",
  "crc32fast",
+ "fontconfig-parser",
  "freedesktop-icons",
  "futures-util",
  "glyphon",

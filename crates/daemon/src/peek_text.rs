@@ -22,7 +22,7 @@ use crate::quicklook::{text_label, HEAD};
 use crate::App;
 
 /// How text is set here (Quick Look's own text: the bar's mono font).
-pub(crate) const PX: f32 = 13.0;
+pub(crate) const PX: f32 = crate::tokens::TYPE_BODY;
 pub(crate) const LINE: f32 = 19.0;
 pub(crate) const PAD: f32 = 18.0;
 /// A tab is drawn this many spaces wide.
@@ -570,7 +570,7 @@ impl App {
             &up.name,
             (r.x + 46.0, r.y + 7.0),
             text_w,
-            13.5,
+            crate::tokens::TYPE_BODY,
             Some(FONT_BOLD),
             ink,
         ));
@@ -583,7 +583,7 @@ impl App {
             &doing,
             (r.x + 46.0, r.y + 25.0),
             text_w,
-            11.5,
+            crate::tokens::TYPE_CAPTION,
             None,
             dim,
         ));
@@ -611,7 +611,7 @@ impl App {
                         word,
                         (rect.x + rect.w / 2.0, rect.y + 5.0),
                         rect.w - 6.0,
-                        12.0,
+                        crate::tokens::TYPE_LABEL,
                         Some(FONT_BOLD),
                         word_ink,
                     )

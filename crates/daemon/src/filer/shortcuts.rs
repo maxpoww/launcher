@@ -71,22 +71,22 @@ const PAD: f32 = 18.0;
 const COL_GAP: f32 = 24.0;
 const ROW_H: f32 = 22.0;
 const HEAD_H: f32 = 26.0;
-const HEAD_PX: f32 = 11.5;
-const TEXT_PX: f32 = 12.5;
+const HEAD_PX: f32 = crate::tokens::TYPE_CAPTION;
+const TEXT_PX: f32 = crate::tokens::TYPE_LABEL;
 const TEXT_LINE: f32 = 16.0;
 /// A key cap: its height, air, corner and words; the gap to its words.
 const CAP_H: f32 = 17.0;
 const CAP_PAD: f32 = 5.0;
-const CAP_RADIUS: f32 = 4.0;
-const CAP_PX: f32 = 11.0;
+const CAP_RADIUS: f32 = crate::tokens::RADIUS_CONTROL;
+const CAP_PX: f32 = crate::tokens::TYPE_CAPTION;
 const CAP_GAP: f32 = 8.0;
 /// The widest key cap a column keeps room for.
 const CAP_COL: f32 = 104.0;
 /// A cap's fill: the panel a step toward the ink; a heading's ink.
 const CAP_FILL: f32 = 0.09;
 const HEAD_INK: f32 = 0.55;
-/// How fast it comes up.
-const RATE: f32 = 14.0;
+/// How fast it comes up (what arrives).
+const RATE: f32 = crate::tokens::TEMPO_STANDARD;
 
 /// The table that is up.
 #[derive(Debug, Clone)]

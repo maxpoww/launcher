@@ -105,7 +105,7 @@ const SIDE_WORDS: f32 = 152.0;
 const SYMBOL_FROM: f32 = 30.0;
 /// How fast the sidebar opens and closes, and how narrow a window is left
 /// without one.
-const SIDE_RATE: f32 = 18.0;
+const SIDE_RATE: f32 = crate::tokens::TEMPO_STANDARD;
 const SIDE_FROM: f32 = 560.0;
 /// One place's row.
 const ROW_H: f32 = 28.0;
@@ -122,7 +122,7 @@ const FILES_CELL_W: f32 = 80.0;
 /// to its name's box, and the box's own pixel (Max, 2026-10-21).
 const LABEL_GAP: f32 = 4.0;
 /// Text in the head and the places.
-const TEXT_PX: f32 = 13.0;
+const TEXT_PX: f32 = crate::tokens::TYPE_BODY;
 const TEXT_LINE: f32 = 17.0;
 
 /// The most a folder shows (a listing past it is cut, and said so in the
@@ -148,7 +148,8 @@ const SCROLL_STEP: f32 = 2.4;
 const FLING_FAST: f32 = 900.0;
 const FLING_FAR: f32 = 90.0;
 const FLING_CARRY: f32 = 0.32;
-const RATE_NOTCH: f32 = 24.0;
+const RATE_NOTCH: f32 = crate::tokens::TEMPO_STANDARD;
+// not in the standard: a fling's glide is inertia (the card's number), not a tempo.
 const RATE_GLIDE: f32 = 4.5;
 
 /// THE LIST: a row a thing, every other one a stripe.
@@ -3015,10 +3016,10 @@ impl Typed {
         (ground, hair, accent, ink): ([f32; 4], [f32; 4], [f32; 4], [f32; 4]),
     ) {
         let field = Rect::new(x - NAME_PAD.0, top - NAME_PAD.1, self.width() + 2.0 * NAME_PAD.0, line + 2.0 * NAME_PAD.1);
-        g.rects.push(rect(field, 4.0, ground));
+        g.rects.push(rect(field, crate::tokens::RADIUS_CONTROL, ground));
         g.rects.push(RectInst {
             border: 1.0,
-            ..rect(field, 4.0, hair)
+            ..rect(field, crate::tokens::RADIUS_CONTROL, hair)
         });
         if self.mark_w > 0.0 {
             g.rects.push(rect(Rect::new(x, top, self.mark_w, line), 2.0, accent));
@@ -5896,14 +5897,14 @@ impl App {
         if !moving {
             win.gliding = false;
         }
-        // The menu's and the box's entrance, at the desktop's rates.
+        // The menu's and the box's entrance: what arrives (THE STANDARD D13).
         if let Some(menu) = win.menu.as_mut() {
-            let (t, m) = crate::animation::ease_toward(menu.t, 1.0, dt, 20.0, 0.004);
+            let (t, m) = crate::animation::ease_toward(menu.t, 1.0, dt, crate::tokens::TEMPO_STANDARD, 0.004);
             menu.t = t;
             moving |= m;
         }
         if let Some(props) = win.props.as_mut() {
-            let (t, m) = crate::animation::ease_toward(props.t, 1.0, dt, 16.0, 0.004);
+            let (t, m) = crate::animation::ease_toward(props.t, 1.0, dt, crate::tokens::TEMPO_STANDARD, 0.004);
             props.t = t;
             moving |= m;
         }
@@ -6125,7 +6126,7 @@ impl App {
                         // (A step darker than the band it is on.)
                         let under = if i % 2 == 1 { band_on_stripe } else { pic_mark };
                         let step = if dark { ([1.0, 1.0, 1.0, 1.0], 0.10) } else { ([0.0, 0.0, 0.0, 1.0], 0.075) };
-                        grid.rects.push(rect(r, 4.0, chrome::mix(under, step.0, step.1)));
+                        grid.rects.push(rect(r, crate::tokens::RADIUS_CONTROL, chrome::mix(under, step.0, step.1)));
                     }
                     grid.labels.push(label(&name, (name_x, top), name_w + 2.0, false, faded));
                 }
@@ -6186,10 +6187,10 @@ impl App {
                 // (Unlit: the dark look's light would shade its foot black.)
                 grid.rects.push(RectInst {
                     glass: crate::content::UNLIT,
-                    ..rect(outer, 9.0, pic_mark)
+                    ..rect(outer, crate::tokens::RADIUS_CONTROL, pic_mark)
                 });
                 if typing_here.is_none() {
-                    grid.rects.push(rect(name_box, 4.0, name_mark));
+                    grid.rects.push(rect(name_box, crate::tokens::RADIUS_CONTROL, name_mark));
                 }
             }
             if let Some(typed) = typing_here {

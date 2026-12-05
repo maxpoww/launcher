@@ -17,8 +17,9 @@ const PAGE_SCROLL_THRESHOLD: f64 = 30.0;
 /// one page instead of spinning the (cyclic) pager.
 pub const PAGE_COOLDOWN: Duration = Duration::from_millis(250);
 
-/// Exponential ease rate of the page slide (~200 ms to settle at 60 fps).
-const SLIDE_RATE: f32 = 12.0;
+/// Exponential ease rate of the page slide: a page turning is THE
+/// STANDARD's calm tempo (~350 ms).
+const SLIDE_RATE: f32 = crate::tokens::TEMPO_CALM;
 
 /// Horizontal paging state: a visual position easing toward a
 /// page-aligned target, plus the wheel-turn accumulator.

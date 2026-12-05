@@ -32,7 +32,9 @@ pub(crate) const REVEAL_AT: usize = 3;
 const GROW: f32 = 1.2;
 const CARD_W: f32 = 78.0;
 const CARD_H: f32 = 88.0;
-const CARD_R: f32 = 16.0;
+/// The card's corner: THE STANDARD's window curve (D1, a large free surface
+/// mid-screen; it was a circle of 16), the same at every zoom.
+const CARD_R: f32 = crate::tokens::RADIUS_WINDOW;
 /// The front icon: its size, and its distance from the card's top.
 const ICON: f32 = 58.0;
 const CARD_PAD: f32 = 5.0;
@@ -43,7 +45,8 @@ const SIDE_INSET: f32 = 0.10;
 const EXT: f32 = 46.0;
 const NUDGE: f32 = 4.0;
 /// The word: its size, its margin inside the card, its gap to the bottom.
-const LETTER_PX: f32 = 20.0;
+/// (THE STANDARD's `title-large`, D3; it was 20.)
+const LETTER_PX: f32 = crate::tokens::TYPE_TITLE_LARGE;
 const LINE: f32 = 1.25;
 const TEXT_PAD: f32 = 4.0;
 const TYPE_GAP: f32 = 3.0;
@@ -52,8 +55,9 @@ const TYPE_GAP: f32 = 3.0;
 const WORD_MARGIN: f32 = 9.0;
 /// ...and a little more on its right ("a little more margin to the right").
 const WORD_MARGIN_RIGHT_EXTRA: f32 = 6.0;
-/// How fast the card follows the name's width (1/s): snappy.
-const WIDEN_RATE: f32 = 30.0;
+/// How fast the card follows the name's width (1/s): snappy — it answers the
+/// keys, THE STANDARD's `tempo-quick` (D13; it was 30).
+const WIDEN_RATE: f32 = crate::tokens::TEMPO_QUICK;
 
 /// "Super snappy" (seconds). Opening: the front icon pops, the sides wait a
 /// beat, then slide out from behind it while the card grows with them.
@@ -494,7 +498,7 @@ pub(crate) fn geometry(surface: (f32, f32), screen_h: f32, scale: f32) -> Geo {
     let pad = TEXT_PAD * u;
     Geo {
         card,
-        radius: CARD_R * u,
+        radius: CARD_R,
         icon: icon_r,
         sides: [grow(slot_l, 1.0 - 2.0 * SIDE_INSET), grow(slot_r, 1.0 - 2.0 * SIDE_INSET)],
         ext,

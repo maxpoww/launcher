@@ -85,10 +85,10 @@ impl Tag {
 /// Tabs a page.
 pub(crate) const TABS_PAGE: usize = 9;
 /// The tabs' type size (bigger than a title's: Max, "make them bigger").
-pub(crate) const TAB_FONT_PX: f32 = 16.5;
+pub(crate) const TAB_FONT_PX: f32 = crate::tokens::TYPE_TITLE;
 pub(crate) const TAB_LINE_PX: f32 = 21.0;
-/// How fast the tabs' pages slide (the box's own pages').
-const TAB_SLIDE_RATE: f32 = 12.0;
+/// How fast the tabs' pages slide (the box's own pages': a page turning).
+const TAB_SLIDE_RATE: f32 = crate::tokens::TEMPO_CALM;
 
 /// The tabs as they first stand (`places`: the owner's folders by key): the
 /// kinds and the downloads, then file types and the other places — what is

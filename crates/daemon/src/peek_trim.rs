@@ -640,7 +640,7 @@ impl App {
             &words,
             (s.x, s.y + s.h + 12.0),
             260.0,
-            12.5,
+            crate::tokens::TYPE_LABEL,
             None,
             white,
         ));
@@ -667,7 +667,7 @@ impl App {
                     switch_word(t.video),
                     (parts.mute.x + parts.mute.w / 2.0, parts.mute.y + 5.0),
                     parts.mute.w,
-                    12.0,
+                    crate::tokens::TYPE_LABEL,
                     Some(FONT_BOLD),
                     white,
                 )
@@ -680,7 +680,7 @@ impl App {
             (s.x + 270.0, s.y + s.h + 12.0),
             // (A song has no sound button: the note has the line's width.)
             (parts.mute.x - s.x - 290.0).max(60.0),
-            11.5,
+            crate::tokens::TYPE_CAPTION,
             None,
             dim,
         ));
@@ -692,7 +692,7 @@ impl App {
             &up.name,
             (r.x + 46.0, r.y + 7.0),
             text_w,
-            13.5,
+            crate::tokens::TYPE_BODY,
             Some(FONT_BOLD),
             ink,
         ));
@@ -704,7 +704,7 @@ impl App {
             },
             (r.x + 46.0, r.y + 25.0),
             text_w,
-            11.5,
+            crate::tokens::TYPE_CAPTION,
             None,
             dim_ink,
         ));
@@ -732,7 +732,7 @@ impl App {
                         word,
                         (rect.x + rect.w / 2.0, rect.y + 5.0),
                         rect.w - 6.0,
-                        12.0,
+                        crate::tokens::TYPE_LABEL,
                         Some(FONT_BOLD),
                         word_ink,
                     )

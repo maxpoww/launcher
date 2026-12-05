@@ -1005,13 +1005,17 @@ impl GolemSettings {
         let theme = crate::palette::resolve(colors, colors.levels_now(crate::palette::Surface::Shell).dark);
         let ground = crate::palette::hex(theme.bg());
         let dim = crate::palette::dim_inactive_for(theme.apps_dark);
+        // THE STANDARD (D10): the windows out of focus wear the ink at
+        // `line` (the palette's base02 before), in every mode.
+        let inactive = crate::palette::inactive_border_rgba(theme.apps_dark);
         if theme.dynamic {
-            return format!("hl.config({{ misc = {{ background_color = 0xff{ground} }}, decoration = {{ dim_strength = {dim} }} }})");
+            return format!(
+                "hl.config({{ general = {{ col = {{ inactive_border = '{inactive}' }} }}, misc = {{ background_color = 0xff{ground} }}, decoration = {{ dim_strength = {dim} }} }})"
+            );
         }
         let accent = crate::palette::hex(theme.accent());
-        let inactive = crate::palette::hex(theme.raised());
         format!(
-            "hl.config({{ general = {{ col = {{ active_border = {{ colors = {{ 'rgba({accent}ff)' }}, angle = 90 }}, inactive_border = 'rgba({inactive}ff)' }} }}, misc = {{ background_color = 0xff{ground} }}, decoration = {{ dim_strength = {dim} }} }})"
+            "hl.config({{ general = {{ col = {{ active_border = {{ colors = {{ 'rgba({accent}ff)' }}, angle = 90 }}, inactive_border = '{inactive}' }} }}, misc = {{ background_color = 0xff{ground} }}, decoration = {{ dim_strength = {dim} }} }})"
         )
     }
 }
@@ -2203,13 +2207,17 @@ mod tests {
         assert!(lua.contains(
             r#"hl.monitor({ output = "desc:Apple Computer Inc Color LCD", mode = "1440x900@60.00", position = "auto", scale = 1.25 })"#
         ));
-        // The palette's ground for the compositor's start; the borders only
-        // when the shell wears the palette (dynamic colour off).
-        assert!(lua.contains("hl.config({ misc = { background_color = 0xff16171a }, decoration = { dim_strength = 0.25 } })"), "{lua}");
-        assert!(!lua.contains("active_border"), "{lua}");
+        // The palette's ground for the compositor's start; the focused
+        // border only when the shell wears the palette (dynamic colour off);
+        // THE STANDARD (D10): no dim, the unfocused border the ink at `line`.
+        assert!(
+            lua.contains("hl.config({ general = { col = { inactive_border = 'rgba(ffffff1f)' } }, misc = { background_color = 0xff16171a }, decoration = { dim_strength = 0 } })"),
+            "{lua}"
+        );
+        assert!(!lua.contains("active_border = {"), "{lua}");
         store.colors = Some(crate::palette::ColorChoice { palette: Some(crate::palette::GOLEM.to_owned()), ..Default::default() });
         let lua = store.lua();
-        assert!(lua.contains("active_border = { colors = { 'rgba(ffbe98ff)' }, angle = 90 }, inactive_border = 'rgba(2a2e35ff)'"), "{lua}");
+        assert!(lua.contains("active_border = { colors = { 'rgba(ffbe98ff)' }, angle = 90 }, inactive_border = 'rgba(ffffff1f)'"), "{lua}");
         assert!(lua.contains("background_color = 0xff16171a"), "{lua}");
     }
 

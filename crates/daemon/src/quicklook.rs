@@ -103,7 +103,7 @@ const SHARP_SECS: f32 = 0.12;
 /// Text: how much is read, and how it is set.
 const TEXT_BYTES: usize = 256 * 1024;
 const TEXT_LINES: usize = 3000;
-const TEXT_PX: f32 = 13.0;
+const TEXT_PX: f32 = crate::tokens::TYPE_BODY;
 const TEXT_LINE: f32 = 19.0;
 const TEXT_PAD: f32 = 18.0;
 /// A song's frame, and its loudness in so many steps.
@@ -2428,12 +2428,12 @@ impl App {
                 border: 0.0,
             });
             let ink = [1.0, 1.0, 1.0, 0.9 * open];
-            g.labels.push(text_label(&slides.caption(&up.name), (r.x + 16.0, r.y + 8.0), r.w - 50.0, 13.0, None, ink));
+            g.labels.push(text_label(&slides.caption(&up.name), (r.x + 16.0, r.y + 8.0), r.w - 50.0, crate::tokens::TYPE_BODY, None, ink));
             let hot = up.ptr.is_some_and(|p| x.contains(p));
             if hot {
                 g.rects.push(RectInst {
                     rect: x,
-                    radius: 12.0,
+                    radius: crate::tokens::radius_full(x.h),
                     color: [1.0, 1.0, 1.0, 0.16 * open],
                     glass: 0.0,
                     border: 0.0,
@@ -2441,7 +2441,7 @@ impl App {
             }
             g.labels.push(Label {
                 centered: true,
-                ..text_label("×", (x.x + x.w / 2.0, x.y + 2.0), x.w, 16.0, None, ink)
+                ..text_label("×", (x.x + x.w / 2.0, x.y + 2.0), x.w, crate::tokens::TYPE_EMPHASIS, None, ink)
             });
         }
         scene.grids.push(g);
@@ -2669,7 +2669,7 @@ impl App {
                         Rect::new(body.x + (body.w - w) / 2.0, body.y + body.h - 38.0, w, 24.0);
                     g.rects.push(RectInst {
                         rect: pill,
-                        radius: 12.0,
+                        radius: crate::tokens::radius_full(pill.h),
                         color: [0.0, 0.0, 0.0, 0.55 * open],
                         glass: 0.0,
                         border: 0.0,
@@ -2680,7 +2680,7 @@ impl App {
                             &word,
                             (pill.x + pill.w / 2.0, pill.y + 4.0),
                             w,
-                            12.0,
+                            crate::tokens::TYPE_LABEL,
                             Some(FONT_BOLD),
                             [1.0, 1.0, 1.0, open],
                         )
@@ -2718,7 +2718,7 @@ impl App {
                             glyph,
                             (bar.play.x + bar.play.w / 2.0, bar.play.y + 6.0),
                             bar.play.w,
-                            14.0,
+                            crate::tokens::TYPE_BODY,
                             None,
                             white,
                         )
@@ -2756,7 +2756,7 @@ impl App {
                         &time,
                         (bar.track.x + bar.track.w + 12.0, bar.play.y + 8.0),
                         100.0,
-                        12.0,
+                        crate::tokens::TYPE_LABEL,
                         None,
                         white,
                     ));
@@ -2777,7 +2777,7 @@ impl App {
                             "\u{f030}",
                             (bar.snap.x + bar.snap.w / 2.0, bar.snap.y + 6.0),
                             bar.snap.w,
-                            14.0,
+                            crate::tokens::TYPE_BODY,
                             None,
                             white,
                         )
@@ -2813,7 +2813,7 @@ impl App {
                     title,
                     (x, parts.cover.y + 4.0),
                     parts.wave.w,
-                    20.0,
+                    crate::tokens::TYPE_TITLE_LARGE,
                     Some(FONT_BOLD),
                     ink,
                 ));
@@ -2821,7 +2821,7 @@ impl App {
                     sub,
                     (x, parts.cover.y + 34.0),
                     parts.wave.w,
-                    13.5,
+                    crate::tokens::TYPE_BODY,
                     None,
                     dim,
                 ));
@@ -2880,7 +2880,7 @@ impl App {
                         glyph,
                         (parts.play.x + parts.play.w / 2.0 + 1.0, parts.play.y + 9.0),
                         parts.play.w,
-                        16.0,
+                        crate::tokens::TYPE_EMPHASIS,
                         None,
                         on_ink,
                     )
@@ -2890,7 +2890,7 @@ impl App {
                     &time,
                     (parts.play.x + parts.play.w + 14.0, parts.play.y + 11.0),
                     160.0,
-                    12.5,
+                    crate::tokens::TYPE_LABEL,
                     None,
                     dim,
                 ));
@@ -2951,12 +2951,12 @@ impl App {
                 let top = body.y + (body.h - lines.len() as f32 * 24.0) / 2.0;
                 for (n, (k, v)) in lines.iter().enumerate() {
                     let y = top + n as f32 * 24.0;
-                    g.labels.push(text_label(k, (x, y), 110.0, 13.0, None, dim));
+                    g.labels.push(text_label(k, (x, y), 110.0, crate::tokens::TYPE_BODY, None, dim));
                     g.labels.push(text_label(
                         v,
                         (x + 110.0, y),
                         (r.x + r.w - x - 130.0).max(40.0),
-                        13.0,
+                        crate::tokens::TYPE_BODY,
                         None,
                         ink,
                     ));
@@ -3002,13 +3002,13 @@ impl App {
         // (Cut in the middle, as names are: `desktop::fit_name`.)
         let name = self.desktop_top.renderer.as_ref().map_or_else(
             || up.name.clone(),
-            |r| crate::desktop::fit_name(&up.name, text_w, &mut |t| r.measure_text(t, 13.5, Some(FONT_BOLD))),
+            |r| crate::desktop::fit_name(&up.name, text_w, &mut |t| r.measure_text(t, crate::tokens::TYPE_BODY, Some(FONT_BOLD))),
         );
         g.labels.push(text_label(
             &name,
             (r.x + 46.0, r.y + 7.0),
             text_w,
-            13.5,
+            crate::tokens::TYPE_BODY,
             Some(FONT_BOLD),
             ink,
         ));
@@ -3017,7 +3017,7 @@ impl App {
                 &said.meta,
                 (r.x + 46.0, r.y + 25.0),
                 text_w,
-                11.5,
+                crate::tokens::TYPE_CAPTION,
                 None,
                 dim,
             ));
@@ -3037,7 +3037,7 @@ impl App {
                 &meta,
                 (r.x + 46.0, r.y + 25.0),
                 text_w,
-                11.5,
+                crate::tokens::TYPE_CAPTION,
                 None,
                 dim,
             ));
@@ -3070,7 +3070,7 @@ impl App {
                 &open_word,
                 (open_rect.x + open_rect.w / 2.0, open_rect.y + 5.0),
                 open_rect.w - 8.0,
-                12.0,
+                crate::tokens::TYPE_LABEL,
                 Some(FONT_BOLD),
                 ink,
             )
@@ -3084,7 +3084,7 @@ impl App {
                     "\u{f040}",
                     (parts.pencil.x + parts.pencil.w / 2.0, parts.pencil.y + 5.0),
                     parts.pencil.w,
-                    13.0,
+                    crate::tokens::TYPE_BODY,
                     None,
                     ink,
                 )
@@ -3097,7 +3097,7 @@ impl App {
                 "×",
                 (parts.close.x + parts.close.w / 2.0, parts.close.y + 5.0),
                 parts.close.w,
-                13.0,
+                crate::tokens::TYPE_BODY,
                 None,
                 ink,
             )
@@ -3118,7 +3118,7 @@ impl App {
                 };
                 ng.rects.push(RectInst {
                     rect: pill,
-                    radius: 14.0,
+                    radius: crate::tokens::radius_full(pill.h),
                     color: [0.06, 0.07, 0.09, 0.85 * fade],
                     glass: 0.0,
                     border: 0.0,
@@ -3129,7 +3129,7 @@ impl App {
                         word,
                         (pill.x + pill.w / 2.0, pill.y + 6.0),
                         w,
-                        12.5,
+                        crate::tokens::TYPE_LABEL,
                         Some(FONT_BOLD),
                         [1.0, 1.0, 1.0, fade],
                     )

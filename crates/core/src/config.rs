@@ -372,10 +372,13 @@ impl Default for InputConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ThemeConfig {
-    /// Card background color.
+    /// Card background color. Its alpha is THE STANDARD's `glass-bar` (.50,
+    /// D9; the daemon floors it there and makes it solid under Reduce
+    /// transparency); a denser one (Golem's light tier) keeps its own.
     pub background: String,
-    /// Radius of the dock/main-card corners, in logical pixels. Kept modest
-    /// for a macOS-dock look; the pop-out folder boxes round more than this.
+    /// NOT READ since THE STANDARD (D1, 2026-12-05): the dock's card, docked
+    /// and open, takes the windows' curve (the daemon's
+    /// `tokens::RADIUS_WINDOW`). Kept so an older config.toml still parses.
     pub corner_radius: f32,
     /// Primary text color (app names).
     pub text: String,

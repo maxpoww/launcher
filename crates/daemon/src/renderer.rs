@@ -204,13 +204,12 @@ fn shared_text() -> (SharedFonts, SharedSwash) {
             .get_or_insert_with(|| {
                 // (Made ahead on a thread, when it was: `warm_fonts`.)
                 let ready = FONTS_AHEAD.lock().ok().and_then(|mut h| h.take()).and_then(|h| h.join().ok());
-                let mut fonts = ready.unwrap_or_else(|| {
+                let fonts = ready.unwrap_or_else(|| {
                     FontSystem::new_with_locale_and_db(
                         crate::font_index::locale(),
                         crate::font_index::database(),
                     )
                 });
-                let _ = SANS_MEDIUM.set(sans_medium(&mut fonts));
                 (
                     std::rc::Rc::new(std::cell::RefCell::new(fonts)),
                     std::rc::Rc::new(std::cell::RefCell::new(SwashCache::new())),
@@ -1866,7 +1865,10 @@ impl Renderer {
             (text_color[0] * 255.0) as u8,
             (text_color[1] * 255.0) as u8,
             (text_color[2] * 255.0) as u8,
-            (text_color[3] * alpha * 0.45 * 255.0) as u8,
+            // THE STANDARD (D5): `ink-secondary` — every dimmed label is
+            // supporting text that is read (a song's detail, the phone's
+            // notes, the playing time).
+            (text_color[3] * alpha * crate::tokens::ink_secondary() * 255.0) as u8,
         );
         let mut text_buffers: Vec<(&TextBuffer, (f32, f32), TextBounds, glyphon::Color)> =
             Vec::new();
@@ -2975,30 +2977,6 @@ fn icon_instance(i: &crate::content::IconInst) -> IconInstance {
     }
 }
 
-/// The family the shell's words come out in, when it has a MEDIUM (500)
-/// face: [`crate::content::FONT_MEDIUM`] asks for it by its name. Without
-/// one, a weight of 500 is matched across every family — Golem's FreeSans
-/// has none, and the pill's name came out in JetBrains Mono's Medium — so
-/// those words stay regular.
-static SANS_MEDIUM: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-
-/// Which family a line of sans words is shaped in, if it has a Medium.
-fn sans_medium(fonts: &mut FontSystem) -> Option<String> {
-    let mut probe = TextBuffer::new(fonts, Metrics::new(12.0, 16.0));
-    probe.set_text(fonts, "Ag", Attrs::new().family(Family::SansSerif), Shaping::Advanced);
-    probe.shape_until_scroll(fonts, false);
-    let id = probe.layout_runs().next()?.glyphs.first()?.font_id;
-    let db = fonts.db();
-    let family = db.face(id)?.families.first()?.0.clone();
-    let medium = db.faces().any(|f| {
-        f.weight.0 == 500
-            && f.style == glyphon::cosmic_text::fontdb::Style::Normal
-            && f.families.iter().any(|(name, _)| *name == family)
-    });
-    tracing::debug!("fonts: the words are {family}, with a medium: {medium}");
-    medium.then_some(family)
-}
-
 /// Words into `buffer` to be shaped in `attrs` — their EMOJI in the colour
 /// font, asked for by name. The sans chain finds the smileys in DejaVu Sans
 /// first, black outlines ("😀"), and an emoji asked for as one ("❤️", "☀️":
@@ -3049,15 +3027,17 @@ fn emoji_runs(text: &str) -> Option<Vec<(std::ops::Range<usize>, bool)>> {
 /// Resolve a `Label::family` into a glyphon family + weight.
 ///
 /// [`crate::content::FONT_BOLD`] is a sentinel, not a real family name: it
-/// means "the default sans, bold" (see its docs for why weight rides this
-/// field). Everything else is a literal family name.
+/// means "the default sans, in THE STANDARD's one emphasis" — semibold,
+/// [`crate::tokens::WEIGHT_STRONG`] (D2: two weights only, 400 and 600; a
+/// sans with no 600, DejaVu, gives its bold). [`crate::content::FONT_MEDIUM`]
+/// is the regular 400 (no medium in the standard; it rendered regular before,
+/// with no medium face installed). The default sans is the interface's
+/// letter, chosen with the faces' index (`font_index::interface_sans`).
+/// Everything else is a literal family name.
 fn resolve_family(family: Option<&str>) -> (Family<'_>, Weight) {
     match family {
-        Some(f) if f == crate::content::FONT_BOLD => (Family::SansSerif, Weight::BOLD),
-        Some(f) if f == crate::content::FONT_MEDIUM => match SANS_MEDIUM.get() {
-            Some(Some(name)) => (Family::Name(name), Weight::MEDIUM),
-            _ => (Family::SansSerif, Weight::NORMAL),
-        },
+        Some(f) if f == crate::content::FONT_BOLD => (Family::SansSerif, Weight(crate::tokens::WEIGHT_STRONG)),
+        Some(f) if f == crate::content::FONT_MEDIUM => (Family::SansSerif, Weight::NORMAL),
         Some(name) => (Family::Name(name), Weight::NORMAL),
         None => (Family::SansSerif, Weight::NORMAL),
     }
@@ -3737,17 +3717,19 @@ pub(crate) fn warm_fonts() {
             crate::font_index::locale(),
             crate::font_index::database(),
         );
-        let _ = SANS_MEDIUM.set(sans_medium(&mut fonts));
         // The faces the first frames wear, loaded here: a font file is read
         // and parsed the first time it shapes (the bar's first frame paid
-        // for sans, its medium, mono and the colour emoji).
-        let medium = SANS_MEDIUM.get().cloned().flatten();
-        let mut buffer = TextBuffer::new(&mut fonts, Metrics::new(16.0, 20.0));
-        let families = [Family::SansSerif, Family::Monospace, Family::Name(crate::options::EMOJI_FONT)]
-            .into_iter()
-            .chain(medium.as_deref().map(Family::Name));
-        for family in families {
-            let attrs = Attrs::new().family(family);
+        // for sans, its strong weight, mono and the colour emoji).
+        let mut buffer = TextBuffer::new(&mut fonts, Metrics::new(crate::tokens::TYPE_TITLE, 20.0));
+        let strong = Weight(crate::tokens::WEIGHT_STRONG);
+        let faces = [
+            (Family::SansSerif, Weight::NORMAL),
+            (Family::SansSerif, strong),
+            (Family::Monospace, Weight::NORMAL),
+            (Family::Name(crate::options::EMOJI_FONT), Weight::NORMAL),
+        ];
+        for (family, weight) in faces {
+            let attrs = Attrs::new().family(family).weight(weight);
             buffer.set_text(&mut fonts, "Golem 0123456789 Search ñ 😀", attrs, Shaping::Advanced);
             buffer.shape_until_scroll(&mut fonts, false);
         }

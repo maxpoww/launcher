@@ -18,20 +18,20 @@ const W: f32 = 360.0;
 const PAD: f32 = 18.0;
 const ICON: f32 = 18.0;
 const ICON_GAP: f32 = 12.0;
-const TITLE_PX: f32 = 14.0;
+const TITLE_PX: f32 = crate::tokens::TYPE_BODY;
 const TITLE_LINE: f32 = 19.0;
-const TEXT_PX: f32 = 12.5;
+const TEXT_PX: f32 = crate::tokens::TYPE_LABEL;
 const TEXT_LINE: f32 = 17.0;
 const SAY_GAP: f32 = 6.0;
 const BTN_H: f32 = 28.0;
 const BTN_PAD: f32 = 14.0;
 const BTN_GAP: f32 = 8.0;
 const BTN_TOP: f32 = 18.0;
-const BTN_RADIUS: f32 = 6.0;
+const BTN_RADIUS: f32 = crate::tokens::RADIUS_CONTROL;
 /// The buttons at rest: the panel a step toward the ink.
 const BTN_REST: f32 = 0.07;
-/// How fast it comes up.
-const RATE: f32 = 14.0;
+/// How fast it comes up (what arrives).
+const RATE: f32 = crate::tokens::TEMPO_STANDARD;
 
 /// What a key or a click did to the panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

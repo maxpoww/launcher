@@ -13,7 +13,16 @@ mod app_actions;
 mod app_caps;
 mod web_actions;
 mod animation;
+// (Some of THE STANDARD's words are not spoken here yet — the states, the
+// spaces, the person's dim — and the surfaces' pass speaks them: allowed
+// until every surface does. Its tests assert the order of its constants,
+// which clippy reads as constant assertions.)
+#[allow(dead_code)]
+#[cfg_attr(test, allow(clippy::assertions_on_constants))]
 mod tokens;
+// THE STANDARD's "no loose numbers" for the rates, read from the sources.
+#[cfg(test)]
+mod standard_guard;
 mod app_themes;
 mod applier;
 mod apps;
@@ -3314,8 +3323,9 @@ const BOUNCE_HEIGHT: f32 = 18.0;
 /// is smaller).
 const DOCK_HOP_DURATION: Duration = Duration::from_millis(560);
 const DOCK_HOP_HEIGHT: f32 = 14.0;
-/// Hover dwell before a dock icon's name tooltip appears.
-const DOCK_TOOLTIP_DELAY: Duration = Duration::from_millis(750);
+/// Hover dwell before a dock icon's name tooltip appears: THE STANDARD's
+/// `delay-name` (D14; it was 750 ms).
+const DOCK_TOOLTIP_DELAY: Duration = crate::tokens::DELAY_NAME;
 
 impl App {
     /// Uniform size multiplier for the topbar OPTIONS surfaces (pills, and the

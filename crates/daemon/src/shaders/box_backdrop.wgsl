@@ -45,14 +45,22 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: Instance) -> VsOut {
     return out;
 }
 
-// Rounded-rect SDF coverage (matches rounded_rect.wgsl).
+// The windows' corner power (rounded_rect.wgsl's WINDOW_POWER; say the same).
+const WINDOW_POWER: f32 = 3.0;
+
+// Rounded-rect SDF coverage (matches rounded_rect.wgsl): a NEGATIVE radius
+// is the windows' curve, the superellipse of that size (THE STANDARD's
+// radius-window, `content::WINDOW_CORNER`), as the fill above it draws.
 fn box_coverage(in: VsOut) -> f32 {
     let center = (in.rect_min + in.rect_max) * 0.5;
     let half   = (in.rect_max - in.rect_min) * 0.5;
     let p      = in.px - center;
-    let r      = min(in.radius, min(half.x, half.y));
+    let r      = min(abs(in.radius), min(half.x, half.y));
     let q      = abs(p) - half + vec2<f32>(r);
-    let d      = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
+    var d      = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
+    if in.radius < 0.0 && q.x > 0.0 && q.y > 0.0 {
+        d = pow(pow(q.x, WINDOW_POWER) + pow(q.y, WINDOW_POWER), 1.0 / WINDOW_POWER) - r;
+    }
     return clamp(0.5 - d, 0.0, 1.0);
 }
 

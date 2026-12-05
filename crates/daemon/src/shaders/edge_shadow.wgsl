@@ -60,10 +60,16 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let p      = in.px - center;
 
     // Signed distance to the rounded rect (negative inside, positive outside).
-    let r       = min(in.radius, min(half.x, half.y));
+    // A NEGATIVE radius is the windows' curve, the superellipse of that size
+    // (rounded_rect.wgsl's; THE STANDARD's radius-window), so the shadow
+    // hugs the card the fill draws.
+    let r       = min(abs(in.radius), min(half.x, half.y));
     let q       = abs(p) - half + vec2<f32>(r);
     let outside = max(q, vec2<f32>(0.0));
-    let d       = length(outside) + min(max(q.x, q.y), 0.0) - r;
+    var d       = length(outside) + min(max(q.x, q.y), 0.0) - r;
+    if in.radius < 0.0 && q.x > 0.0 && q.y > 0.0 {
+        d = pow(pow(q.x, 3.0) + pow(q.y, 3.0), 1.0 / 3.0) - r;
+    }
 
     // Penumbra: darkest at the edge, easing to zero `blur` px out. Squared
     // for a soft, filmic falloff. Exterior mask keeps it off the glass.

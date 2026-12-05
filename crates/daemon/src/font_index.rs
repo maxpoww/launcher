@@ -25,7 +25,9 @@ use glyphon::cosmic_text::fontdb::{
 };
 use serde::{Deserialize, Serialize};
 
-const FORMAT: u32 = 2;
+/// 3: THE STANDARD's interface letter (D2) is chosen at the scan (the
+/// generic sans-serif); every older index is scanned again once.
+const FORMAT: u32 = 3;
 
 #[derive(Serialize, Deserialize)]
 struct Index {
@@ -104,6 +106,9 @@ fn build() -> Database {
     // out in another face — the clock a few pixels wider (Acer, 2026-10-03).
     defaults(&mut db);
     db.load_system_fonts();
+    if let Some(sans) = interface_sans(&db) {
+        db.set_sans_serif_family(sans);
+    }
     tracing::info!(
         "fonts: scanned {} faces in {:?}; index saved",
         db.len(),
@@ -120,9 +125,65 @@ fn defaults(db: &mut Database) {
     db.set_serif_family("DejaVu Serif");
 }
 
+/// THE STANDARD's interface letter (D2): [`crate::tokens::FONT_FAMILY`]
+/// (Inter) where it is installed; else the family fontconfig's `sans-serif`
+/// really gives ([`fontconfig_sans`]). `None`: fontdb's own choice stands.
+fn interface_sans(db: &Database) -> Option<String> {
+    let has = |name: &str| db.faces().any(|f| f.families.iter().any(|(n, _)| n.eq_ignore_ascii_case(name)));
+    if has(crate::tokens::FONT_FAMILY) {
+        return Some(crate::tokens::FONT_FAMILY.to_owned());
+    }
+    let sans = fontconfig_sans(&fontconfig(), has);
+    tracing::info!("fonts: {} is not installed; the words are {sans:?} (fontconfig's sans-serif)", crate::tokens::FONT_FAMILY);
+    sans
+}
+
+/// The fontconfig configuration fontdb reads (`Database::load_fontconfig`'s
+/// files, in its order).
+fn fontconfig() -> fontconfig_parser::FontConfig {
+    let mut config = fontconfig_parser::FontConfig::default();
+    if let Ok(file) = std::env::var("FONTCONFIG_FILE") {
+        let _ = config.merge_config(Path::new(&file));
+        return config;
+    }
+    let config_home = std::env::var("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .ok()
+        .or_else(|| std::env::var("HOME").ok().map(|h| PathBuf::from(h).join(".config")));
+    let user = config_home.is_some_and(|c| config.merge_config(&c.join("fontconfig/fonts.conf")).is_ok());
+    if !user {
+        let _ = config.merge_config(Path::new("/etc/fonts/local.conf"));
+    }
+    let _ = config.merge_config(Path::new("/etc/fonts/fonts.conf"));
+    config
+}
+
+/// The family fontconfig's `sans-serif` gives: the first INSTALLED one (`has`)
+/// of every `sans-serif` alias's `<prefer>` list in the configuration's order,
+/// then their `<accept>` and `<default>` lists. fontconfig puts each alias's
+/// prefer list before the generic name, so the EARLIEST rule wins (NixOS's
+/// `52-nixos-default-fonts.conf`, Golem's choice); fontdb takes the LAST
+/// alias's first name, installed or not — on Golem that was FreeSans from
+/// `69-unifont.conf`, which is not there, and the words fell through to
+/// whatever cosmic-text found (2026-12-05).
+fn fontconfig_sans(config: &fontconfig_parser::FontConfig, has: impl Fn(&str) -> bool) -> Option<String> {
+    let sans: Vec<_> = config
+        .aliases
+        .iter()
+        .filter(|a| matches!(a.alias.to_lowercase().as_str(), "sans-serif" | "sans serif"))
+        .collect();
+    let prefer = sans.iter().flat_map(|a| a.prefer.iter());
+    let accept = sans.iter().flat_map(|a| a.accept.iter());
+    let default = sans.iter().flat_map(|a| a.default.iter());
+    prefer.chain(accept).chain(default).find(|name| has(name)).cloned()
+}
+
 /// What decides the font set: the fontconfig file fontdb reads (resolved —
-/// on NixOS a store path that changes with the system's fonts) and the
-/// newest modification time under each user font folder.
+/// on NixOS a store path that changes with the system's fonts), its conf.d
+/// folders (on NixOS `/etc/fonts/conf.d` is a store path that changes
+/// whenever the system's fonts or its default families do — the fonts.conf
+/// beside it does not) and the newest modification time under each user
+/// font folder.
 fn key() -> String {
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
     let config_home = std::env::var("XDG_CONFIG_HOME")
@@ -137,7 +198,9 @@ fn key() -> String {
         .into_iter()
         .collect();
     files.push(config_home.join("fontconfig/fonts.conf"));
+    files.push(config_home.join("fontconfig/conf.d"));
     files.push(PathBuf::from("/etc/fonts/fonts.conf"));
+    files.push(PathBuf::from("/etc/fonts/conf.d"));
     for f in files {
         let resolved = std::fs::canonicalize(&f)
             .map(|p| p.display().to_string())
@@ -391,6 +454,33 @@ mod tests {
         assert!(loaded
             .with_face_data(id, |data, _| !data.is_empty())
             .unwrap_or(false));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn sans_serif_is_the_earliest_rule_s_first_installed_family() {
+        let dir = std::env::temp_dir().join(format!("font-conf-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let conf = dir.join("fonts.conf");
+        let alias = |names: &[&str]| {
+            let names: String = names.iter().map(|n| format!("<family>{n}</family>")).collect();
+            format!("<alias><family>sans-serif</family><prefer>{names}</prefer></alias>")
+        };
+        let text = format!(
+            "<?xml version=\"1.0\"?><fontconfig>{}{}{}</fontconfig>",
+            alias(&["Inter"]),
+            alias(&["Noto Sans", "DejaVu Sans"]),
+            alias(&["FreeSans"]),
+        );
+        std::fs::write(&conf, text).expect("written");
+        let mut config = fontconfig_parser::FontConfig::default();
+        config.merge_config(&conf).expect("parsed");
+        let installed = |set: &'static [&'static str]| move |n: &str| set.contains(&n);
+        // The earliest rule wins (fontdb took the last: FreeSans).
+        assert_eq!(fontconfig_sans(&config, installed(&["Inter", "DejaVu Sans", "FreeSans"])).as_deref(), Some("Inter"));
+        // Not installed: the next name in fontconfig's order.
+        assert_eq!(fontconfig_sans(&config, installed(&["DejaVu Sans", "FreeSans"])).as_deref(), Some("DejaVu Sans"));
+        assert_eq!(fontconfig_sans(&config, installed(&[])), None);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

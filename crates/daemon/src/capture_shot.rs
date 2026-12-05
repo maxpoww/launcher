@@ -117,7 +117,7 @@ const HIDE_FIRST: u64 = 150;
 const HANG_W: f32 = 360.0;
 const HANG_SHARE: f32 = 1.0 / 3.0;
 const HANG_PAD: f32 = 6.0;
-const HANG_CORNER: f32 = 6.0;
+const HANG_CORNER: f32 = crate::tokens::RADIUS_CONTROL;
 /// The sign's frames while the key is held (ms).
 const SIGN_FRAME: u64 = 33;
 /// fa-camera, where a preview's picture is not there yet; fa-video-camera,
