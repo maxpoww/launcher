@@ -15,8 +15,10 @@ mod web_actions;
 mod animation;
 // (Some of THE STANDARD's words are not spoken here yet — the states, the
 // spaces, the person's dim — and the surfaces' pass speaks them: allowed
-// until every surface does.)
+// until every surface does. Its tests assert the order of its constants,
+// which clippy reads as constant assertions.)
 #[allow(dead_code)]
+#[cfg_attr(test, allow(clippy::assertions_on_constants))]
 mod tokens;
 // THE STANDARD's "no loose numbers" for the rates, read from the sources.
 #[cfg(test)]

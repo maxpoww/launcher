@@ -475,7 +475,7 @@ mod tests {
         std::fs::write(&conf, text).expect("written");
         let mut config = fontconfig_parser::FontConfig::default();
         config.merge_config(&conf).expect("parsed");
-        let installed = |set: &'static [&'static str]| move |n: &str| set.iter().any(|s| *s == n);
+        let installed = |set: &'static [&'static str]| move |n: &str| set.contains(&n);
         // The earliest rule wins (fontdb took the last: FreeSans).
         assert_eq!(fontconfig_sans(&config, installed(&["Inter", "DejaVu Sans", "FreeSans"])).as_deref(), Some("Inter"));
         // Not installed: the next name in fontconfig's order.
