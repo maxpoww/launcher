@@ -3341,6 +3341,14 @@ pub(crate) fn apply(key: &str, value: &str, zone: &mut ZonePick) -> Applied {
             run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "0"]);
             run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", value]);
         }
+        // One output's own volume ("<id> <level>"): with two playing, each
+        // of them has its own under the volume of both.
+        "out-volume" => {
+            if let Some((id, level)) = value.split_once(' ') {
+                run("wpctl", &["set-mute", id, "0"]);
+                run("wpctl", &["set-volume", id, level]);
+            }
+        }
         "mute" => {
             run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", if on { "1" } else { "0" }]);
         }
