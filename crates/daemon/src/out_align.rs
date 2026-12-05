@@ -24,6 +24,19 @@
 //! of its own, which this found and took off). A Bluetooth speaker's hidden
 //! delay is the connection's, not the device's: Align is for when it is heard.
 //!
+//! LISTENING WITHOUT A SOUND OF OURS ([`listen`], Max, 2026-12-05: "que el
+//! micro haga las pruebas de la forma más sutil"): what plays is recorded
+//! twice for a few seconds — as it goes into the combined output, and as the
+//! microphone hears the room — and the two are compared with the phase
+//! transform (each frequency of 200–1800 Hz counted alike, so a tune's own
+//! colour does not smear the answer): the result is the room's arrivals in
+//! time. Two outputs in step are ONE arrival and its dying echo of the room;
+//! out of step they are TWO, with a dip between them (measured in Max's room
+//! with a song: in step 17 14 10 9 8 6 5… a 10 ms; 60 ms out 17 14 16 10 8 20
+//! 20; 100 ms out 16 11 16 10 8 8 8 5 4 13 21). It says how far apart, not
+//! which is late: the chirps do that. Nothing recorded is kept: two files in
+//! the runtime directory, read and deleted. Not with the microphone muted.
+//!
 //! Measured by hand first (scratchpad echo/measure.sh, the screen and the
 //! JBL): 98 and 112 ms apart before, +7, +2, −2 ms after.
 
@@ -254,6 +267,182 @@ pub(crate) fn measure(a: &Side, b: &Side) -> Heard {
     verdict
 }
 
+// ------------------------------------------------- listening without a sound
+
+/// What the quiet listening heard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Step {
+    /// One arrival: the two play together.
+    Together,
+    /// Two arrivals this many ms apart.
+    Apart(u32),
+    /// Nothing to go by (silence, a muted microphone, headphones).
+    Unknown,
+}
+
+/// The transform's size at the thinned rate: 4.1 s.
+const SPAN: usize = 16_384;
+/// How long both are recorded.
+const LISTEN: Duration = Duration::from_millis(4600);
+/// Arrivals are looked for up to this long after the sound was sent (s).
+const REACH_SECS: f32 = 1.2;
+/// A slot of the arrivals' picture (thinned samples: 10 ms).
+const SLOT: usize = 40;
+/// The first arrival must stand this far over the floor to say anything.
+const CLEAR_OVER: f32 = 8.0;
+/// A second arrival: this far over the floor, this much of the first, at
+/// least this many slots from it, with a dip to this share of it between.
+const SECOND_OVER: f32 = 8.0;
+const SECOND_SHARE: f32 = 0.55;
+const SECOND_SLOTS: usize = 4;
+const DIP_SHARE: f32 = 0.55;
+/// Quieter than this going in, nothing plays.
+const SILENT: f32 = 0.0005;
+
+/// In place, radix 2 (`inverse`: not scaled).
+fn fft(re: &mut [f32], im: &mut [f32], inverse: bool) {
+    let n = re.len();
+    let mut j = 0;
+    for i in 1..n {
+        let mut bit = n >> 1;
+        while j & bit != 0 {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j |= bit;
+        if i < j {
+            re.swap(i, j);
+            im.swap(i, j);
+        }
+    }
+    let sign = if inverse { 1.0 } else { -1.0 };
+    let mut len = 2;
+    while len <= n {
+        let step = sign * std::f32::consts::TAU / len as f32;
+        for start in (0..n).step_by(len) {
+            for k in 0..len / 2 {
+                let (s, c) = (step * k as f32).sin_cos();
+                let (a, b) = (start + k, start + k + len / 2);
+                let (tr, ti) = (re[b] * c - im[b] * s, re[b] * s + im[b] * c);
+                re[b] = re[a] - tr;
+                im[b] = im[a] - ti;
+                re[a] += tr;
+                im[a] += ti;
+            }
+        }
+        len <<= 1;
+    }
+}
+
+fn thinned(x: &[f32]) -> Vec<f32> {
+    let mut out: Vec<f32> = x.chunks_exact(THIN).map(|c| c.iter().sum::<f32>() / THIN as f32).collect();
+    out.resize(SPAN, 0.0);
+    out
+}
+
+/// What was sent and what the microphone heard (one channel each at
+/// [`RATE`]): one arrival, or two.
+pub(crate) fn judge_quiet(sent: &[f32], heard: &[f32]) -> Step {
+    let rate = RATE / THIN;
+    if sent.len() < RATE * 2 || heard.len() < RATE * 2 {
+        return Step::Unknown;
+    }
+    let (mut sr, mut hr) = (thinned(sent), thinned(heard));
+    let loud = (sr.iter().map(|v| v * v).sum::<f32>() / SPAN as f32).sqrt();
+    if loud < SILENT {
+        return Step::Unknown;
+    }
+    let (mut si, mut hi) = (vec![0.0; SPAN], vec![0.0; SPAN]);
+    fft(&mut sr, &mut si, false);
+    fft(&mut hr, &mut hi, false);
+    // heard × conj(sent), each frequency of the band at the same weight.
+    let (lo, hi_bin) = (200 * SPAN / rate, 1800 * SPAN / rate);
+    let (mut gr, mut gi) = (vec![0.0_f32; SPAN], vec![0.0_f32; SPAN]);
+    for k in 0..SPAN {
+        let f = k.min(SPAN - k);
+        if f < lo || f > hi_bin {
+            continue;
+        }
+        let (re, im) = (hr[k] * sr[k] + hi[k] * si[k], hi[k] * sr[k] - hr[k] * si[k]);
+        let size = (re * re + im * im).sqrt();
+        if size > 1e-12 {
+            gr[k] = re / size;
+            gi[k] = im / size;
+        }
+    }
+    fft(&mut gr, &mut gi, true);
+    let reach = (REACH_SECS * rate as f32) as usize;
+    let arrivals: Vec<f32> = gr[..reach].iter().map(|v| v.abs()).collect();
+    let mut sorted = arrivals.clone();
+    sorted.sort_by(f32::total_cmp);
+    let floor = sorted[sorted.len() / 2].max(1e-12);
+    let slots: Vec<f32> = arrivals.chunks(SLOT).map(|c| c.iter().fold(0.0_f32, |m, v| m.max(*v)) / floor).collect();
+    two_arrivals(&slots).map_or_else(
+        || if slots.iter().any(|s| *s >= CLEAR_OVER) { Step::Together } else { Step::Unknown },
+        |(a, b)| {
+            // (To the sample: the highest point of each slot.)
+            let top = |slot: usize| {
+                let from = slot * SLOT;
+                arrivals[from..(from + SLOT).min(arrivals.len())]
+                    .iter()
+                    .enumerate()
+                    .fold((0.0_f32, from), |best, (i, v)| if *v > best.0 { (*v, from + i) } else { best })
+                    .1
+            };
+            let apart = top(a).abs_diff(top(b)) as f32 / rate as f32 * 1000.0;
+            Step::Apart(apart.round() as u32)
+        },
+    )
+}
+
+/// The slots of two arrivals in the arrivals' picture (each slot its height
+/// over the floor), if there are two: the highest, and the highest other one
+/// far enough from it that has a dip between.
+fn two_arrivals(slots: &[f32]) -> Option<(usize, usize)> {
+    let first = (0..slots.len()).max_by(|a, b| slots[*a].total_cmp(&slots[*b]))?;
+    if slots[first] < CLEAR_OVER {
+        return None;
+    }
+    (0..slots.len())
+        .filter(|j| j.abs_diff(first) >= SECOND_SLOTS)
+        .filter(|j| slots[*j] >= SECOND_OVER && slots[*j] >= slots[first] * SECOND_SHARE)
+        .filter(|j| {
+            let (a, b) = (first.min(*j), first.max(*j));
+            slots[a + 1..b].iter().fold(f32::MAX, |m, v| m.min(*v)) <= slots[*j] * DIP_SHARE
+        })
+        .max_by(|a, b| slots[*a].total_cmp(&slots[*b]))
+        .map(|second| (first, second))
+}
+
+/// Listens to what plays, as sent and as heard, for a few seconds, with no
+/// sound of ours. Off the loop. `output`: the combined output's node name.
+pub(crate) fn listen(output: &str) -> Step {
+    if std::env::var_os("GOLEM_RIG").is_some() || mic_muted() {
+        return Step::Unknown;
+    }
+    let dir = work_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let (sent, heard) = (dir.join("step-sent.wav"), dir.join("step-heard.wav"));
+    let record = |file: &Path, of_output: bool| {
+        let mut cmd = Command::new("pw-record");
+        if of_output {
+            cmd.args(["-P", "{ stream.capture.sink=true }", "--target", output]);
+        }
+        cmd.args(["--format", "f32", "--channels", "1", "--rate", "48000"]).arg(file).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+    };
+    let _ = std::fs::remove_file(&sent);
+    let _ = std::fs::remove_file(&heard);
+    let (a, b) = (record(&sent, true), record(&heard, false));
+    std::thread::sleep(LISTEN);
+    for child in [a, b].into_iter().flatten() {
+        end(child);
+    }
+    let step = judge_quiet(&read_f32_wav(&sent), &read_f32_wav(&heard));
+    let _ = std::fs::remove_file(&sent);
+    let _ = std::fs::remove_file(&heard);
+    step
+}
+
 /// How many ms later than it says a node is told to be now
 /// (`latencyOffsetNsec`, as the node has it).
 pub(crate) fn told_ms(id: u32) -> u32 {
@@ -340,6 +529,63 @@ mod tests {
         assert_eq!(told_in("{ \"id\": \"latencyOffsetNsec\", }, { \"latencyOffsetNsec\": 98000000\n }"), 98);
         assert_eq!(told_in("{ \"latencyOffsetNsec\": 0 }"), 0);
         assert_eq!(told_in("{}"), 0);
+    }
+
+    /// Something like a tune (noise through a little smoothing), and what a
+    /// room makes of it: each arrival with a dying tail.
+    fn played(n: usize) -> Vec<f32> {
+        let mut seed = 99_u32;
+        let mut last = 0.0_f32;
+        (0..n)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let noise = (seed >> 8) as f32 / (1 << 24) as f32 - 0.5;
+                last = 0.7 * last + 0.3 * noise;
+                last * 0.2
+            })
+            .collect()
+    }
+
+    fn in_a_room(sent: &[f32], arrivals_ms: &[(f32, f32)]) -> Vec<f32> {
+        let mut out = vec![0.0_f32; sent.len()];
+        for (ms, loud) in arrivals_ms {
+            // (The arrival, then the room: weaker copies over 60 ms.)
+            for (later_ms, share) in [(0.0, 1.0), (7.0, 0.5), (16.0, 0.4), (29.0, 0.3), (45.0, 0.2), (60.0, 0.12)] {
+                let d = ((ms + later_ms) / 1000.0 * RATE as f32) as usize;
+                for i in d..sent.len() {
+                    out[i] += sent[i - d] * loud * share;
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn two_in_step_are_one_arrival_and_out_of_step_two() {
+        let sent = played(RATE * 4);
+        assert_eq!(judge_quiet(&sent, &in_a_room(&sent, &[(150.0, 1.0), (153.0, 0.8)])), Step::Together);
+        let Step::Apart(ms) = judge_quiet(&sent, &in_a_room(&sent, &[(150.0, 1.0), (250.0, 0.8)])) else { panic!("one arrival") };
+        assert!(ms.abs_diff(100) <= 3, "{ms}");
+        let Step::Apart(ms) = judge_quiet(&sent, &in_a_room(&sent, &[(210.0, 0.7), (150.0, 1.0)])) else { panic!("one arrival") };
+        assert!(ms.abs_diff(60) <= 3, "{ms}");
+    }
+
+    #[test]
+    fn silence_says_nothing() {
+        let sent = played(RATE * 4);
+        assert_eq!(judge_quiet(&vec![0.0; RATE * 4], &sent), Step::Unknown);
+        assert_eq!(judge_quiet(&sent, &vec![0.0; RATE * 4]), Step::Unknown);
+        assert_eq!(judge_quiet(&[], &[]), Step::Unknown);
+    }
+
+    #[test]
+    fn the_rooms_i_measured_read_as_they_were() {
+        // In step (twice), 60 ms out, 100 ms out: the slots as measured.
+        let slots = |s: &str| s.split(' ').map(|v| v.parse::<f32>().unwrap()).collect::<Vec<f32>>();
+        assert_eq!(two_arrivals(&slots("3 4 3 6 17 14 10 9 8 6 5 5 5 4 4 4 4 4 3 5 4 3")), None);
+        assert_eq!(two_arrivals(&slots("4 4 4 3 11 13 10 11 8 8 5 7 5 5 4 3 4 4 3 5 6 3")), None);
+        assert_eq!(two_arrivals(&slots("4 5 17 14 16 10 8 20 20 9 5 4 5 6 3")), Some((8, 2)));
+        assert!(matches!(two_arrivals(&slots("3 5 16 11 16 10 8 8 8 5 4 13 21 5 7 4 6")), Some((12, 2 | 4))));
     }
 
     #[test]

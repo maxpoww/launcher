@@ -175,10 +175,13 @@ pub(crate) enum Moment {
     Volume,
     Brightness,
     Mic,
+    /// Two outputs playing at once heard out of step (quick.rs's quiet
+    /// listening; out_align.rs): its pill's click aligns them.
+    Echo,
 }
 
 impl Moment {
-    const ALL: [Moment; 17] = [
+    const ALL: [Moment; 18] = [
         Moment::BatteryOut,
         Moment::AppClosed,
         Moment::MemFull,
@@ -196,6 +199,7 @@ impl Moment {
         Moment::Volume,
         Moment::Brightness,
         Moment::Mic,
+        Moment::Echo,
     ];
 
     fn rank(self) -> u8 {
@@ -217,6 +221,7 @@ impl Moment {
             Moment::Mic => 15,
             Moment::Disconnected => 16,
             Moment::ChargerOut => 17,
+            Moment::Echo => 18,
         }
     }
 
@@ -251,7 +256,7 @@ impl Moment {
             Moment::Connected | Moment::Disconnected | Moment::BatteryOut => 3000,
             Moment::Joined => 2500,
             Moment::ChargerIn | Moment::ChargerOut => 2200,
-            Moment::MemFull | Moment::NetLost | Moment::BatteryLow | Moment::Load | Moment::Hot => 2600,
+            Moment::MemFull | Moment::NetLost | Moment::BatteryLow | Moment::Load | Moment::Hot | Moment::Echo => 2600,
         })
     }
 
@@ -262,6 +267,7 @@ impl Moment {
             Moment::MemFull => Some(Live::Ram),
             Moment::NetLost => Some(Live::Net),
             Moment::Load | Moment::Hot => Some(Live::Cpu),
+            Moment::Echo => Some(Live::Echo),
             Moment::DiskFull
             | Moment::AppClosed
             | Moment::BudsLow
@@ -285,7 +291,7 @@ impl Moment {
             Moment::Load | Moment::Hot => PageKind::Cpu,
             Moment::BudsLow | Moment::Connected | Moment::Disconnected => PageKind::Bt,
             // (The gear's own page: the quick settings, the sound and the screen.)
-            Moment::Volume | Moment::Brightness | Moment::Mic => PageKind::Gear,
+            Moment::Volume | Moment::Brightness | Moment::Mic | Moment::Echo => PageKind::Gear,
         }
     }
 
@@ -294,7 +300,7 @@ impl Moment {
             Moment::BatteryOut | Moment::AppClosed | Moment::MemFull | Moment::NetLost | Moment::Hot | Moment::DiskFull => {
                 Signal::Red
             }
-            Moment::BatteryLow | Moment::Load | Moment::BudsLow => Signal::Yellow,
+            Moment::BatteryLow | Moment::Load | Moment::BudsLow | Moment::Echo => Signal::Yellow,
             Moment::Connected
             | Moment::Disconnected
             | Moment::Joined
@@ -326,6 +332,7 @@ impl Moment {
             Moment::Volume => "volume",
             Moment::Brightness => "brightness",
             Moment::Mic => "mic",
+            Moment::Echo => "echo",
         }
     }
 }
@@ -337,10 +344,12 @@ pub(crate) enum Live {
     Cpu,
     Ram,
     Net,
+    /// Two outputs out of step: a click aligns them.
+    Echo,
 }
 
 impl Live {
-    const ALL: [Live; 4] = [Live::Bat, Live::Cpu, Live::Ram, Live::Net];
+    const ALL: [Live; 5] = [Live::Bat, Live::Cpu, Live::Ram, Live::Net, Live::Echo];
 
     fn kind(self) -> PageKind {
         match self {
@@ -348,6 +357,7 @@ impl Live {
             Live::Cpu => PageKind::Cpu,
             Live::Ram => PageKind::Ram,
             Live::Net => PageKind::Net,
+            Live::Echo => PageKind::Gear,
         }
     }
 
@@ -357,6 +367,7 @@ impl Live {
             Live::Cpu => "cpu",
             Live::Ram => "memory",
             Live::Net => "network",
+            Live::Echo => "echo",
         }
     }
 }
@@ -496,6 +507,8 @@ pub(crate) struct Moments {
     prev: Option<Facts>,
     down_since: Option<Instant>,
     net_lost: bool,
+    /// Two outputs playing at once were heard out of step.
+    echo: bool,
     hi_since: Option<Instant>,
     lo_since: Option<Instant>,
     load: bool,
@@ -590,6 +603,18 @@ impl App {
             ram: m.ram_usage_pct,
             disk: m.disk_usage_pct,
         })
+    }
+
+    /// Two outputs playing at once are out of step (or no more): the pill
+    /// beside the gear comes with its moment, and goes saying so.
+    pub(crate) fn moments_echo(&mut self, on: bool) {
+        if on && !self.moments.echo {
+            self.moments.echo = true;
+            self.moment_arrives(Moment::Echo);
+        } else if !on {
+            self.moments.echo = false;
+        }
+        self.schedule_moments_frame();
     }
 
     /// A fresh snapshot from the Brain: what changed, said.
@@ -915,6 +940,11 @@ impl App {
                 self.moment_arrives(id);
                 return "disconnected: AirPods Pro".into();
             }
+            Moment::Echo => {
+                let on = !self.moments.echo;
+                self.moments_echo(on);
+                return format!("echo {on}");
+            }
             Moment::Hot => {
                 self.moments.hot = !self.moments.hot;
                 if self.moments.hot {
@@ -1099,6 +1129,10 @@ impl App {
         if id.keyed() {
             return Some(self.key_look(id));
         }
+        // (No reading of the gear's is behind it: its look is its pill's.)
+        if id == Moment::Echo {
+            return self.moment_live_look(Live::Echo);
+        }
         let kind = id.kind();
         let face = self.face_or(kind)?;
         let rank = id.rank();
@@ -1138,7 +1172,7 @@ impl App {
                 fill(tr("Closed {app} to free memory"), &[("app", &app)])
             }
             Moment::Hot => fill(tr("CPU {temp} °C · slowed"), &[("temp", &self.moment_temp())]),
-            Moment::Volume | Moment::Brightness | Moment::Mic => String::new(),
+            Moment::Volume | Moment::Brightness | Moment::Mic | Moment::Echo => String::new(),
         };
         let mut look = Look::of(&face, sig, rank, String::new(), words);
         if let Some(key) = id.live() {
@@ -1262,6 +1296,18 @@ impl App {
 
     /// A live pill while its state goes on; `None`: it is over.
     fn moment_live_look(&self, key: Live) -> Option<Look> {
+        // TWO OUTPUTS OUT OF STEP: the speaker, yellow, "Align" beside it;
+        // its words say what a click does, or how the aligning goes.
+        if key == Live::Echo {
+            if !self.moments.echo {
+                return None;
+            }
+            let words = self.quick_align_words().unwrap_or_else(|| tr("Sound out of step · click to align")).to_owned();
+            let mut look = Look::key(G_VOLUME, Moment::Echo.rank(), words, None);
+            look.signal = Some(Signal::Yellow);
+            look.short = tr("Align").to_owned();
+            return Some(look);
+        }
         let face = self.face_or(key.kind())?;
         let forced = self.forced(key);
         // (A rig with the machine's facts off stands only what it was told:
@@ -1328,6 +1374,8 @@ impl App {
                 }
                 Some(Look::of(&face, Some(Signal::Red), 4, String::new(), self.lost_words()))
             }
+            // (Answered above.)
+            Live::Echo => None,
         }
     }
 
@@ -1372,6 +1420,11 @@ impl App {
                 look.signal = Some(Signal::Blue);
                 look.short = String::new();
                 look.words = face.map_or_else(|| tr("Connected").to_owned(), |f| f.hover);
+            }
+            Live::Echo => {
+                look.signal = Some(Signal::Green);
+                look.short = String::new();
+                look.words = tr("Now they play together").to_owned();
             }
         }
         look
@@ -1653,6 +1706,12 @@ impl App {
     pub(crate) fn live_click(&mut self, i: u8) {
         let order = self.moments_shown();
         if let Some(&k) = order.get(usize::from(i)) {
+            // (The echo's pill does what it says: it aligns the two.)
+            if self.moments.live[k].key == Live::Echo {
+                self.quick_align();
+                self.schedule_moments_frame();
+                return;
+            }
             let kind = self.moments.live[k].key.kind();
             self.stats_show_page(kind);
         }
