@@ -473,6 +473,9 @@ struct Facts {
     charging: bool,
     /// On wall power (a dead battery on AC reads "Not charging", not a drain).
     on_ac: bool,
+    /// On a charger that carries the machine (`SystemMetrics::on_charger`):
+    /// plugged in AND the battery not running down.
+    carried: bool,
     bat: Option<u8>,
     cpu: f32,
     ram: f32,
@@ -581,6 +584,7 @@ impl App {
             link_up: ctx.network.link != options_engine::NetworkLink::Down,
             charging: m.is_charging,
             on_ac: m.on_ac,
+            carried: m.on_charger(),
             bat: m.battery_pct,
             cpu: m.cpu_usage_pct,
             ram: m.ram_usage_pct,
@@ -669,7 +673,7 @@ impl App {
         // The battery running down (the bell's ladder's own rungs) — off the
         // wall only, as the ladder (a dead battery on AC reads 0 %).
         if let (Some(b), Some(pb)) = (f.bat, p.bat) {
-            if !f.charging && !f.on_ac {
+            if !f.charging && !f.carried {
                 if b <= crate::battery::SLEEP_PCT && pb > crate::battery::SLEEP_PCT {
                     said.push(Moment::BatteryOut);
                 } else if b <= crate::battery::LOW_PCT && pb > crate::battery::LOW_PCT {
@@ -1272,7 +1276,7 @@ impl App {
                 let charging = forced.map_or_else(|| ctx.is_some_and(|c| c.metrics.is_charging), |f| f > crate::battery::LOW_PCT);
                 // On the wall and not charging (full, or a dead battery that
                 // reads 0 %): nothing to say.
-                let on_ac = forced.is_none() && ctx.is_some_and(|c| c.metrics.on_ac);
+                let on_ac = forced.is_none() && ctx.is_some_and(|c| c.metrics.on_charger());
                 let pct = self.moment_bat();
                 let short = format!("{pct}%");
                 if !charging && !on_ac && (self.battery_warning() || self.moments.force_warn) {
@@ -1343,7 +1347,7 @@ impl App {
                 look.short = format!("{pct}%");
                 // Still on the charger and not charging any more (full, or held
                 // at 99 %): charged. Off it: on the battery.
-                let plugged = self.forced(Live::Bat).is_none() && self.brain.as_ref().is_some_and(|c| c.metrics.on_ac);
+                let plugged = self.forced(Live::Bat).is_none() && self.brain.as_ref().is_some_and(|c| c.metrics.on_charger());
                 if pct >= 100 || plugged {
                     look.signal = Some(Signal::Blue);
                     look.words = fill(tr("Charged · {pct}%"), &[("pct", &pct)]);

@@ -264,6 +264,13 @@ pub struct SystemMetrics {
     /// apart from a real drain, so both the alarm and the battery
     /// affordance also clear on `on_ac`.
     pub on_ac: bool,
+    /// Whether the battery is truly running down — "Discharging" with power
+    /// flowing out of it — whatever supply reads online. A USB-C hub or a
+    /// small charger can read online and still not carry the machine
+    /// (2026-12-04: the dev box ran flat on a hub the dock took for the
+    /// charger). See [`SystemMetrics::on_charger`].
+    #[serde(default)]
+    pub battery_draining: bool,
     /// Whether this machine has a controllable backlight (`/sys/class/backlight`
     /// is non-empty) — a laptop panel, not a desktop monitor. Lets the mind
     /// offer brightness controls only where they'd actually do something.
@@ -294,6 +301,17 @@ pub struct SystemMetrics {
     /// Approximate bytes sitting in the trash (bounded sweep) — lets the
     /// empty-trash offer say what it actually reclaims.
     pub trash_bytes: u64,
+}
+
+impl SystemMetrics {
+    /// On a charger that CARRIES the machine: a supply reads online and the
+    /// battery is not running down. A charger too weak for what the machine
+    /// draws (or a hub passing a few watts) is "plugged in" but not this —
+    /// the battery ladder and its warnings go by this, the "plugged in"
+    /// moments by `on_ac`.
+    pub fn on_charger(&self) -> bool {
+        self.on_ac && !self.battery_draining
+    }
 }
 
 /// How the machine is reaching the network right now.
