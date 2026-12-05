@@ -124,7 +124,7 @@ pub(crate) fn ink_is_light(ink: [f32; 4]) -> bool {
 
 /// An icon button's name shows this long after the pointer rests on it, then
 /// at once on its neighbours while the pointer stays among them.
-pub(crate) const NAME_AFTER: Duration = Duration::from_millis(500);
+pub(crate) const NAME_AFTER: Duration = crate::tokens::DELAY_NAME;
 /// The name's pill: its height, its words' size, the air at their ends, and
 /// how far from its button.
 const NAME_H: f32 = 24.0;

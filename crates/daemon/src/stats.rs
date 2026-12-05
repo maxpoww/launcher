@@ -102,8 +102,9 @@ pub(crate) fn pastel(ink: [f32; 4], state: [f32; 4], light_ground: bool) -> [f32
     let k = if light_ground { PASTEL_LIGHT } else { PASTEL };
     [lerp(ink[0], state[0], k), lerp(ink[1], state[1], k), lerp(ink[2], state[2], k), ink[3]]
 }
-/// How long the pointer rests on a symbol before its pill opens (Max's pick).
-pub(crate) const OPEN_AFTER: Duration = Duration::from_millis(300);
+/// How long the pointer rests on a symbol before its pill opens (THE
+/// STANDARD D14: the hover intent).
+pub(crate) const OPEN_AFTER: Duration = crate::tokens::DELAY_INTENT;
 /// Opening and closing tempos, 95 % of the way in 120 ms and in 80 ms (Max's
 /// picks, off the mockup's sliders). A deliberate exception to law 3's one
 /// tempo (`MORPH_RATE`, ~230 ms): a reading glanced at answers at once.

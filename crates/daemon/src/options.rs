@@ -34,10 +34,11 @@ use crate::i18n::tr;
 /// band while the bar is hidden in fullscreen.
 const REVEAL_PX: f32 = 3.0;
 /// How long the pointer must dwell at the top edge before the bar reveals — a
-/// deliberate hold so it only happens when really intended.
-const REVEAL_DWELL: Duration = Duration::from_millis(1000);
+/// deliberate hold so it only happens when really intended (THE STANDARD
+/// D14: a bar hidden at an edge shows after the leave delay).
+const REVEAL_DWELL: Duration = crate::tokens::DELAY_LEAVE;
 /// Grace after the pointer leaves the revealed bar before it conceals again.
-const HIDE_GRACE: Duration = Duration::from_millis(500);
+const HIDE_GRACE: Duration = crate::tokens::DELAY_LEAVE;
 
 /// Nerd Font for the icon glyphs (close / pseudotile). Shared with the
 /// notification OPTION ([`crate::notif`]) for its bell glyph.
