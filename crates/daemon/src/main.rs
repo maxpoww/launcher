@@ -1620,6 +1620,7 @@ fn main() -> anyhow::Result<()> {
     // THE LID: told of by the compositor, looked at now.
     app.lid_binds();
     app.monitors_lid();
+    app.monitors_modeless();
     // The palette: the shell wears it, the apps get its files — at the light
     // the sun asks for now, where Ambient is on.
     app.lighting_wake();

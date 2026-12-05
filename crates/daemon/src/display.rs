@@ -175,6 +175,13 @@ pub(crate) fn parse_monitors(json: &serde_json::Value) -> Vec<Monitor> {
         // (Not a screen of the owner's: the compositor's stand-in while no
         // screen is on, a nested compositor's own window.)
         .filter(|m| m["name"].as_str().is_some_and(|n| !stand_in(n)))
+        // (Nor a screen that is on with NO PICTURE, 0x0: a monitor asleep as it
+        // was plugged in lists no modes. Nothing can be chosen for it, one
+        // rule made from it is refused and took every other screen's with it
+        // (`apply_all`), and with the lid shut it counted as "another screen
+        // on": the built-in went off for a screen showing nothing. A screen
+        // turned OFF keeps its place here whatever size it reports.)
+        .filter(|m| !modeless(m))
         .filter_map(|m| {
             let (w, h) = (m["width"].as_u64()?, m["height"].as_u64()?);
             let mode = Mode {
@@ -227,6 +234,12 @@ pub(crate) fn parse_monitors(json: &serde_json::Value) -> Vec<Monitor> {
         })
         .collect();
     with_twins(all)
+}
+
+/// Whether this entry of the compositor's reply is a screen that is on but
+/// has no mode (see `parse_monitors`; `App::monitors_modeless`).
+pub(crate) fn modeless(m: &serde_json::Value) -> bool {
+    m["disabled"].as_bool() != Some(true) && (m["width"].as_u64() == Some(0) || m["height"].as_u64() == Some(0))
 }
 
 /// Whether output `name` is no screen of the owner's: Hyprland's FALLBACK
@@ -2105,6 +2118,19 @@ mod tests {
         // On another screen: left alone.
         assert!(pointer_after((100.0, 100.0), (2000.0, 0.0), (1920, 1080), 1.0, 1.5).is_none());
         assert!(pointer_after((2000.0 + 1920.0, 10.0), (2000.0, 0.0), (1920, 1080), 1.0, 1.5).is_none());
+    }
+
+    #[test]
+    fn a_screen_on_with_no_mode_is_no_screen_but_one_turned_off_is() {
+        let json = serde_json::json!([
+            { "name": "eDP-1", "width": 0, "height": 0, "disabled": true },
+            { "name": "DP-1", "width": 0, "height": 0, "disabled": false },
+            { "name": "DP-2", "width": 1920, "height": 0 },
+            { "name": "HDMI-A-1", "width": 1920, "height": 1080, "disabled": false },
+        ]);
+        let names: Vec<String> = parse_monitors(&json).into_iter().map(|m| m.name).collect();
+        assert_eq!(names, ["eDP-1", "HDMI-A-1"]);
+        assert!(modeless(&json[1]) && modeless(&json[2]) && !modeless(&json[0]) && !modeless(&json[3]));
     }
 
     #[test]

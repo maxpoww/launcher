@@ -731,6 +731,17 @@ fn turn_trial_path() -> std::path::PathBuf {
     crate::display::golem_path("turn-trial.json")
 }
 
+/// The modeless watch's waits (`App::monitors_modeless`), in seconds: the
+/// first, the longest, and when it stops asking.
+const MODELESS_FIRST: u64 = 3;
+const MODELESS_LONGEST: u64 = 60;
+const MODELESS_GIVE_UP: u64 = 600;
+
+/// The wait after one of `wait` seconds.
+fn modeless_wait(wait: u64) -> u64 {
+    (wait * 2).min(MODELESS_LONGEST)
+}
+
 /// THE LID ("Lid closed" on the page, on unless switched off): shut while
 /// another screen is on, the built-in is turned OFF — it stayed lit behind
 /// the lid, and the bar, the desktop and the dock's home with it, on a
@@ -1111,7 +1122,14 @@ impl App {
         for name in crate::hypr::switch_names().into_iter().filter(|n| n.to_lowercase().contains("lid")) {
             for how in ["on", "off"] {
                 let key = format!("switch:{how}:{name}").replace('"', "");
-                lua.push_str(&format!("hl.unbind(\"{key}\") hl.bind(\"{key}\", hl.dsp.exec_cmd(\"{} display lid\"), {{ locked = true }}) ", ctl.display()));
+                // (`|| hyprctl reload`: with the dock not there to be told
+                // — crashed, mid-restart — the compositor reads its config
+                // again, which turns the built-in on: a lid opened onto a
+                // screen the dock had turned off stayed black.)
+                lua.push_str(&format!(
+                    "hl.unbind(\"{key}\") hl.bind(\"{key}\", hl.dsp.exec_cmd(\"sh -c '{} display lid || hyprctl reload'\"), {{ locked = true }}) ",
+                    ctl.display()
+                ));
             }
         }
         if !lua.is_empty() && !crate::hypr::eval_ok(&lua) {
@@ -1409,9 +1427,45 @@ impl App {
     /// A screen plugged in or out: once the compositor has put its own
     /// rules on them, the screens as the page has them (one gone from the
     /// middle of a row left the others apart).
+    /// A SCREEN ON WITH NO PICTURE (0x0: asleep as it was plugged in, its
+    /// EDID listed no modes; `display::modeless`). Waking it sends no word,
+    /// so the compositor is asked to look again — its config read again —
+    /// after 3 s, then 6, 12… up to a minute apart, for ten minutes; a
+    /// screen plugged in or out starts the count again. One watch at a time.
+    /// (Omarchy does this from a shell loop, for ever; a screen that never
+    /// gets a mode would have this desktop reloading once a minute for ever.)
+    pub(crate) fn monitors_modeless(&mut self) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static WATCHING: AtomicBool = AtomicBool::new(false);
+        let any = || crate::hypr::monitors_all_json().is_some_and(|j| j.as_array().is_some_and(|a| a.iter().any(crate::display::modeless)));
+        if !any() || WATCHING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        info!("monitors: a screen is on with no mode; the compositor is asked to look again");
+        fn arm(app: &mut App, wait: u64, spent: u64) {
+            use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
+            let armed = app.loop_handle.insert_source(Timer::from_duration(std::time::Duration::from_secs(wait)), move |_, _, app: &mut App| {
+                let still = crate::hypr::monitors_all_json().is_some_and(|j| j.as_array().is_some_and(|a| a.iter().any(crate::display::modeless)));
+                if !still || spent + wait >= MODELESS_GIVE_UP {
+                    info!("monitors: the screen with no mode {}", if still { "still has none; left until a screen is plugged" } else { "has one now" });
+                    WATCHING.store(false, Ordering::SeqCst);
+                    return TimeoutAction::Drop;
+                }
+                crate::hypr::reload_config();
+                arm(app, modeless_wait(wait), spent + wait);
+                TimeoutAction::Drop
+            });
+            if armed.is_err() {
+                WATCHING.store(false, Ordering::SeqCst);
+            }
+        }
+        arm(self, MODELESS_FIRST, 0);
+    }
+
     pub(crate) fn monitors_plugged(&mut self) {
         use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
         self.monitors_part_twins();
+        self.monitors_modeless();
         let armed = self.loop_handle.insert_source(Timer::from_duration(std::time::Duration::from_millis(700)), |_, _, app: &mut App| {
             // (A screen plugged in with the lid shut: the built-in goes off.)
             app.monitors_lid();

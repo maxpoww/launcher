@@ -5798,9 +5798,15 @@ impl App {
                         s.text_scale = Some(f);
                         s.store();
                     });
+                    // (GTK by its own factor; the terminal by its font in the
+                    // palette's file, Qt by its dots per inch: both for the
+                    // programs opened from now on.)
+                    let theme = crate::palette::current();
                     let _ = std::thread::Builder::new().name("access-text".into()).spawn(move || {
                         crate::controls::dconf_write("/org/gnome/desktop/interface/text-scaling-factor", &format!("{f:.2}"));
+                        crate::palette::write_all(&crate::palette::theme_dir(), &theme);
                     });
+                    self.colors_apply(false);
                 }
             }
             "access-motion" => {

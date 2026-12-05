@@ -2597,7 +2597,7 @@ pub(crate) fn write_all(dir: &Path, shell: &Theme) {
     let t = &for_apps(shell);
     let put = |name: &str, text: String| crate::persist::write_text("theme", &dir.join(name), &text);
     put("colors.json", colors_json(t, shell, &choice(), &crate::webapps::app_hosts()));
-    put("foot.ini", foot_ini(t));
+    put("foot.ini", foot_text_size(foot_ini(t)));
     put("hyprlock.conf", hyprlock_conf(&shell_wears(shell)));
     put("gtk4.css", gtk4_css(t));
     put("qt.conf", qt_scheme(t));
@@ -2736,6 +2736,56 @@ fn colors_json(t: &Theme, shell: &Theme, picked: &ColorChoice, webapp_hosts: &[S
         m.insert(role.into(), format!("#{}", hex(c)).into());
     }
     serde_json::to_string_pretty(&serde_json::Value::Object(m)).unwrap_or_default() + "\n"
+}
+
+/// TEXT SIZE (Controls → Accessibility) for the terminal: the font line of
+/// the owner's foot.ini with its size multiplied, put in the palette's file
+/// — which foot.ini includes AFTER its own font line, so this one stands.
+/// Nothing at Normal, or with no font line to go by. A terminal opened
+/// after the pick has it; foot cannot change a running one's.
+fn foot_text_size(ini: String) -> String {
+    let Some(scale) = crate::display::GolemSettings::load().text_scale else {
+        return ini;
+    };
+    let own = std::fs::read_to_string(config_home().join("foot/foot.ini")).unwrap_or_default();
+    match foot_font_scaled(&own, scale) {
+        Some(font) => ini.replacen("[main]\n", &format!("[main]\nfont={font}\n"), 1),
+        None => ini,
+    }
+}
+
+/// `own`'s font (the first `font=` line: `Family:size=16, Other:size=16`)
+/// with every size multiplied by `scale`, to the half point.
+fn foot_font_scaled(own: &str, scale: f64) -> Option<String> {
+    if (scale - 1.0).abs() < 0.01 {
+        return None;
+    }
+    let font = own.lines().find_map(|l| l.trim().strip_prefix("font=")).map(str::trim).filter(|f| !f.is_empty())?;
+    let mut any = false;
+    let scaled: Vec<String> = font
+        .split(',')
+        .map(|one| {
+            one.split(':')
+                .map(|part| match part.trim().strip_prefix("size=").and_then(|n| n.parse::<f64>().ok()) {
+                    Some(size) if size > 0.0 => {
+                        any = true;
+                        let to = (size * scale * 2.0).round() / 2.0;
+                        if to.fract() == 0.0 { format!("size={to:.0}") } else { format!("size={to:.1}") }
+                    }
+                    _ => part.to_owned(),
+                })
+                .collect::<Vec<_>>()
+                .join(":")
+        })
+        .collect();
+    any.then(|| scaled.join(","))
+}
+
+/// TEXT SIZE for Qt programs: the dots per inch their fonts are sized by
+/// (96 = as made). Qt takes no factor from GTK's setting; this it reads at
+/// its start, whatever its platform theme. Only once a size was ever picked.
+fn qt_font_dpi(scale: Option<f64>) -> Option<String> {
+    scale.map(|f| format!("{:.0}", (96.0 * f.clamp(0.7, 2.0)).round()))
 }
 
 /// foot: both variants (it switches between them live on a signal, see
@@ -3642,6 +3692,9 @@ fn qt5_scheme(t: &Theme) -> String {
 /// platform theme is kept.
 pub(crate) fn launch_vars() -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
+    if let Some(dpi) = qt_font_dpi(crate::display::GolemSettings::load().text_scale) {
+        out.push(("QT_FONT_DPI", dpi));
+    }
     let user = std::env::var("USER").unwrap_or_default();
     let home = std::env::var("HOME").unwrap_or_default();
     let roots = [
@@ -5145,6 +5198,17 @@ mod tests {
         *SKIPPED.lock().unwrap() = vec!["vlc".into()];
         *LOOKED.lock().unwrap() = vec![("vlc".into(), false), ("gimp".into(), true), ("blender".into(), false)];
         assert_eq!(skip_vars("/usr/bin/foot -e x"), Vec::new(), "an app that follows: nothing");
+        // Text size: the terminal's font, Qt's dots per inch.
+        let own = "[main]\nbox-drawings-uses-font-glyphs=yes\nfont=JetBrainsMono Nerd Font:size=16\ninclude=~/x\n";
+        assert_eq!(foot_font_scaled(own, 1.0), None, "Normal: the owner's line stands");
+        assert_eq!(foot_font_scaled(own, 1.15).as_deref(), Some("JetBrainsMono Nerd Font:size=18.5"));
+        assert_eq!(foot_font_scaled(own, 1.5).as_deref(), Some("JetBrainsMono Nerd Font:size=24"));
+        assert_eq!(foot_font_scaled("font=A:size=10, B:style=Bold:size=8", 1.3).as_deref(), Some("A:size=13, B:style=Bold:size=10.5"));
+        assert_eq!(foot_font_scaled("font=monospace", 1.5), None, "no size to go by");
+        assert_eq!(foot_font_scaled("", 1.5), None);
+        assert_eq!(qt_font_dpi(None), None, "never picked: Qt is left alone");
+        assert_eq!(qt_font_dpi(Some(1.0)).as_deref(), Some("96"));
+        assert_eq!(qt_font_dpi(Some(1.3)).as_deref(), Some("125"));
         let vlc = skip_vars("vlc %U");
         assert!(vlc.contains(&("GTK_THEME", "Adwaita".to_owned())) && vlc.iter().any(|(k, _)| *k == "QT_QPA_PLATFORMTHEME"), "own colours, in its own Light: {vlc:?}");
         assert_eq!(skip_vars("env FOO=1 gimp"), vec![("GTK_THEME", "Standard-Dark:dark".to_owned())], "the palette, pinned Dark");
