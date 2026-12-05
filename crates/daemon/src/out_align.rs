@@ -200,6 +200,21 @@ fn mic_muted() -> bool {
         .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("MUTED"))
 }
 
+/// The microphone in use is a Bluetooth headset's: recording from it would
+/// turn the headset to its call mode, and what plays through it to a
+/// telephone's sound. Never for a measurement.
+fn mic_is_bluetooth() -> bool {
+    Command::new("wpctl")
+        .args(["inspect", "@DEFAULT_AUDIO_SOURCE@"])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("node.name = \"bluez_"))
+}
+
+/// Our recorders and our player say whose they are: the shell's own
+/// listeners are nobody recording (the Microphone page's list, the engine's
+/// "a microphone is live", which reads as a call).
+const OURS: &str = "application.name=waverunner node.name=waverunner-listen";
+
 /// Ends a recording so that its file is closed properly.
 fn end(mut child: Child) {
     // SAFETY: a signal to a child of ours that has not been waited for.
@@ -219,7 +234,7 @@ fn work_dir() -> PathBuf {
 /// output is the one in use).
 pub(crate) fn measure(a: &Side, b: &Side) -> Heard {
     // (A rig's dock must not make the real room ring.)
-    if std::env::var_os("GOLEM_RIG").is_some() {
+    if std::env::var_os("GOLEM_RIG").is_some() || mic_is_bluetooth() {
         return Heard::Unheard;
     }
     let dir = work_dir();
@@ -239,13 +254,18 @@ pub(crate) fn measure(a: &Side, b: &Side) -> Heard {
     let quiet = || (Stdio::null(), Stdio::null());
     let (o, e) = quiet();
     let Ok(recording) =
-        Command::new("pw-record").args(["--format", "f32", "--channels", "1", "--rate", "48000"]).arg(&heard).stdout(o).stderr(e).spawn()
+        Command::new("pw-record")
+            .args(["-P", &format!("{{ {OURS} }}"), "--format", "f32", "--channels", "1", "--rate", "48000"])
+            .arg(&heard)
+            .stdout(o)
+            .stderr(e)
+            .spawn()
     else {
         return Heard::Unheard;
     };
     std::thread::sleep(AHEAD);
     let (o, e) = quiet();
-    let playing = Command::new("pw-cat").arg("-p").arg(&probe).stdout(o).stderr(e).spawn();
+    let playing = Command::new("pw-cat").args(["-p", "-P", "{ application.name=waverunner }"]).arg(&probe).stdout(o).stderr(e).spawn();
     std::thread::sleep(SWAP_AFTER);
     mute(a.id, true);
     mute(b.id, false);
@@ -417,7 +437,7 @@ fn two_arrivals(slots: &[f32]) -> Option<(usize, usize)> {
 /// Listens to what plays, as sent and as heard, for a few seconds, with no
 /// sound of ours. Off the loop. `output`: the combined output's node name.
 pub(crate) fn listen(output: &str) -> Step {
-    if std::env::var_os("GOLEM_RIG").is_some() || mic_muted() {
+    if std::env::var_os("GOLEM_RIG").is_some() || mic_muted() || mic_is_bluetooth() {
         return Step::Unknown;
     }
     let dir = work_dir();
@@ -426,7 +446,9 @@ pub(crate) fn listen(output: &str) -> Step {
     let record = |file: &Path, of_output: bool| {
         let mut cmd = Command::new("pw-record");
         if of_output {
-            cmd.args(["-P", "{ stream.capture.sink=true }", "--target", output]);
+            cmd.args(["-P", &format!("{{ stream.capture.sink=true {OURS}-sent }}"), "--target", output]);
+        } else {
+            cmd.args(["-P", &format!("{{ {OURS} }}")]);
         }
         cmd.args(["--format", "f32", "--channels", "1", "--rate", "48000"]).arg(file).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
     };

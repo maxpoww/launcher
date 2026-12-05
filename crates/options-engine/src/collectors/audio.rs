@@ -572,6 +572,10 @@ fn mic_active(objs: &[serde_json::Value]) -> bool {
     objs.iter().any(|o| {
         o["info"]["state"].as_str() == Some("running")
             && o["info"]["props"]["media.class"].as_str() == Some(MIC_CLASS)
+            // The shell's own listeners are nobody recording: the music
+            // bars, and the dock hearing whether two outputs play together
+            // (a few seconds now and then: it must not read as a call).
+            && !matches!(o["info"]["props"]["application.name"].as_str(), Some("waverunner" | "cava"))
     })
 }
 
@@ -804,6 +808,8 @@ mod tests {
     #[test]
     fn malformed_dump_is_not_active() {
         assert!(!mic_active(&parse_dump(b"not json")));
+        let ours = r#"[{"info":{"state":"running","props":{"media.class":"Stream/Input/Audio","application.name":"waverunner"}}}]"#;
+        assert!(!mic_active(&parse_dump(ours.as_bytes())));
         assert!(!mic_active(&parse_dump(b"{}")));
         assert!(output_streams(&parse_dump(b"")).is_empty());
     }
