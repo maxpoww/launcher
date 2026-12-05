@@ -225,8 +225,8 @@ const TILE_ICON: f32 = 72.0;
 const SLIDER_COL_GAP: f32 = 44.0;
 const SLIDER_LABEL_H: f32 = 26.0;
 const SLIDER_TRACK_H: f32 = 32.0;
-/// A switch as drawn (`Style::Switch`): its width.
-const SWITCH_W: f32 = 36.0;
+/// A switch as drawn (`Style::Switch`): its width — THE KIT's one copy.
+const SWITCH_W: f32 = crate::kit::SWITCH_W;
 /// A SPLIT TRACK: the gap at its middle, a notch's width, and where the
 /// notches of its two halves stand (each half's "as designed" point).
 const SPLIT_GAP: f32 = 18.0;
