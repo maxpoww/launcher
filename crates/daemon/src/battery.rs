@@ -219,6 +219,9 @@ impl App {
             ctx.metrics.on_charger(),
         );
         let pct = ctx.metrics.battery_pct.unwrap_or(0);
+        // In the ladder while plugged in: a charger that does not keep up
+        // (`on_charger` is false). The words say so, not "plug in".
+        self.battery_weak = ctx.metrics.on_ac;
         let prev = self.battery_alarm;
         self.set_battery_alarm(alarm);
         // Streak of consecutive readings in the sleep band — the sleep rungs'
@@ -248,10 +251,14 @@ impl App {
         if prev == BatteryAlarm::None && alarm >= BatteryAlarm::Low {
             // Plugged in and still running down: say the charger is the
             // matter, or "plug in" reads as nonsense to someone who is.
-            let weak = ctx.metrics.on_ac;
+            let weak = self.battery_weak;
             info!(
                 "battery: {pct}% discharging — notifying{}",
-                if weak { " (the charger is not keeping up)" } else { "" }
+                if weak {
+                    " (the charger is not keeping up)"
+                } else {
+                    ""
+                }
             );
             let words = if weak {
                 crate::i18n::tr("Battery at {pct}% — the charger is not keeping up.")
@@ -309,7 +316,13 @@ impl App {
     /// Ends in the hibernate unless the charger comes, the machine sleeps
     /// meanwhile (the next snapshot decides afresh), or a newer one starts.
     fn battery_count_start(&mut self, pct: u8) {
-        warn!("battery: {pct}% unplugged — hibernating in {WARN_SECS} s unless plugged in");
+        if self.battery_weak {
+            warn!(
+                "battery: {pct}% and the charger is not keeping up — hibernating in {WARN_SECS} s"
+            );
+        } else {
+            warn!("battery: {pct}% unplugged — hibernating in {WARN_SECS} s unless plugged in");
+        }
         self.battery_count_gen += 1;
         let gen = self.battery_count_gen;
         self.battery_aware_until = Some(Instant::now() + Duration::from_secs(WARN_SECS));
@@ -378,8 +391,13 @@ impl App {
         let secs = left.as_secs() + u64::from(left.subsec_nanos() > 0);
         let [r, g, b, _] = crate::palette::danger_srgb();
         let hex = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let head = if self.battery_weak {
+            crate::i18n::tr("Battery empty — the charger is not keeping up")
+        } else {
+            crate::i18n::tr("Battery empty — connect the charger")
+        };
         let text = lock_words(
-            crate::i18n::tr("Battery empty — connect the charger"),
+            head,
             &crate::i18n::fill(
                 crate::i18n::tr("In {secs} s your session is saved and the computer turns off"),
                 &[("secs", &secs)],

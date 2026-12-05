@@ -1206,6 +1206,7 @@ fn main() -> anyhow::Result<()> {
         battery_aware_until: None,
         battery_count_gen: 0,
         battery_lock_was: false,
+        battery_weak: false,
         battery_hibernate_asked: None,
         battery_last_snapshot: None,
         battery_started: Instant::now(),
@@ -2897,6 +2898,9 @@ pub struct App {
     /// Whether the lock screen was up at the last look (an unlock during the
     /// countdown gives the person the whole countdown again).
     battery_lock_was: bool,
+    /// The last snapshot was plugged in but not carried: the charger does not
+    /// keep up (the notice and the lock's words say so).
+    battery_weak: bool,
     /// When (awake) the 5 % hibernate was asked for in this run down.
     battery_hibernate_asked: Option<Instant>,
     /// The last snapshot's (monotonic, boot) clocks — their difference is

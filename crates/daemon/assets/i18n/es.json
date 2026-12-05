@@ -2697,5 +2697,6 @@
  "Plugged in · {pct}%": "Enchufada · {pct}%",
  "Charged · {pct}%": "Cargada · {pct}%",
  "Battery empty — connect the charger": "Batería agotada — conecta el cargador",
+ "Battery empty — the charger is not keeping up": "Batería agotada — el cargador no da abasto",
  "In {secs} s your session is saved and the computer turns off": "En {secs} s se guarda tu sesión y el equipo se apaga"
 }

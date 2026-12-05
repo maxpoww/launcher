@@ -2675,6 +2675,7 @@
  "Pause while switching": "Pausar ao trocar",
  "Music waits a moment as the sound moves to another output, so nothing is lost": "A música espera um instante enquanto o som passa para outra saída, para nada se perder",
  "Battery empty — connect the charger": "Bateria esgotada — conecte o carregador",
+ "Battery empty — the charger is not keeping up": "Bateria esgotada — o carregador não está dando conta",
  "In {secs} s your session is saved and the computer turns off": "Em {secs} s sua sessão é salva e o computador desliga",
  "status": "status"
 }
