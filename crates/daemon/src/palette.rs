@@ -1529,12 +1529,23 @@ pub(crate) fn danger_fill_srgb() -> [f32; 4] {
     srgb(signals().c[0x08])
 }
 
-/// HOW DARK A WINDOW OUT OF FOCUS GOES (Hyprland's `dim_strength`; Max,
-/// 2026-10-23, after the legibility audit showed 0.3 taking almost every
-/// pair under 4.5:1): 15% while the apps are Light — black over a light
-/// window cuts its contrast the most — 25% while they are Dark.
-pub(crate) fn dim_inactive_for(apps_dark: bool) -> f32 {
-    if apps_dark { 0.25 } else { 0.15 }
+/// HOW DARK A WINDOW OUT OF FOCUS GOES (Hyprland's `dim_strength`): THE
+/// STANDARD's `dim-unfocused` (D10) — none as shipped (macOS, Windows and
+/// GNOME keep its content as it is; the frame says it), the person's 20 %
+/// when they ask for it (Controls). It was 15 % on light apps, 25 % on
+/// dark (Max, 2026-10-23, after the legibility audit). Written as strength
+/// 0, the compositor's dim is off. (The apps' look no longer matters.)
+pub(crate) fn dim_inactive_for(_apps_dark: bool) -> f32 {
+    crate::tokens::dim_unfocused()
+}
+
+/// THE STANDARD (D10): an unfocused window's border — the ink at `line`,
+/// white at 12 % over dark apps, black at 12 % over light — as Hyprland's
+/// `rgba(rrggbbaa)`. (It was the palette's base02, solid.) The focused one
+/// stays the accent.
+pub(crate) fn inactive_border_rgba(apps_dark: bool) -> String {
+    let ink = if apps_dark { "ffffff" } else { "000000" };
+    format!("rgba({ink}{:02x})", (crate::tokens::line() * 255.0).round() as u8)
 }
 
 /// `x` readable on the shell's surface as it is drawn: lit by the Shell's
