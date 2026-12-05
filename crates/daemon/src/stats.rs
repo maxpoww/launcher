@@ -130,29 +130,49 @@ pub(crate) enum Signal {
     Blue,
     /// On, and fine.
     Green,
-    /// Worth a look: a weak signal, a middling use, a battery running down.
+    /// Worth a look, or at the limit: a weak signal, a middling use, a
+    /// battery running down, a disk nearly full.
     Yellow,
-    /// Off, or at the limit.
+    /// Failed (THE STANDARD D7: red only for what destroys or failed).
     Red,
+    /// Off: neutral, the ink at `ink_tertiary` — never red.
+    Off,
 }
 
 impl Signal {
-    /// The traffic light's own colours, fixed whatever the palette (Max's
-    /// "semáforo puro"): bright on a dark bar, deep on a light one. sRGB.
+    /// THE STANDARD D7: the PALETTE's signals, no fixed traffic light —
+    /// danger (base08) for what failed, warning (base0A), success (base0B),
+    /// and the palette's blue (base0D) for connected or plugged in. sRGB, as
+    /// the bar's words are; `Off` gives the plain ink's white or black.
     pub(crate) fn srgb(self, bright: bool) -> [f32; 4] {
-        let hex: u32 = match (self, bright) {
-            (Signal::Blue, false) => 0x4aa3ff,
-            (Signal::Green, false) => 0x35d06a,
-            (Signal::Yellow, false) => 0xffd23f,
-            (Signal::Red, false) => 0xff5b52,
-            (Signal::Blue, true) => 0x0a5fd0,
-            (Signal::Green, true) => 0x1b8a3c,
-            (Signal::Yellow, true) => 0x9a5b00,
-            (Signal::Red, true) => 0xd0021b,
-        };
-        let c = |shift: u32| ((hex >> shift) & 255) as f32 / 255.0;
-        [c(16), c(8), c(0), 1.0]
+        match self {
+            Signal::Red => crate::palette::danger_srgb(),
+            Signal::Yellow => crate::palette::warn_srgb(),
+            Signal::Green => palette_word(0x0B),
+            Signal::Blue => palette_word(0x0D),
+            Signal::Off => {
+                let v = if bright { 0.0 } else { 1.0 };
+                [v, v, v, 1.0]
+            }
+        }
     }
+
+    /// The symbol's colour in the bar's `ink`: the state's colour mixed in
+    /// pastel, or — Off — the ink itself at `ink_tertiary`.
+    pub(crate) fn tint(self, ink: [f32; 4], light_ground: bool) -> [f32; 4] {
+        match self {
+            Signal::Off => [ink[0], ink[1], ink[2], ink[3] * crate::tokens::ink_tertiary()],
+            _ => pastel(ink, self.srgb(light_ground), light_ground),
+        }
+    }
+}
+
+/// A hue of the palette as the shell writes in it: read as text on the
+/// palette's grounds and on the shell's surface (`palette::danger_srgb`'s
+/// way; there is no accessor for the green and the blue).
+fn palette_word(slot: usize) -> [f32; 4] {
+    let t = crate::palette::current();
+    crate::palette::srgb(crate::palette::shell_words(t.as_text(t.c[slot])))
 }
 
 /// What a reading's colour is decided from.
@@ -173,7 +193,9 @@ enum Measure {
     },
 }
 
-const USE: [Signal; 3] = [Signal::Green, Signal::Yellow, Signal::Red];
+/// A use, a charge: fine, worth a look, at the limit — the limit is a
+/// warning, not a failure (THE STANDARD D7).
+const USE: [Signal; 3] = [Signal::Green, Signal::Yellow, Signal::Yellow];
 
 /// The colour for `m`, given the one shown `before`: worse at once, better only
 /// [`SETTLE_POINTS`] past the limit.
@@ -528,11 +550,13 @@ mod tests {
         }
     }
 
-    /// The dot by the table Max approved: a use goes green → yellow → red at its
-    /// limits at once, and back only once it is SETTLE_POINTS under them.
+    /// The dot by the table Max approved: a use goes up a colour at its
+    /// limits at once, and back only once it is SETTLE_POINTS under them
+    /// (three distinct colours here to see each step).
     #[test]
     fn a_use_reddens_at_its_limit_and_greens_three_points_under() {
-        let cpu = |v: f32| Measure::Scale { value: v, limits: &[50.0, 80.0], worse_up: true, colors: &USE };
+        const STEPS: [Signal; 3] = [Signal::Green, Signal::Yellow, Signal::Red];
+        let cpu = |v: f32| Measure::Scale { value: v, limits: &[50.0, 80.0], worse_up: true, colors: &STEPS };
         assert_eq!(decide(cpu(12.0), None), Some(Signal::Green));
         assert_eq!(decide(cpu(50.0), Some(Signal::Green)), Some(Signal::Yellow), "worse at once");
         assert_eq!(decide(cpu(80.0), Some(Signal::Yellow)), Some(Signal::Red));
@@ -546,7 +570,8 @@ mod tests {
     /// A charge and a signal go the other way: worse as they fall.
     #[test]
     fn a_battery_and_a_signal_worsen_as_they_fall() {
-        let bat = |v: f32| Measure::Scale { value: v, limits: &[40.0, 15.0], worse_up: false, colors: &USE };
+        const STEPS: [Signal; 3] = [Signal::Green, Signal::Yellow, Signal::Red];
+        let bat = |v: f32| Measure::Scale { value: v, limits: &[40.0, 15.0], worse_up: false, colors: &STEPS };
         assert_eq!(decide(bat(84.0), None), Some(Signal::Green));
         assert_eq!(decide(bat(39.0), Some(Signal::Green)), Some(Signal::Yellow));
         assert_eq!(decide(bat(14.0), Some(Signal::Yellow)), Some(Signal::Red));
@@ -576,7 +601,7 @@ mod tests {
         }
         // Each colour reads apart from the others on both grounds.
         for bright in [false, true] {
-            let all = [Signal::Blue, Signal::Green, Signal::Yellow, Signal::Red].map(|g| g.srgb(bright));
+            let all = [Signal::Blue, Signal::Green, Signal::Yellow, Signal::Red, Signal::Off].map(|g| g.srgb(bright));
             for (i, a) in all.iter().enumerate() {
                 for b in &all[i + 1..] {
                     assert!(a != b);
@@ -1444,7 +1469,8 @@ impl App {
                     Some((_, Some(false))) => tr("Off").to_owned(),
                     _ => tr("Disconnected").to_owned(),
                 },
-                measure: Measure::Is(Signal::Red),
+                // (Neutral, THE STANDARD D7: off is never red.)
+                measure: Measure::Is(Signal::Off),
             },
         });
         // Bluetooth, but ONLY when the engine can actually see it: an absent
@@ -1497,7 +1523,7 @@ impl App {
                 // A headset at 10 % or less is worth a look: the symbol says
                 // so before the one notice does.
                 measure: Measure::Is(match (bt.powered, bt.connected, bt_battery) {
-                    (false, _, _) => Signal::Red,
+                    (false, _, _) => Signal::Off,
                     (true, 0, _) if self.gear.near.is_some() => Signal::Blue,
                     (true, 0, _) => Signal::Green,
                     (true, _, Some(b)) if b <= 10 => Signal::Yellow,
@@ -1644,7 +1670,7 @@ impl App {
             // The symbol in how its reading stands, pastel; the bar's ink
             // when there is nothing to say.
             let signal = self.stats.signals.get(i).and_then(|(k, sig)| (*k == r.kind).then_some(*sig)).flatten();
-            let tint = signal.map_or(ink, |sig| pastel(ink, sig.srgb(light_ground), light_ground));
+            let tint = signal.map_or(ink, |sig| sig.tint(ink, light_ground));
             scene.labels.push(Label {
                 text: r.icon.glyph.to_owned(),
                 pos: (c, rect.y + (band_h - icon_px * 1.2) / 2.0),
@@ -2048,7 +2074,7 @@ impl App {
         for ((r, sig), (ink_w, words_w, open_w)) in readings.iter().zip(&slots) {
             let c = x + slot / 2.0;
             let icon_px = ICON_PX * r.icon.scale * s;
-            let tint = sig.map_or(ink, |g| pastel(ink, g.srgb(false), false));
+            let tint = sig.map_or(ink, |g| g.tint(ink, false));
             scene.labels.push(Label {
                 text: r.icon.glyph.to_owned(),
                 pos: (c, band.y + (band_h - icon_px * 1.2) / 2.0),

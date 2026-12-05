@@ -66,7 +66,7 @@ use crate::gear::PageKind;
 use crate::i18n::{fill, tr};
 use crate::options::{push_neumorph, PillId, EDGE_PAD, LINE_PX, NERD, PILL_MARGIN_Y};
 use crate::stats::{
-    pastel, stats_lit_wash, words_off, Face, Signal, CLOSE_RATE, ICON_PX, OPEN_AFTER, OPEN_RATE, READING_GAP,
+    stats_lit_wash, words_off, Face, Signal, CLOSE_RATE, ICON_PX, OPEN_AFTER, OPEN_RATE, READING_GAP,
     READING_PAD, SLOT_AIR, VALUE_PX,
 };
 use crate::App;
@@ -297,9 +297,10 @@ impl Moment {
 
     fn signal(self) -> Signal {
         match self {
-            Moment::BatteryOut | Moment::AppClosed | Moment::MemFull | Moment::NetLost | Moment::Hot | Moment::DiskFull => {
-                Signal::Red
-            }
+            // (THE STANDARD D7: red for what failed or is about to; what is
+            // at its limit is a warning.)
+            Moment::BatteryOut | Moment::AppClosed | Moment::NetLost => Signal::Red,
+            Moment::MemFull | Moment::Hot | Moment::DiskFull => Signal::Yellow,
             Moment::BatteryLow | Moment::Load | Moment::BudsLow | Moment::Echo => Signal::Yellow,
             Moment::Connected
             | Moment::Disconnected
@@ -1367,7 +1368,7 @@ impl App {
             Live::Cpu => {
                 if self.moments.hot {
                     let t = self.moment_temp();
-                    return Some(Look::of(&face, Some(Signal::Red), 6, format!("{t} °C"), fill(tr("CPU {temp} °C · slowed"), &[("temp", &t)])));
+                    return Some(Look::of(&face, Some(Signal::Yellow), 6, format!("{t} °C"), fill(tr("CPU {temp} °C · slowed"), &[("temp", &t)])));
                 }
                 if forced.is_none() && !self.moments.load {
                     return None;
@@ -1380,7 +1381,7 @@ impl App {
                     return None;
                 }
                 let pct = self.moment_ram();
-                Some(Look::of(&face, Some(Signal::Red), 3, format!("{pct}%"), fill(tr("Memory {pct}%"), &[("pct", &pct)])))
+                Some(Look::of(&face, Some(Signal::Yellow), 3, format!("{pct}%"), fill(tr("Memory {pct}%"), &[("pct", &pct)])))
             }
             Live::Net => {
                 if forced.is_none() && !self.moments.net_lost {
@@ -2373,7 +2374,7 @@ impl App {
     fn symbol_tint(&self, look: &Look) -> [f32; 4] {
         let ink = self.options_text_color();
         let bright = self.options_bar_is_bright();
-        look.signal.map_or(ink, |sig| pastel(ink, sig.srgb(bright), bright))
+        look.signal.map_or(ink, |sig| sig.tint(ink, bright))
     }
 
     #[allow(clippy::too_many_arguments)]
