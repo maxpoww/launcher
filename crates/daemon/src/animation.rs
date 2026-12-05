@@ -61,7 +61,7 @@ pub fn lerp4(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
 /// closes ≈`RATE`× of the remaining distance per second, so the time constant
 /// is `1/RATE` seconds). Tuning this retimes the whole bar at once — which is
 /// the point.
-pub const MORPH_RATE: f32 = 13.0;
+pub const MORPH_RATE: f32 = crate::tokens::TEMPO_CALM;
 
 /// Where a morph may call itself finished: half a logical pixel, i.e. under
 /// what the screen can show. Stated in real geometry so that every animation
@@ -88,7 +88,7 @@ pub fn settle_t(span_px: f32) -> f32 {
 ///
 /// It is a second named tempo, not a local deviation: §3 allows the vocabulary
 /// to have more than one word in it, and forbids modules from inventing them.
-pub const SCROLL_RATE: f32 = 20.0;
+pub const SCROLL_RATE: f32 = crate::tokens::TEMPO_STANDARD;
 
 /// Where a fade may call itself finished: one step of 8-bit colour, i.e. under
 /// what the display can show.
@@ -116,7 +116,9 @@ pub const SETTLE_ALPHA: f32 = 1.0 / 255.0;
 /// arrived *on its own* stays readable (a notification's flash, ranked by
 /// urgency). Nobody's pointer arrived there, so nobody's pointer can leave;
 /// that duration answers a different question and each OPTION owns it.
-pub const LEAVE_HOLD: Duration = Duration::from_millis(300);
+/// THE STANDARD (D14): `delay-leave`, 500 ms — "before something hides once
+/// the pointer left".
+pub const LEAVE_HOLD: Duration = crate::tokens::DELAY_LEAVE;
 
 /// Frame-rate-independent exponential approach: step `current` toward
 /// `target` by the decay factor `1 − exp(−dt·rate)`, snapping onto the
@@ -442,8 +444,10 @@ mod tests {
             LEAVE_HOLD >= Duration::from_millis(150),
             "too brief to survive a hand crossing between two parts of one OPTION"
         );
+        // THE STANDARD (D14) set the ceiling: 500 ms, Nielsen Norman's "0.5 s
+        // before hiding" (it was 300 ms; this test said 400 at most).
         assert!(
-            LEAVE_HOLD <= Duration::from_millis(400),
+            LEAVE_HOLD <= crate::tokens::DELAY_LEAVE,
             "{LEAVE_HOLD:?} is reading time — the OPTION is deciding you are still looking"
         );
     }
