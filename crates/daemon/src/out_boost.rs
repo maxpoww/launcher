@@ -26,8 +26,8 @@
 //! with the JBL's `latencyOffsetNsec` at 98 ms: +7, +2, −2 ms). How much later
 //! than it says an output is, is kept an output in
 //! `$XDG_STATE_HOME/waverunner/out-delays.json` (node name → ms) and told to
-//! its node when it plays as one of two. Nothing writes that file yet but a
-//! hand: the measuring is not in the dock.
+//! its node when it plays as one of two. The measuring is out_align.rs (the
+//! output page's "Align the two").
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -160,14 +160,45 @@ pub(crate) fn save() {
 
 /// How much later than it says this output is (ms), if that was measured.
 pub(crate) fn late_ms(name: &str) -> Option<u32> {
-    static LATE: std::sync::OnceLock<BTreeMap<String, u32>> = std::sync::OnceLock::new();
-    LATE.get_or_init(|| {
-        let path = file().with_file_name("out-delays.json");
-        std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
-    })
-    .get(name)
-    .copied()
-    .filter(|ms| *ms <= 1000)
+    with_late(|m| m.get(name).copied()).filter(|ms| *ms <= 1000)
+}
+
+static LATE: Mutex<Option<BTreeMap<String, u32>>> = Mutex::new(None);
+
+fn late_file() -> PathBuf {
+    file().with_file_name("out-delays.json")
+}
+
+fn with_late<T>(f: impl FnOnce(&mut BTreeMap<String, u32>) -> T) -> T {
+    let mut late = LATE.lock().unwrap_or_else(|e| e.into_inner());
+    let map = late.get_or_insert_with(|| {
+        std::fs::read_to_string(late_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    });
+    f(map)
+}
+
+/// This output was measured (memory only: [`save_late`] writes it).
+pub(crate) fn note_late(name: &str, ms: u32) {
+    with_late(|m| {
+        if ms == 0 {
+            m.remove(name);
+        } else {
+            m.insert(name.to_owned(), ms);
+        }
+    });
+}
+
+/// Writes the measured delays (off the loop: the settings' thread).
+pub(crate) fn save_late() {
+    let text = with_late(|m| serde_json::to_string_pretty(m).unwrap_or_default());
+    let path = late_file();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &path)).is_err() {
+        tracing::warn!("out-boost: could not keep the delays in {}", path.display());
+    }
 }
 
 #[cfg(test)]

@@ -48,6 +48,8 @@ const G_CHECK: &str = "\u{f00c}";
 
 /// How long what the hand set is shown over the readings.
 const HOLD: Duration = Duration::from_secs(3);
+/// Two outputs heard less than this apart play together (ms).
+const ALIGNED_MS: f32 = 10.0;
 /// A notch of the wheel over a level: this much of it.
 const NOTCH: f32 = 0.05;
 /// The wheel's units in a notch (the gear's `SCROLL_SPEED` figure's base).
@@ -78,6 +80,9 @@ pub(crate) enum QuickHit {
     /// With two playing, each one's own volume (wpctl's id): a level under
     /// its row, so a quiet screen and a loud speaker can be evened out.
     OutVolume(u32),
+    /// With two playing: listen to both with the microphone and make them
+    /// play together (out_align.rs).
+    Align,
     /// THE EQUALIZER (2026-11-11, the phones' and TVs' standard): its row
     /// under the output (its page), on that page its switch, the three tone
     /// controls (bass, mids, treble — levels), a preset, and the way to the
@@ -100,6 +105,15 @@ pub(crate) enum QuickHit {
     Night,
     Dark,
     Dnd,
+}
+
+/// Where the aligning of two outputs stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Align {
+    Listening,
+    Done,
+    Already,
+    Unheard,
 }
 
 /// The two levels a hand drags.
@@ -147,6 +161,8 @@ pub(crate) struct QuickState {
     both_known: bool,
     /// The combined output has been seen playing for this pair.
     both_seen: bool,
+    /// The aligning of the two: under way, or how it ended (the row's words).
+    align: Option<Align>,
     /// The level a press took hold of, until the release.
     pub(crate) drag: Option<Level>,
     /// The warmth night light had when it was turned off (this run).
@@ -313,6 +329,7 @@ impl App {
         self.gear.quick.both_known = true;
         self.gear.quick.both_seen = false;
         self.gear.quick.out_volume = None;
+        self.gear.quick.align = None;
         both_note(None);
         if let Some((a, b)) = &pair {
             let ids: Vec<String> = self
@@ -350,6 +367,51 @@ impl App {
             info!("quick settings: the two outputs ended elsewhere");
             self.quick_both_take();
         }
+    }
+
+    /// ALIGN THE TWO: a chirp through each, the microphone listening
+    /// (out_align.rs, off the loop, about six seconds); the one heard later
+    /// is told so, and PipeWire holds the other back.
+    fn quick_align(&mut self) {
+        if self.gear.quick.align == Some(Align::Listening) {
+            return;
+        }
+        let outputs = self.brain.as_ref().map(|c| c.outputs.clone()).unwrap_or_default();
+        let on = outputs.iter().any(|o| o.is_default && o.name == BOTH_NODE);
+        let Some((a, b)) = self.quick_both().filter(|_| on) else { return };
+        let side = |name: &str| outputs.iter().find(|o| o.name == name).map(|o| (o.id, o.muted));
+        let (Some((a_id, a_muted)), Some((b_id, b_muted))) = (side(&a), side(&b)) else { return };
+        info!("quick settings: aligning {a} and {b}");
+        self.gear.quick.align = Some(Align::Listening);
+        self.desktop_off_loop(
+            move || {
+                use crate::out_align::{measure, Side};
+                measure(&Side { id: a_id, muted: a_muted }, &Side { id: b_id, muted: b_muted })
+            },
+            move |app, heard| {
+                // (The pair ended meanwhile: nothing to say, nothing to keep.)
+                if app.gear.quick.align != Some(Align::Listening) {
+                    return;
+                }
+                app.gear.quick.align = Some(match heard {
+                    crate::out_align::Heard::Unheard => Align::Unheard,
+                    // (A Bluetooth speaker wanders some ms by itself.)
+                    crate::out_align::Heard::Apart(ms) if ms.abs() < ALIGNED_MS => Align::Already,
+                    crate::out_align::Heard::Apart(ms) => {
+                        let was = (crate::out_boost::late_ms(&a).unwrap_or(0), crate::out_boost::late_ms(&b).unwrap_or(0));
+                        let now = crate::out_align::settle(was.0, was.1, ms);
+                        info!("quick settings: the second plays {ms:.0} ms after the first; told {was:?} → {now:?}");
+                        crate::out_boost::note_late(&a, now.0);
+                        crate::out_boost::note_late(&b, now.1);
+                        app.quick_send("out-delays", format!("{a_id} {}\n{b_id} {}", now.0, now.1));
+                        Align::Done
+                    }
+                });
+                info!("quick settings: aligning ended {:?} ({heard:?})", app.gear.quick.align);
+                app.gear_changed();
+            },
+        );
+        self.gear_changed();
     }
 
     /// One of the two's own level: what the hand says now, else what it was
@@ -593,6 +655,26 @@ impl App {
                     middle: false,
                 });
             }
+        }
+        // Two playing: heard together? (The microphone says.)
+        if pair.is_some() {
+            let (sub, tone) = match self.gear.quick.align {
+                None => (tr("Two short sounds, heard with the microphone"), Tone::Normal),
+                Some(Align::Listening) => (tr("Listening…"), Tone::Busy),
+                Some(Align::Done) => (tr("Now they play together"), Tone::Normal),
+                Some(Align::Already) => (tr("They already play together"), Tone::Normal),
+                Some(Align::Unheard) => (tr("Could not hear both. Turn them up and try again"), Tone::Warn),
+            };
+            items.push(Item::Row {
+                hit: quick(QuickHit::Align),
+                more: None,
+                tile: None,
+                title: tr("Align the two").to_owned(),
+                sub: sub.to_owned(),
+                tone,
+                trail: Trail::None,
+                sel: false,
+            });
         }
         let away: Vec<crate::bt_reach::Dev> = self
             .gear
@@ -976,6 +1058,7 @@ impl App {
             QuickHit::PodsNoise(b) => self.pods_set(crate::airpods::NOISE, b),
             QuickHit::PodsAdaptive => self.quick_level_to_ptr(Level::Adaptive),
             QuickHit::OutVolume(id) => self.quick_level_to_ptr(Level::Out(id)),
+            QuickHit::Align => self.quick_align(),
             QuickHit::PodsSwitch(id) => {
                 if let Some(on) = self.quick_pods().and_then(|(_, p)| p.switch(id)) {
                     self.pods_set(id, if on { 2 } else { 1 });

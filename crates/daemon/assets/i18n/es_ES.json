@@ -1,4 +1,5 @@
 {
+ "Could not hear both. Turn them up and try again": "No se oyeron las dos. Sube el volumen y prueba otra vez",
  "Answers are made by Claude, at Anthropic: what you ask, and what you hand it, goes there.": "Las respuestas las hace Claude, en Anthropic: lo que preguntas, y lo que le das, va allí.",
  "Claude Code is not on this computer. Install it, then sign in with claude in a terminal.": "Claude Code no está en este ordenador. Instálalo y después inicia sesión con claude en un terminal.",
  "Claude Code is not signed in. Run claude in a terminal once and sign in.": "Claude Code no tiene la sesión iniciada. Abre claude una vez en un terminal e inicia sesión.",
