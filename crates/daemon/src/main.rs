@@ -13,6 +13,7 @@ mod app_actions;
 mod app_caps;
 mod web_actions;
 mod animation;
+mod tokens;
 mod app_themes;
 mod applier;
 mod apps;
