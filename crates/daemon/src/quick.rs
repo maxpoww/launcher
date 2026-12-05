@@ -143,6 +143,8 @@ pub(crate) struct QuickState {
     both: Option<(String, String)>,
     /// The volume the hand gave one of the two lately (its id, the level).
     out_volume: Option<((u32, f32), Instant)>,
+    /// `both` is this run's word: the note an earlier run left counts no more.
+    both_known: bool,
     /// The level a press took hold of, until the release.
     pub(crate) drag: Option<Level>,
     /// The warmth night light had when it was turned off (this run).
@@ -170,6 +172,40 @@ pub(crate) fn address_number(address: &str) -> Option<u64> {
 
 fn held<T: Copy>(v: Option<(T, Instant)>) -> Option<T> {
     v.filter(|(_, at)| at.elapsed() < HOLD).map(|(v, _)| v)
+}
+
+/// Where the pair is noted for the dock's next run (gone at a log-out).
+fn both_file() -> std::path::PathBuf {
+    let run = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+    run.join("waverunner").join("both")
+}
+
+/// Notes the pair, or that there is none.
+fn both_note(pair: Option<(&str, &str)>) {
+    let file = both_file();
+    match pair {
+        Some((a, b)) => {
+            if let Some(dir) = file.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&file, format!("{a}\n{b}\n"));
+        }
+        None => {
+            let _ = std::fs::remove_file(&file);
+        }
+    }
+}
+
+/// The pair an earlier run noted, read once.
+fn both_noted() -> Option<(String, String)> {
+    static NOTED: std::sync::OnceLock<Option<(String, String)>> = std::sync::OnceLock::new();
+    NOTED
+        .get_or_init(|| {
+            let text = std::fs::read_to_string(both_file()).ok()?;
+            let mut lines = text.lines().filter(|l| !l.is_empty());
+            Some((lines.next()?.to_owned(), lines.next()?.to_owned()))
+        })
+        .clone()
 }
 
 /// The thread that carries the picks out: `controls::apply`, the newest of each
@@ -257,6 +293,23 @@ impl App {
     /// Whether the sun decides the look now (Auto or Ambient in Colours).
     fn look_follows_sun() -> bool {
         crate::palette::choice().ambient_of(crate::palette::Surface::Shell)
+    }
+
+    /// The two playing at once: as asked in this run, else as an earlier run
+    /// of the dock noted them (the pair outlives a dock restart, and the
+    /// combined output does not name its two).
+    fn quick_both(&self) -> Option<(String, String)> {
+        let q = &self.gear.quick;
+        q.both.clone().or_else(|| if q.both_known { None } else { both_noted() })
+    }
+
+    /// The pair ends: taken, and forgotten.
+    fn quick_both_take(&mut self) -> Option<(String, String)> {
+        let pair = self.quick_both();
+        self.gear.quick.both = None;
+        self.gear.quick.both_known = true;
+        both_note(None);
+        pair
     }
 
     // --- the page --------------------------------------------------------------
@@ -386,7 +439,7 @@ impl App {
     pub(crate) fn sound_outputs_now(&self) -> Vec<(u32, String, bool)> {
         let outputs = self.brain.as_ref().map(|c| c.outputs.clone()).unwrap_or_default();
         let both_on = outputs.iter().any(|o| o.is_default && o.name == BOTH_NODE);
-        let pair = self.gear.quick.both.clone().filter(|_| both_on);
+        let pair = self.quick_both().filter(|_| both_on);
         let picked = held(self.gear.quick.output);
         outputs
             .iter()
@@ -423,7 +476,7 @@ impl App {
         // Two at once: the combined output stands for the two it plays on,
         // which are ticked in its place; it is not listed itself.
         let both_on = outputs.iter().any(|o| o.is_default && o.name == BOTH_NODE);
-        let pair = self.gear.quick.both.clone().filter(|_| both_on);
+        let pair = self.quick_both().filter(|_| both_on);
         let shown: Vec<_> = outputs
             .into_iter()
             .filter(|o| o.plugged || o.is_default)
@@ -770,7 +823,7 @@ impl App {
             QuickHit::OutputPick(id) => {
                 info!("quick settings: sound through {id}");
                 // One picked while two play: the pair ends, that one plays.
-                let pair = self.gear.quick.both.take().is_some();
+                let pair = self.quick_both_take().is_some();
                 if pair {
                     self.quick_send("both-off", String::new());
                 }
@@ -791,13 +844,15 @@ impl App {
                 if let (Some(a), Some(b)) = (now, also) {
                     info!("quick settings: playing on {a} and {b}");
                     self.gear.quick.both = Some((a.clone(), b.clone()));
+                    self.gear.quick.both_known = true;
+                    both_note(Some((&a, &b)));
                     self.quick_send("both", format!("{a}\n{b}"));
                 }
             }
             QuickHit::BothStop(id) => {
                 let outputs = self.brain.as_ref().map(|c| c.outputs.clone()).unwrap_or_default();
                 let stopped = outputs.iter().find(|o| o.id == id).map(|o| o.name.clone());
-                let keep = self.gear.quick.both.take().and_then(|(a, b)| {
+                let keep = self.quick_both_take().and_then(|(a, b)| {
                     let other = if stopped.as_deref() == Some(a.as_str()) { b } else { a };
                     outputs.iter().find(|o| o.name == other).map(|o| o.id)
                 });
