@@ -4138,7 +4138,7 @@ impl Panel {
                     out.picture_radius = radius;
                 }
                 if keyed {
-                    let (grow, alpha, border) = (3.0 * s, 0.95, 2.4 * s);
+                    let (grow, alpha, border) = (3.0 * s, 0.95, crate::tokens::STROKE_FOCUS * s);
                     out.rects.push(RectInst {
                         rect: Rect::new(tile.x - grow, tile.y - grow, tile.w + 2.0 * grow, tile.h + 2.0 * grow),
                         radius: radius + grow,
@@ -4344,7 +4344,7 @@ impl Panel {
                         radius: g / 2.0 * cs,
                         color: ink_c(0.9 * ca),
                         glass: 0.0,
-                        border: (2.0 * s * cs).max(1.5),
+                        border: (crate::tokens::STROKE_FOCUS * s * cs).max(1.5),
                     });
                 }
             }
@@ -4413,7 +4413,7 @@ impl Panel {
                             radius: (TILE_RADIUS * s + grow) * cs,
                             color: [paint.ink[0], paint.ink[1], paint.ink[2], 0.6 * ca],
                             glass: 0.0,
-                            border: (1.6 * s * cs).max(1.2),
+                            border: (crate::tokens::STROKE_FOCUS * s * cs).max(1.2),
                         });
                     }
                     continue;
@@ -4438,7 +4438,7 @@ impl Panel {
                             radius: (3.0 * s + g) * cs,
                             color: [paint.ink[0], paint.ink[1], paint.ink[2], if keyed { 0.95 } else { 0.8 } * ca],
                             glass: 0.0,
-                            border: (2.0 * s * cs).max(1.5),
+                            border: (crate::tokens::STROKE_FOCUS * s * cs).max(1.5),
                         });
                     }
                     continue;
@@ -4467,7 +4467,7 @@ impl Panel {
                             radius: (r.h / 2.0 + g) * cs,
                             color: [paint.ink[0], paint.ink[1], paint.ink[2], 0.95 * ca],
                             glass: 0.0,
-                            border: (2.2 * s * cs).max(1.5),
+                            border: (crate::tokens::STROKE_FOCUS * s * cs).max(1.5),
                         });
                     }
                     let light = crate::palette::rel_lum(c) > 0.25;
@@ -4521,13 +4521,13 @@ impl Panel {
                             rect(out, tx, ty, tw, th, th / 2.0, [acc[0], acc[1], acc[2], ca]);
                             rect(out, tx + tw - 4.0 * s - knob, ty + 4.0 * s, knob, knob, knob / 2.0, [k[0], k[1], k[2], ca]);
                         } else {
-                            out.rects.push(RectInst { rect: Rect::new(mx, my, tw * cs, th * cs), radius: th / 2.0 * cs, color: ink_c(0.38), glass: 0.0, border: (1.0 * s * cs).max(1.0) });
+                            out.rects.push(RectInst { rect: Rect::new(mx, my, tw * cs, th * cs), radius: th / 2.0 * cs, color: ink_c(0.38), glass: 0.0, border: (crate::tokens::STROKE_HAIRLINE * s * cs).max(1.0) });
                             rect(out, tx + 4.0 * s, ty + 4.0 * s, knob, knob, knob / 2.0, ink_c(0.75));
                         }
                         if keyed {
                             let g = 3.0 * s;
                             let (mx, my) = map(tx - g, ty - g);
-                            out.rects.push(RectInst { rect: Rect::new(mx, my, (tw + 2.0 * g) * cs, (th + 2.0 * g) * cs), radius: (th / 2.0 + g) * cs, color: ink_c(0.7), glass: 0.0, border: (1.0 * s * cs).max(1.0) });
+                            out.rects.push(RectInst { rect: Rect::new(mx, my, (tw + 2.0 * g) * cs, (th + 2.0 * g) * cs), radius: (th / 2.0 + g) * cs, color: ink_c(0.7), glass: 0.0, border: (crate::tokens::STROKE_HAIRLINE * s * cs).max(1.0) });
                         }
                     }
                     // A BUTTON (THE KIT's word buttons): a faint fill, stronger
@@ -4563,7 +4563,7 @@ impl Panel {
                         }
                         let (mx, my) = map(r.x, r.y);
                         let a = if chip.on || held || keyed { 1.0 } else { 0.5 };
-                        out.rects.push(RectInst { rect: Rect::new(mx, my, r.w * cs, r.h * cs), radius: 3.0 * s * cs, color: ink_c(a), glass: 0.0, border: (1.0 * s * cs).max(1.0) });
+                        out.rects.push(RectInst { rect: Rect::new(mx, my, r.w * cs, r.h * cs), radius: 3.0 * s * cs, color: ink_c(a), glass: 0.0, border: (crate::tokens::STROKE_HAIRLINE * s * cs).max(1.0) });
                         // An edge's strip: `t` thick, `pad` in from the edge,
                         // from `from` to `to` (fractions) along it.
                         let strip = |edge: u16, t: f32, pad: f32, from: f32, to: f32| -> (f32, f32, f32, f32) {
@@ -4596,7 +4596,7 @@ impl Panel {
                         rect(out, r.x, r.y, r.w, r.h, r.h / 2.0, fill);
                         let (mx, my) = map(r.x, r.y);
                         let edge = if dim { 0.3 } else if keyed { 1.0 } else { 0.85 };
-                        out.rects.push(RectInst { rect: Rect::new(mx, my, r.w * cs, r.h * cs), radius: r.h / 2.0 * cs, color: ink_c(edge), glass: 0.0, border: (1.2 * s * cs).max(1.0) });
+                        out.rects.push(RectInst { rect: Rect::new(mx, my, r.w * cs, r.h * cs), radius: r.h / 2.0 * cs, color: ink_c(edge), glass: 0.0, border: (crate::tokens::STROKE_HAIRLINE * s * cs).max(1.0) });
                         let words = if lit { [ground[0], ground[1], ground[2], ca] } else { ink_c(if dim { 0.4 } else { 0.9 }) };
                         label_in(out, chip.text, r.x + r.w / 2.0, r.y + (r.h - 10.5 * 1.3 * s) / 2.0, r.w, 10.5, words);
                     }
@@ -4606,7 +4606,7 @@ impl Panel {
                         let ground = if paint.bright { [0.96, 0.96, 0.95, ca] } else { [0.12, 0.12, 0.13, ca] };
                         rect(out, r.x, r.y, r.w, r.h, r.h / 2.0, ground);
                         let (mx, my) = map(r.x, r.y);
-                        out.rects.push(RectInst { rect: Rect::new(mx, my, r.w * cs, r.h * cs), radius: r.h / 2.0 * cs, color: ink_c(if keyed { 0.95 } else { 0.55 }), glass: 0.0, border: (1.0 * s * cs).max(1.0) });
+                        out.rects.push(RectInst { rect: Rect::new(mx, my, r.w * cs, r.h * cs), radius: r.h / 2.0 * cs, color: ink_c(if keyed { 0.95 } else { 0.55 }), glass: 0.0, border: (crate::tokens::STROKE_HAIRLINE * s * cs).max(1.0) });
                         let glyph = if back { "↺" } else { "↻" };
                         label_in(out, glyph.to_owned(), r.x + r.w / 2.0, r.y + (r.h - 13.0 * 1.3 * s) / 2.0, r.w, 13.0, ink_c(0.9));
                     }
@@ -4705,7 +4705,7 @@ impl Panel {
                         radius: th / 2.0 * cs,
                         color: [paint.ink[0], paint.ink[1], paint.ink[2], 0.38 * ca],
                         glass: 0.0,
-                        border: (1.0 * s * cs).max(1.0),
+                        border: (crate::tokens::STROKE_HAIRLINE * s * cs).max(1.0),
                     });
                     rect(&mut inside, tx + 4.0 * s, ty + 4.0 * s, knob, knob, knob / 2.0, [paint.ink[0], paint.ink[1], paint.ink[2], 0.75]);
                 }
@@ -4727,7 +4727,7 @@ impl Panel {
                 radius: b.h / 2.0 * cs,
                 color: [ring[0], ring[1], ring[2], ring[3] * ca],
                 glass: 0.0,
-                border: 1.0,
+                border: crate::tokens::STROKE_HAIRLINE,
             });
             text(out, l.button_text.clone(), cx, b.y + (b.h - 23.0 * s) / 2.0, 18.0, 23.0, 1.0);
             for (t, ty) in &l.sub {

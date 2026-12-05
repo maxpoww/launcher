@@ -4314,7 +4314,7 @@ impl App {
                         radius,
                         color: [ink[0], ink[1], ink[2], SUNSET_BORDER_A * a],
                         glass: 0.0,
-                        border: (1.2 * s).max(1.0),
+                        border: (crate::tokens::STROKE_HAIRLINE * s).max(1.0),
                     });
                     scene.labels.push(Label {
                         text: pill.text.clone(),
