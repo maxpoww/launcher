@@ -185,6 +185,7 @@
  "Band": "Frequenzband",
  "Battery": "Akku",
  "Battery at {pct}% — plug in soon.": "Akku bei {pct} % — schließ bald das Ladegerät an.",
+ "Battery at {pct}% — the charger is not keeping up.": "Akku bei {pct} % — das Ladegerät kommt nicht nach.",
  "Battery health": "Akkuzustand",
  "Battery low": "Akku fast leer",
  "Battery {b}%": "Akku {b} %",

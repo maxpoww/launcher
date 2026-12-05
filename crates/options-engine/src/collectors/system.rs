@@ -67,6 +67,8 @@ impl Collector for SystemCollector {
             // The GPU meter holds its open perf counters across ticks: a
             // percentage is a delta, so the fd has to outlive the sample.
             let mut gpu = super::gpu::GpuMeter::new();
+            // "Draining" held steady across readings (`DrainHold`).
+            let mut drain = DrainHold::default();
             loop {
                 let cpu_now = read_cpu_times();
                 let cpu_usage_pct = match (prev_cpu, cpu_now) {
@@ -77,9 +79,9 @@ impl Collector for SystemCollector {
                     prev_cpu = Some(now);
                 }
                 let ram_usage_pct = read_ram_used_pct().unwrap_or(0.0);
-                let (battery_pct, is_charging) = match read_battery() {
-                    Some((pct, charging)) => (Some(pct), charging),
-                    None => (None, false),
+                let (battery_pct, is_charging, battery_draining) = match read_battery() {
+                    Some(g) => (Some(g.pct), g.charging, drain.see(g.draining, g.charging)),
+                    None => (None, false, drain.see(false, false)),
                 };
                 let on_ac = mains_online();
                 let metrics = SystemMetrics {
@@ -88,6 +90,7 @@ impl Collector for SystemCollector {
                     battery_pct,
                     is_charging,
                     on_ac,
+                    battery_draining,
                     has_backlight: presence && has_backlight(),
                     is_camera_active: presence && camera_in_use(),
                     is_network_down: presence && network_down(),
@@ -491,16 +494,72 @@ fn camera_in_use() -> bool {
     false
 }
 
-/// First real battery's `(capacity%, charging)` from `/sys/class/power_supply`,
-/// or `None` if there's no battery (desktop) or no battery whose gauge can
-/// be believed.
-fn read_battery() -> Option<(u8, bool)> {
+/// What one battery's gauge says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Gauge {
+    pct: u8,
+    charging: bool,
+    /// Truly running down (`draining_from`).
+    draining: bool,
+}
+
+/// The machine's first real battery from `/sys/class/power_supply`, or `None`
+/// if there's no battery (desktop) or no battery whose gauge can be believed.
+/// The entries come in no set order, so a device's battery (a mouse, a
+/// headset: `scope` Device) is never taken for the machine's.
+fn read_battery() -> Option<Gauge> {
     let dir = std::fs::read_dir("/sys/class/power_supply").ok()?;
     dir.flatten().find_map(|entry| battery_in(&entry.path()))
 }
 
-/// One `power_supply` entry's `(capacity%, charging)`, if it is a battery
-/// with a gauge worth believing.
+/// "Draining" held steady: a charger that nearly keeps up drains under load and
+/// not at rest, and a reading that flipped every 3 s would flip the battery's
+/// warnings with it. On after `DrainHold::ON` draining readings in a row; off
+/// after `DrainHold::OFF` readings in a row that are not, or at once on
+/// charging.
+#[derive(Debug, Default)]
+struct DrainHold {
+    on: bool,
+    run: u8,
+}
+
+impl DrainHold {
+    /// Draining readings in a row that turn it on (~9 s at 3 s a reading).
+    const ON: u8 = 3;
+    /// Readings in a row not draining that turn it off (~30 s).
+    const OFF: u8 = 10;
+
+    /// Take one reading; what to say now.
+    fn see(&mut self, draining: bool, charging: bool) -> bool {
+        if charging {
+            *self = Self::default();
+        } else if draining == self.on {
+            self.run = 0;
+        } else {
+            self.run = self.run.saturating_add(1);
+            if self.run >= if self.on { Self::OFF } else { Self::ON } {
+                self.on = draining;
+                self.run = 0;
+            }
+        }
+        self.on
+    }
+}
+
+/// Whether a battery is truly running down: it says "Discharging" AND power
+/// is flowing out of it — `power_now` at least 1 W or `current_now` at least
+/// 100 mA (both microunits). With a supply online that means it is too weak to
+/// carry the machine (2026-12-04: a USB-C hub's few watts; the dock took it for
+/// the charger and the battery ran flat). A gauge that cannot say how much
+/// flows is NOT draining: old Acers read "Discharging 0%" on AC with a dead
+/// battery, and that must stay calm.
+fn draining_from(status: &str, power_uw: Option<u64>, current_ua: Option<u64>) -> bool {
+    status.eq_ignore_ascii_case("Discharging")
+        && (power_uw.is_some_and(|p| p >= 1_000_000) || current_ua.is_some_and(|c| c >= 100_000))
+}
+
+/// One `power_supply` entry's gauge, if it is the machine's battery with a
+/// gauge worth believing.
 ///
 /// A broken gauge must read as NO battery, not as a dying one: the 2013
 /// MacBook Air's SMC reports capacity 1%, status "Full" and a full charge
@@ -510,9 +569,13 @@ fn read_battery() -> Option<(u8, bool)> {
 /// critical streak). Two contradictions mark a gauge as lying:
 ///   - "Full" while the capacity says under half;
 ///   - a full charge above 150% of the design charge.
-fn battery_in(p: &std::path::Path) -> Option<(u8, bool)> {
+fn battery_in(p: &std::path::Path) -> Option<Gauge> {
     let kind = std::fs::read_to_string(p.join("type")).ok()?;
     if kind.trim() != "Battery" {
+        return None;
+    }
+    let scope = std::fs::read_to_string(p.join("scope")).unwrap_or_default();
+    if scope.trim().eq_ignore_ascii_case("Device") {
         return None;
     }
     let pct: u8 = std::fs::read_to_string(p.join("capacity"))
@@ -543,7 +606,11 @@ fn battery_in(p: &std::path::Path) -> Option<(u8, bool)> {
             }
         }
     }
-    Some((pct, charging_from_status(status)))
+    Some(Gauge {
+        pct,
+        charging: charging_from_status(status),
+        draining: draining_from(status, read_u64("power_now"), read_u64("current_now")),
+    })
 }
 
 /// A battery `status` string counts as charging only when actively "Charging"
@@ -677,7 +744,7 @@ wlp0s20f3: 0000   41.  -69.  -256        0      0      0      0      0        0
 
 #[cfg(test)]
 mod battery_gauge_tests {
-    use super::battery_in;
+    use super::{battery_in, draining_from, Gauge};
 
     fn fake(dir: &std::path::Path, files: &[(&str, &str)]) {
         std::fs::create_dir_all(dir).unwrap();
@@ -700,7 +767,88 @@ mod battery_gauge_tests {
                 ("energy_full_design", "45730000\n"),
             ],
         );
-        assert_eq!(battery_in(&b), Some((84, false)));
+        assert_eq!(
+            battery_in(&b),
+            Some(Gauge {
+                pct: 84,
+                charging: false,
+                draining: false,
+            })
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The dev box on a USB-C hub, 2026-12-04: a supply read online, the
+    /// battery said Discharging with watts flowing out — draining. The same
+    /// status with nothing flowing (or no figure at all: old Acers' dead
+    /// battery on AC) is not.
+    #[test]
+    fn draining_needs_power_flowing_out() {
+        assert!(draining_from("Discharging", Some(9_500_000), None));
+        assert!(draining_from("Discharging", None, Some(650_000)));
+        assert!(!draining_from("Discharging", Some(0), Some(0)));
+        assert!(!draining_from("Discharging", Some(400_000), None));
+        assert!(!draining_from("Discharging", None, None));
+        assert!(!draining_from("Charging", Some(37_000_000), None));
+        assert!(!draining_from("Not charging", Some(2_000_000), None));
+        let d = std::env::temp_dir().join(format!("golem-batt-drain-{}", std::process::id()));
+        let b = d.join("BAT1");
+        fake(
+            &b,
+            &[
+                ("type", "Battery\n"),
+                ("capacity", "5\n"),
+                ("status", "Discharging\n"),
+                ("power_now", "6100000\n"),
+            ],
+        );
+        assert_eq!(battery_in(&b).map(|g| g.draining), Some(true));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// On after three draining readings in a row, off after ten that are not
+    /// (or at once on charging); a single reading either way changes nothing.
+    #[test]
+    fn draining_is_held_steady() {
+        let mut h = super::DrainHold::default();
+        assert!(!h.see(true, false));
+        assert!(!h.see(true, false));
+        assert!(h.see(true, false), "on at the third");
+        for _ in 0..9 {
+            assert!(h.see(false, false), "held through nine calm readings");
+        }
+        assert!(
+            h.see(true, false),
+            "a draining reading starts the count over"
+        );
+        for _ in 0..9 {
+            assert!(h.see(false, false));
+        }
+        assert!(!h.see(false, false), "off at the tenth calm one");
+        assert!(!h.see(true, false));
+        assert!(!h.see(false, false), "one blip turns nothing on");
+        for _ in 0..3 {
+            h.see(true, false);
+        }
+        assert!(!h.see(true, true), "charging ends it at once");
+    }
+
+    /// A mouse's battery (Logitech's hidpp, `scope` Device) is never the
+    /// machine's, whatever order the folder lists them in.
+    #[test]
+    fn a_device_battery_is_not_the_machines() {
+        let d = std::env::temp_dir().join(format!("golem-batt-dev-{}", std::process::id()));
+        let m = d.join("hidpp_battery_0");
+        fake(
+            &m,
+            &[
+                ("type", "Battery\n"),
+                ("scope", "Device\n"),
+                ("capacity", "3\n"),
+                ("status", "Discharging\n"),
+            ],
+        );
+        assert_eq!(battery_in(&m), None);
         let _ = std::fs::remove_dir_all(&d);
     }
 

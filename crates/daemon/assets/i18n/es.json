@@ -186,6 +186,7 @@
  "Band": "Banda",
  "Battery": "Batería",
  "Battery at {pct}% — plug in soon.": "Batería al {pct}%: conéctalo pronto.",
+ "Battery at {pct}% — the charger is not keeping up.": "Batería al {pct}%: el cargador no da abasto.",
  "Battery health": "Salud de la batería",
  "Battery low": "Batería baja",
  "Battery {b}%": "Batería {b}%",

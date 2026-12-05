@@ -102,8 +102,11 @@ pub(crate) enum BatteryAlarm {
 
 /// The alarm rung for one battery reading. Pure: `charging` clears everything
 /// (whatever the gauge claims), a missing battery is calm, thresholds are the
-/// `<=` ladder above.
-pub(crate) fn alarm_for(pct: Option<u8>, charging: bool, on_ac: bool) -> BatteryAlarm {
+/// `<=` ladder above. `on_charger` is a charger that CARRIES the machine
+/// (`SystemMetrics::on_charger`): one plugged in while the battery still runs
+/// down — a USB-C hub's few watts, 2026-12-04, the session lost — is no
+/// charger here.
+pub(crate) fn alarm_for(pct: Option<u8>, charging: bool, on_charger: bool) -> BatteryAlarm {
     let Some(pct) = pct else {
         return BatteryAlarm::None;
     };
@@ -111,7 +114,7 @@ pub(crate) fn alarm_for(pct: Option<u8>, charging: bool, on_ac: bool) -> Battery
         // On wall power the battery is not draining, whatever it reads — a
         // dead battery on AC reports "Not charging 0%", not a real 0% drain
         // (the ASUS X550LC, 2026-09-09). Clears the alarm like charging does.
-        _ if charging || on_ac => BatteryAlarm::None,
+        _ if charging || on_charger => BatteryAlarm::None,
         p if p <= HIBERNATE_PCT => BatteryAlarm::Critical,
         p if p <= SLEEP_PCT => BatteryAlarm::Beating,
         p if p <= LOW_PCT => BatteryAlarm::Low,
@@ -213,7 +216,7 @@ impl App {
         let alarm = alarm_for(
             ctx.metrics.battery_pct,
             ctx.metrics.is_charging,
-            ctx.metrics.on_ac,
+            ctx.metrics.on_charger(),
         );
         let pct = ctx.metrics.battery_pct.unwrap_or(0);
         let prev = self.battery_alarm;
@@ -244,10 +247,14 @@ impl App {
         // One notification on entering the ladder (not on every state walk).
         if prev == BatteryAlarm::None && alarm >= BatteryAlarm::Low {
             info!("battery: {pct}% discharging — notifying");
-            notify(
-                &crate::i18n::tr("Battery at {pct}% — plug in soon.")
-                    .replace("{pct}", &pct.to_string()),
-            );
+            // Plugged in and still running down: say the charger is the
+            // matter, or "plug in" reads as nonsense to someone who is.
+            let words = if ctx.metrics.on_ac {
+                crate::i18n::tr("Battery at {pct}% — the charger is not keeping up.")
+            } else {
+                crate::i18n::tr("Battery at {pct}% — plug in soon.")
+            };
+            notify(&words.replace("{pct}", &pct.to_string()));
         }
 
         // Re-arm whenever we're out of the bands (plugged in, or charged past).
