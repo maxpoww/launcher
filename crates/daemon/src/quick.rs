@@ -145,6 +145,8 @@ pub(crate) struct QuickState {
     out_volume: Option<((u32, f32), Instant)>,
     /// `both` is this run's word: the note an earlier run left counts no more.
     both_known: bool,
+    /// The combined output has been seen playing for this pair.
+    both_seen: bool,
     /// The level a press took hold of, until the release.
     pub(crate) drag: Option<Level>,
     /// The warmth night light had when it was turned off (this run).
@@ -303,13 +305,64 @@ impl App {
         q.both.clone().or_else(|| if q.both_known { None } else { both_noted() })
     }
 
-    /// The pair ends: taken, and forgotten.
+    /// The pair ends: taken, and forgotten; neither output keeps a gain
+    /// past 100 % (out_boost.rs).
     fn quick_both_take(&mut self) -> Option<(String, String)> {
         let pair = self.quick_both();
         self.gear.quick.both = None;
         self.gear.quick.both_known = true;
+        self.gear.quick.both_seen = false;
+        self.gear.quick.out_volume = None;
         both_note(None);
+        if let Some((a, b)) = &pair {
+            let ids: Vec<String> = self
+                .brain
+                .as_ref()
+                .map(|c| c.outputs.iter().filter(|o| &o.name == a || &o.name == b).map(|o| o.id.to_string()).collect())
+                .unwrap_or_default();
+            if !ids.is_empty() {
+                self.quick_send("out-boost-off", ids.join("\n"));
+            }
+        }
         pair
+    }
+
+    /// Every look at the machine: a pair that ended elsewhere (one of the
+    /// two switched off or out of reach — Golem's both.lua gives the sound
+    /// to the other) is ended here too.
+    pub(crate) fn quick_both_observe(&mut self) {
+        if self.quick_both().is_none() {
+            return;
+        }
+        // (No outputs read yet says nothing.)
+        let Some(on) = self
+            .brain
+            .as_ref()
+            .filter(|c| !c.outputs.is_empty())
+            .map(|c| c.outputs.iter().any(|o| o.is_default && o.name == BOTH_NODE))
+        else {
+            return;
+        };
+        if on {
+            self.gear.quick.both_seen = true;
+        } else if self.gear.quick.both_seen || !self.gear.quick.both_known {
+            // (Seen and gone; or an earlier run's note with no pair playing.)
+            info!("quick settings: the two outputs ended elsewhere");
+            self.quick_both_take();
+        }
+    }
+
+    /// One of the two's own level: what the hand says now, else what it was
+    /// given past 100 % (its volume says 100 % then), else its volume.
+    fn quick_out_level(&self, o: &options_engine::AudioSink) -> f32 {
+        if let Some((_, v)) = held(self.gear.quick.out_volume).filter(|(id, _)| *id == o.id) {
+            return v;
+        }
+        let volume = o.volume_pct as f32 / 100.0;
+        match crate::out_boost::kept(&o.name) {
+            Some(kept) if kept > 1.0 && o.volume_pct == 100 => kept,
+            _ => volume.min(crate::out_boost::MAX),
+        }
     }
 
     // --- the page --------------------------------------------------------------
@@ -521,9 +574,7 @@ impl App {
             // Two playing: each one's own volume under it (the volume on the
             // first page is the two together).
             if in_pair {
-                let level = held(self.gear.quick.out_volume)
-                    .filter(|(id, _)| *id == o.id)
-                    .map_or(o.volume_pct as f32 / 100.0, |(_, v)| v);
+                let level = self.quick_out_level(&o);
                 items.push(Item::Level {
                     hit: quick(QuickHit::OutVolume(o.id)),
                     glyph: if level <= 0.0 {
@@ -534,7 +585,7 @@ impl App {
                         G_VOLUME
                     },
                     glyph_hit: Hit::None,
-                    value: level.min(1.0),
+                    value: crate::out_boost::track_of(level),
                     word: format!("{:.0}%", level * 100.0),
                     word_hit: Hit::None,
                     word_on: false,
@@ -845,8 +896,19 @@ impl App {
                     info!("quick settings: playing on {a} and {b}");
                     self.gear.quick.both = Some((a.clone(), b.clone()));
                     self.gear.quick.both_known = true;
+                    self.gear.quick.both_seen = false;
                     both_note(Some((&a, &b)));
                     self.quick_send("both", format!("{a}\n{b}"));
+                    // Each of the two at the level it was given as one of
+                    // two before (out_boost.rs).
+                    let levels: Vec<String> = outputs
+                        .iter()
+                        .filter(|o| o.name == a || o.name == b)
+                        .filter_map(|o| crate::out_boost::kept(&o.name).map(|l| format!("{} {l:.3}", o.id)))
+                        .collect();
+                    if !levels.is_empty() {
+                        self.quick_send("out-levels", levels.join("\n"));
+                    }
                 }
             }
             QuickHit::BothStop(id) => {
@@ -968,9 +1030,14 @@ impl App {
             Level::Adaptive => {
                 self.pods_set(crate::airpods::ADAPTIVE_LEVEL, (v * 100.0).round() as u8);
             }
+            // (Its track runs to 200 %: out_boost.rs.)
             Level::Out(id) => {
-                self.gear.quick.out_volume = Some(((id, v), now));
-                self.quick_send("out-volume", format!("{id} {v:.3}"));
+                let level = crate::out_boost::level_at(v);
+                self.gear.quick.out_volume = Some(((id, level), now));
+                if let Some(o) = self.brain.as_ref().and_then(|c| c.outputs.iter().find(|o| o.id == id)) {
+                    crate::out_boost::note(&o.name, level);
+                }
+                self.quick_send("out-volume", format!("{id} {level:.3}"));
             }
         }
         self.gear_changed();
@@ -1024,9 +1091,8 @@ impl App {
                 (Level::Adaptive, self.quick_pods().and_then(|(_, p)| p.adaptive_level).map(|l| f32::from(l) / 100.0))
             }
             Hit::Quick(QuickHit::OutVolume(id)) => {
-                let read = self.brain.as_ref().and_then(|c| c.outputs.iter().find(|o| o.id == id).map(|o| o.volume_pct as f32 / 100.0));
-                let held = held(self.gear.quick.out_volume).filter(|(i, _)| *i == id).map(|(_, v)| v);
-                (Level::Out(id), held.or(read))
+                let level = self.brain.as_ref().and_then(|c| c.outputs.iter().find(|o| o.id == id)).map(|o| self.quick_out_level(o));
+                (Level::Out(id), level.map(crate::out_boost::track_of))
             }
             _ => return false,
         };

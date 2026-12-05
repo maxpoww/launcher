@@ -3343,10 +3343,28 @@ pub(crate) fn apply(key: &str, value: &str, zone: &mut ZonePick) -> Applied {
         }
         // One output's own volume ("<id> <level>"): with two playing, each
         // of them has its own under the volume of both.
-        "out-volume" => {
-            if let Some((id, level)) = value.split_once(' ') {
+        // (Past 100 % the volume stays whole and the output gets a gain and
+        // a soft limiter of its own: out_boost.rs. A line an output; the
+        // levels given back to a pair come as "out-levels", so a drag's
+        // newest never replaces them.)
+        "out-volume" | "out-levels" => {
+            for line in value.lines() {
+                let Some((id, level)) = line.split_once(' ') else { continue };
+                let Ok(level) = level.parse::<f32>() else { continue };
                 run("wpctl", &["set-mute", id, "0"]);
-                run("wpctl", &["set-volume", id, level]);
+                run("wpctl", &["set-volume", id, &format!("{:.3}", level.clamp(0.0, 1.0))]);
+                if let Some(params) = crate::out_boost::params(id, level) {
+                    run("pw-cli", &["set-param", id, "Props", &params]);
+                }
+            }
+            crate::out_boost::save();
+        }
+        // The two ended: neither keeps its gain past 100 % (ids, a line each).
+        "out-boost-off" => {
+            for id in value.lines() {
+                if let Some(params) = crate::out_boost::params(id, 1.0) {
+                    run("pw-cli", &["set-param", id, "Props", &params]);
+                }
             }
         }
         "mute" => {
