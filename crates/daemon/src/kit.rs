@@ -242,7 +242,8 @@ impl crate::App {
     }
 }
 
-/// A section's heading: its words' size (at half the ink, never bold).
+/// A section's heading: its words' size (at `tokens::ink_secondary`, never
+/// bold).
 pub(crate) const HEADING_PX: f32 = 12.5;
 
 /// The accent (the palette's own), as sRGB fractions.

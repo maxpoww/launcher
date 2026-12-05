@@ -36,8 +36,6 @@ const VALUE_X: f32 = 96.0;
 /// How far from the pointer the panel's corner sits (opened without a menu).
 const GAP: f32 = 6.0;
 /// The keys' ink, and the rule's, as shares of the panel's ink.
-const KEY_INK: f32 = 0.55;
-const LINE_INK: f32 = 0.14;
 /// What the Size line says until a folder has been walked.
 pub(crate) const CALCULATING: &str = "Calculating…";
 
@@ -461,14 +459,14 @@ impl Props {
         grid.rects.push(RectInst {
             rect: Rect::new(x, y, inner_w, 1.0),
             radius: 0.0,
-            color: ink_at(LINE_INK),
+            color: ink_at(crate::tokens::line()),
             glass: 0.0,
             border: 0.0,
         });
         y += 1.0 + TITLE_GAP;
         for (key, value) in &self.rows {
             let top = y + (ROW_H - LINE_PX) / 2.0;
-            grid.labels.push(label(key, (x, top), VALUE_X - 8.0, FONT_PX, LINE_PX, false, ink_at(KEY_INK)));
+            grid.labels.push(label(key, (x, top), VALUE_X - 8.0, FONT_PX, LINE_PX, false, ink_at(crate::tokens::ink_secondary())));
             grid.labels.push(label(
                 value,
                 (x + VALUE_X, top),

@@ -2900,7 +2900,7 @@ impl App {
                             scene,
                             Rect::new(slot.x, top + h - bh, slot.w, bh),
                             2.0,
-                            [ink[0], ink[1], ink[2], 0.55],
+                            [ink[0], ink[1], ink[2], crate::tokens::ink_secondary()],
                             0.0,
                         );
                     }
@@ -2973,7 +2973,7 @@ impl App {
                     ),
                     r.w,
                     (crate::kit::HEADING_PX * s, SMALL_LINE * s),
-                    [ink[0], ink[1], ink[2], ink[3] * 0.5],
+                    [ink[0], ink[1], ink[2], ink[3] * crate::tokens::ink_secondary()],
                     false,
                     None,
                 ),
@@ -2983,7 +2983,7 @@ impl App {
                     (r.x + r.w / 2.0, r.y + (r.h - LINE_PX * s) / 2.0),
                     r.w - 2.0 * ROW_PAD_X * s,
                     (FONT_PX * s, LINE_PX * s),
-                    [ink[0], ink[1], ink[2], ink[3] * 0.55],
+                    [ink[0], ink[1], ink[2], ink[3] * crate::tokens::ink_secondary()],
                     true,
                     None,
                 ),
@@ -3092,7 +3092,7 @@ impl App {
                         (r.x + ROW_PAD_X * s, y),
                         KV_KEY_W * s,
                         px,
-                        [ink[0], ink[1], ink[2], ink[3] * 0.55],
+                        [ink[0], ink[1], ink[2], ink[3] * crate::tokens::ink_secondary()],
                         false,
                         None,
                     );
@@ -3116,7 +3116,7 @@ impl App {
                             G_PENCIL,
                             (r.x + r.w - (ROW_PAD_X + 7.0) * s, r.y + r.h / 2.0),
                             15.0 * s,
-                            [ink[0], ink[1], ink[2], ink[3] * 0.55],
+                            [ink[0], ink[1], ink[2], ink[3] * crate::tokens::ink_secondary()],
                         );
                     }
                 }
@@ -3156,7 +3156,7 @@ impl App {
                         (r.x + ROW_PAD_X * s, r.y + (r.h - px.1) / 2.0),
                         choice_key_w(key, s),
                         px,
-                        [ink[0], ink[1], ink[2], ink[3] * 0.55],
+                        [ink[0], ink[1], ink[2], ink[3] * crate::tokens::ink_secondary()],
                         false,
                         None,
                     );
@@ -3281,7 +3281,7 @@ impl App {
                                 (cx, bar.y + bar.h + 6.0 * s),
                                 w,
                                 (SMALL_PX * s, SMALL_LINE * s),
-                                [ink[0], ink[1], ink[2], ink[3] * 0.55],
+                                [ink[0], ink[1], ink[2], ink[3] * crate::tokens::ink_secondary()],
                                 true,
                                 None,
                             );
@@ -3326,7 +3326,7 @@ impl App {
                                 (cx, plate.y + side + 6.0 * s),
                                 w,
                                 (SMALL_PX * s, SMALL_LINE * s),
-                                [ink[0], ink[1], ink[2], ink[3] * 0.55],
+                                [ink[0], ink[1], ink[2], ink[3] * crate::tokens::ink_secondary()],
                                 true,
                                 None,
                             );
@@ -3382,7 +3382,7 @@ impl App {
                     scene.rects.push(RectInst {
                         rect: line,
                         radius: 0.75 * s,
-                        color: [ink[0], ink[1], ink[2], ink[3] * 0.55],
+                        color: [ink[0], ink[1], ink[2], ink[3] * crate::tokens::ink_secondary()],
                         glass: 0.0,
                         border: 0.0,
                     });

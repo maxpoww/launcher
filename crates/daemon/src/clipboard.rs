@@ -4083,9 +4083,9 @@ impl App {
         let mclip = Rect::new(rect.x, mtop, rect.w, vis_h);
         push_bottom_rounded(scene, mclip, self.box_radius(), sheet_c);
         scene.rects.push(RectInst {
-            rect: Rect::new(rect.x, mtop, rect.w, 1.0),
+            rect: Rect::new(rect.x, mtop, rect.w, crate::tokens::STROKE_HAIRLINE),
             radius: 0.0,
-            color: [ink[0], ink[1], ink[2], 0.12 * e],
+            color: [ink[0], ink[1], ink[2], crate::tokens::line() * e],
             glass: 0.0,
             border: 0.0,
         });

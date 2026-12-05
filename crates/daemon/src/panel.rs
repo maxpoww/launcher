@@ -2145,7 +2145,7 @@ impl Panel {
         } else {
             out.texts.push(Text { text: name.to_owned(), x: left, y: y + 4.0 * s, px: 14.0, alpha: 0.85, centered: false });
             for (k, line) in lines.into_iter().enumerate() {
-                out.texts.push(Text { text: line, x: left, y: y + (25.0 + 16.0 * k as f32) * s, px: 12.0, alpha: 0.55, centered: false });
+                out.texts.push(Text { text: line, x: left, y: y + (25.0 + 16.0 * k as f32) * s, px: 12.0, alpha: crate::tokens::ink_secondary(), centered: false });
             }
         }
         out.chips.push(Chip {
@@ -2719,7 +2719,7 @@ impl Panel {
             right = x0.min(lane) - 18.0 * s;
         }
         // Its value, in words, before the look.
-        out.texts.push(Text { text: value.to_owned(), x: right - 36.0 * s, y: y + (h - 16.0 * s) / 2.0, px: 12.0, alpha: 0.55, centered: true });
+        out.texts.push(Text { text: value.to_owned(), x: right - 36.0 * s, y: y + (h - 16.0 * s) / 2.0, px: 12.0, alpha: crate::tokens::ink_secondary(), centered: true });
         right -= 84.0 * s;
         let n = stops.len().max(2);
         let track = Rect::new(left, y + h / 2.0 - 1.0 * s, (right - left).max(40.0 * s), 2.0 * s);
@@ -2822,7 +2822,7 @@ impl Panel {
             let mut end = right;
             if !value.is_empty() {
                 let vw = crate::options::est_text_w(&value, 12.0 * s);
-                out.texts.push(Text { text: value, x: right - vw / 2.0, y: y + (lh - 16.0 * s) / 2.0, px: 12.0, alpha: 0.55, centered: true });
+                out.texts.push(Text { text: value, x: right - vw / 2.0, y: y + (lh - 16.0 * s) / 2.0, px: 12.0, alpha: crate::tokens::ink_secondary(), centered: true });
                 end = right - vw - 14.0 * s;
             }
             if let Some((pg, b)) = beside {
@@ -4300,12 +4300,12 @@ impl Panel {
                 if let Some(entry) = chip.icon {
                     card_at(out, r, content.ghost_slide, entry, chip.hint.as_deref(), chip.on, false);
                     if whole {
-                        text(out, chip.text.clone(), r.x + content.ghost_slide + r.w / 2.0, r.y + r.h + 4.0 * s, 12.0, 15.0, 0.55);
+                        text(out, chip.text.clone(), r.x + content.ghost_slide + r.w / 2.0, r.y + r.h + 4.0 * s, 12.0, 15.0, crate::tokens::ink_secondary());
                     }
                 } else if let Some(file) = chip.image {
                     tile_at(out, chip.rect, content.ghost_slide, file, false);
                     if chip.palette && whole {
-                        text(out, chip.text.clone(), r.x + content.ghost_slide + r.w / 2.0, r.y + r.h + 4.0 * s, 12.0, 15.0, 0.55);
+                        text(out, chip.text.clone(), r.x + content.ghost_slide + r.w / 2.0, r.y + r.h + 4.0 * s, 12.0, 15.0, crate::tokens::ink_secondary());
                     }
                 } else if chip.palette {
                     swatch_at(out, chip.rect, content.ghost_slide, &chip.swatch, chip.on, false);
@@ -4386,7 +4386,7 @@ impl Panel {
                 if let Some(entry) = chip.icon {
                     card_at(out, r, content.slide, entry, chip.hint.as_deref(), chip.on, keyed && content.slide.abs() < 0.5);
                     if whole {
-                        let a = if chip.on || keyed { 1.0 } else { 0.55 };
+                        let a = if chip.on || keyed { 1.0 } else { crate::tokens::ink_secondary() };
                         text(out, chip.text.clone(), r.x + content.slide + r.w / 2.0, r.y + r.h + 4.0 * s, 12.0, 15.0, a);
                     }
                     continue;
@@ -4394,7 +4394,7 @@ impl Panel {
                 if let Some(file) = chip.image {
                     tile_at(out, r, content.slide, file, keyed && content.slide.abs() < 0.5);
                     if chip.palette && r.x + content.slide >= 0.0 && r.x + content.slide + r.w <= fw {
-                        let a = if chip.on || keyed { 1.0 } else { 0.55 };
+                        let a = if chip.on || keyed { 1.0 } else { crate::tokens::ink_secondary() };
                         // (Centred under its tile — unless its words are wider than
                         // the tile and the tile stands at the box's side: then they
                         // are kept inside the margin, not cut by the box's edge.)
@@ -4497,7 +4497,7 @@ impl Panel {
                     // A WORD: bright and underlined when it is the one in use.
                     Style::Word { big } => {
                         let (px, gap) = if big { (15.5, 28.0 * s) } else { (13.0, 22.0 * s) };
-                        let a = if chip.on || keyed { 1.0 } else { 0.55 };
+                        let a = if chip.on || keyed { 1.0 } else { crate::tokens::ink_secondary() };
                         label_in(out, chip.text, r.x + r.w / 2.0, r.y + (r.h - px * 1.3 * s) / 2.0, r.w, px, ink_c(a));
                         let uw = (r.w - gap).max(6.0 * s);
                         let ux = r.x + (r.w - uw) / 2.0;

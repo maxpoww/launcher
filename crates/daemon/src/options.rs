@@ -1331,15 +1331,15 @@ fn box_fill(backdrop: [f32; 4], wash: [f32; 4]) -> [f32; 4] {
     ]
 }
 
-// OPTIONS' ink: REAL black and white (Max, 2026-09-12). The warm, softened
-// pair it replaces (off-white #E8E5DE / near-black #262220, 2026-08-31) was
-// meant to keep the text in the room's light, but it only ever cost contrast
-// — the pure pair is what reads. LINEAR values, and here they are also the
-// sRGB ones: 0 and 1 are the two points the transfer curve fixes.
-/// Pure white, #FFFFFF.
+// OPTIONS' ink: black and white, neutral (Max, 2026-09-12: no warmed
+// pair). THE STANDARD D4/D5 (`tokens::ink`): white whole on a dark ground,
+// black at 90 % on a light one (Windows 11's primary text). LINEAR values,
+// and here they are also the sRGB ones: 0 and 1 are the two points the
+// transfer curve fixes.
+/// White, #FFFFFF (`tokens::ink(false)`).
 const INK_LIGHT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
-/// Pure black, #000000.
-const INK_DARK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+/// Black at 90 % (`tokens::ink(true)`).
+const INK_DARK: [f32; 4] = [0.0, 0.0, 0.0, crate::tokens::INK_LIGHT];
 
 /// Relative luminance of a LINEAR colour (the space every colour here lives
 /// in — the swapchain encodes sRGB on write).
@@ -8785,10 +8785,10 @@ mod tests {
 
     #[test]
     fn ink_is_real_black_and_white() {
-        // Pure, and neutral: no channel leads (the old ink was warmed, r > g
-        // > b — Max, 2026-09-12, wants the real pair).
-        assert_eq!(INK_LIGHT, [1.0, 1.0, 1.0, 1.0]);
-        assert_eq!(INK_DARK, [0.0, 0.0, 0.0, 1.0]);
+        // Neutral: no channel leads (the old ink was warmed, r > g > b —
+        // Max, 2026-09-12, wants the real pair); THE STANDARD's levels.
+        assert_eq!(INK_LIGHT, crate::tokens::ink(false));
+        assert_eq!(INK_DARK, crate::tokens::ink(true));
         // Which is the widest separation there is, on either surface.
         assert!(luminance(INK_LIGHT) > 0.6 && luminance(INK_DARK) < 0.05);
     }

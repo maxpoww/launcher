@@ -930,12 +930,9 @@ pub(crate) fn set_scale(s: f32) {
     };
     SCALE.store(s.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
-/// A symbol's ink (the mockup's 75 %), a note's, a rule's; a row that has
-/// nothing to do now.
-const ICON_INK: f32 = 0.75;
-const NOTE_INK: f32 = 0.5;
-const LINE_INK: f32 = 0.12;
-const OFF_INK: f32 = 0.38;
+// A symbol's ink and a note's (THE STANDARD D4/D5: `tokens::ink_secondary`,
+// what must be read), a rule's (`tokens::line`), a row that has nothing to
+// do now (`tokens::ink_tertiary`) — functions: Increase contrast raises them.
 /// How far the row under the pointer is mixed toward the panel's own INK, in
 /// the light and in the dark (THE STANDARD D11: a neutral veil at
 /// `STATE_HOVER`, never the accent); a red row the same, its words red.
@@ -1798,7 +1795,7 @@ impl Menu {
                         1.0,
                     ),
                     radius: 0.0,
-                    color: fade(ink_at(LINE_INK)),
+                    color: fade(ink_at(crate::tokens::line())),
                     glass: 0.0,
                     border: 0.0,
                 }),
@@ -1809,7 +1806,7 @@ impl Menu {
                     NOTE_PX * s,
                     (NOTE_PX + 4.0) * s,
                     false,
-                    ink_at(NOTE_INK),
+                    ink_at(crate::tokens::ink_secondary()),
                     clip,
                 )),
                 // The search line: a faint field, the magnifier, and what is
@@ -1835,9 +1832,9 @@ impl Menu {
                         ICON * s,
                         ICON * s,
                     );
-                    symbol(grid, "search", r, ink_at(ICON_INK));
+                    symbol(grid, "search", r, ink_at(crate::tokens::ink_secondary()));
                     let (words, ink) = if typed.is_empty() {
-                        (tr("Type to find an app"), ink_at(NOTE_INK))
+                        (tr("Type to find an app"), ink_at(crate::tokens::ink_secondary()))
                     } else {
                         (typed.as_str(), paint.ink)
                     };
@@ -1892,7 +1889,7 @@ impl Menu {
                             border: 0.0,
                         });
                     }
-                    let k = if *off { OFF_INK } else { 1.0 };
+                    let k = if *off { crate::tokens::ink_tertiary() } else { 1.0 };
                     let at = |a: f32| [base[0], base[1], base[2], base[3] * a * k];
                     let cy = rect.y + rect.h / 2.0;
                     if let Some(layer) = pic.as_deref().and_then(glyph) {
@@ -1917,7 +1914,7 @@ impl Menu {
                             ICON * s,
                             ICON * s,
                         );
-                        symbol(grid, icon, r, at(ICON_INK));
+                        symbol(grid, icon, r, at(crate::tokens::ink_secondary()));
                     }
                     let chev = turns_page(*action);
                     if chev {
@@ -1927,7 +1924,7 @@ impl Menu {
                             CHEV * s,
                             CHEV * s,
                         );
-                        symbol(grid, "chev", r, at(0.55));
+                        symbol(grid, "chev", r, at(crate::tokens::ink_secondary()));
                     }
                     let room = rect.w - (TEXT_X + if chev { CHEV + 12.0 } else { 8.0 }) * s;
                     grid.labels.push(label(

@@ -35,7 +35,10 @@ const ROW_H: f32 = 27.0;
 const SAY_LINE: f32 = 17.0;
 /// Where a line's answer starts.
 const VALUE_X: f32 = 150.0;
-const DIM: f32 = 0.58;
+/// Supporting words (THE STANDARD D4/D5: the secondary ink).
+fn dim() -> f32 {
+    crate::tokens::ink_secondary()
+}
 /// A field's faint fill at rest, as a share of the wash (the quiet hint).
 const QUIET_HINT: f32 = 0.55;
 /// The switch that is on, the box that is ticked, Apply.
@@ -257,7 +260,7 @@ impl Config {
             // (A field's faint hint; the wash under the pointer.)
             b.rects.push(RectInst { rect: r, radius: crate::tokens::RADIUS_CONTROL, color: [wash[0], wash[1], wash[2], wash[3] * if lit(hit) { 1.2 } else { QUIET_HINT } * fade], glass: 0.0, border: 0.0 });
             b.labels.push(text(value, (r.x + 10.0, y), r.w - 34.0, FONT_PX, LINE_PX, false, at(0.92 * fade)));
-            b.labels.push(text("›", (r.x + r.w - 18.0, y), 12.0, FONT_PX, LINE_PX, false, at(DIM * fade)));
+            b.labels.push(text("›", (r.x + r.w - 18.0, y), 12.0, FONT_PX, LINE_PX, false, at(dim() * fade)));
             if live {
                 b.hits.push((hit, r));
             }
@@ -277,7 +280,7 @@ impl Config {
         b.labels.push(text(&self.phone.name, (x, y), w, TITLE_PX, TITLE_LINE, true, at(1.0)));
         y += TITLE_LINE + 2.0;
         let sub = if self.sub.is_empty() { self.model.as_str() } else { self.sub.as_str() };
-        b.labels.push(text(sub, (x, y), w, FONT_PX, LINE_PX, false, at(DIM)));
+        b.labels.push(text(sub, (x, y), w, FONT_PX, LINE_PX, false, at(dim())));
         y += LINE_PX;
 
         // ── Its folder here ──
@@ -285,11 +288,11 @@ impl Config {
         b.labels.push(text(tr("Its folder on this computer"), (x, y), w, HEAD_PX, LINE_PX, true, at(1.0)));
         y += LINE_PX + 4.0;
         for line in wrapped(tr("Everything from this phone is kept in one folder, so it is always in the same place.")) {
-            b.labels.push(text(&line, (x, y), w, FONT_PX, SAY_LINE, false, at(DIM)));
+            b.labels.push(text(&line, (x, y), w, FONT_PX, SAY_LINE, false, at(dim())));
             y += SAY_LINE;
         }
         y += 8.0;
-        b.labels.push(text(tr("Name"), (x, y), VALUE_X - 8.0, FONT_PX, LINE_PX, false, at(DIM)));
+        b.labels.push(text(tr("Name"), (x, y), VALUE_X - 8.0, FONT_PX, LINE_PX, false, at(dim())));
         // The name, typed by its owner: a field.
         let field = Rect::new(x + VALUE_X, y - 4.0, w - VALUE_X, 25.0);
         let field_wash = if self.editing { 2.2 } else if lit(Hit::Name) { 1.2 } else { QUIET_HINT };
@@ -303,7 +306,7 @@ impl Config {
         b.labels.push(text(&typed, (field.x + 10.0, y), field.w - 20.0, FONT_PX, LINE_PX, false, at(0.95)));
         b.hits.push((Hit::Name, field));
         y += ROW_H;
-        b.labels.push(text(tr("Folder"), (x, y), VALUE_X - 8.0, FONT_PX, LINE_PX, false, at(DIM)));
+        b.labels.push(text(tr("Folder"), (x, y), VALUE_X - 8.0, FONT_PX, LINE_PX, false, at(dim())));
         b.labels.push(text(&self.folder_text(), (x + VALUE_X + 10.0, y), w - VALUE_X - 10.0, FONT_PX, LINE_PX, false, at(0.92)));
         y += LINE_PX;
 
@@ -313,7 +316,7 @@ impl Config {
         switch(&mut b, y, self.phone.sync, Hit::Sync, true);
         y += LINE_PX + 4.0;
         for line in wrapped(tr("When the phone is on the same Wi-Fi as this computer, new files on it are copied to its folder here, without the cable. It has to be plugged in once to allow it, and again after the phone restarts.")) {
-            b.labels.push(text(&line, (x, y), w, FONT_PX, SAY_LINE, false, at(DIM)));
+            b.labels.push(text(&line, (x, y), w, FONT_PX, SAY_LINE, false, at(dim())));
             y += SAY_LINE;
         }
         y += 8.0;
@@ -335,16 +338,16 @@ impl Config {
             }
             b.labels.push(text(crate::i18n::tr(kind.label), (cx + 24.0, cy), col_w - 100.0, FONT_PX, LINE_PX, false, at(0.92)));
             let size = self.sizes.get(kind.key).map(|s| crate::desktop_props::size_text(*s)).unwrap_or_default();
-            b.labels.push(text(&size, (cx + col_w - 70.0, cy), 70.0, FONT_PX, LINE_PX, false, at(DIM)));
+            b.labels.push(text(&size, (cx + col_w - 70.0, cy), 70.0, FONT_PX, LINE_PX, false, at(dim())));
             b.hits.push((Hit::Kind(i), Rect::new(cx - 4.0, cy - 4.0, col_w, ROW_H - 2.0)));
         }
         y += KINDS.len().div_ceil(2) as f32 * ROW_H + 4.0;
         let live = self.phone.sync;
         let fade = if live { 1.0 } else { 0.4 };
-        b.labels.push(text(tr("How often"), (x, y), VALUE_X - 8.0, FONT_PX, LINE_PX, false, at(DIM * fade)));
+        b.labels.push(text(tr("How often"), (x, y), VALUE_X - 8.0, FONT_PX, LINE_PX, false, at(dim() * fade)));
         choice(&mut b, y, self.phone.every.label(), Hit::Every, live);
         y += ROW_H + 2.0;
-        b.labels.push(text(tr("Only while charging"), (x, y), w - 50.0, FONT_PX, LINE_PX, false, at(DIM * fade)));
+        b.labels.push(text(tr("Only while charging"), (x, y), w - 50.0, FONT_PX, LINE_PX, false, at(dim() * fade)));
         switch(&mut b, y, self.phone.charging_only, Hit::Charging, live);
         y += ROW_H;
         let state = match (self.phone.sync, &self.phone.addr, self.phone.last_sync) {
@@ -356,7 +359,7 @@ impl Config {
                 crate::i18n::fill(tr("Last sync: {0}."), &[("0", &(crate::desktop_props::date_text(Some(when)).unwrap_or_default()))])
             }
         };
-        b.labels.push(text(&state, (x, y), w, FONT_PX, LINE_PX, false, at(DIM)));
+        b.labels.push(text(&state, (x, y), w, FONT_PX, LINE_PX, false, at(dim())));
         y += LINE_PX;
 
         // ── Clean the phone ──
@@ -367,18 +370,18 @@ impl Config {
         }
         y += LINE_PX + 4.0;
         for line in wrapped(tr("Moves your files off the phone into its folder here and frees the space on the phone: what is ticked above. Apps, their data and the system are never touched.")) {
-            b.labels.push(text(&line, (x, y), w, FONT_PX, SAY_LINE, false, at(DIM)));
+            b.labels.push(text(&line, (x, y), w, FONT_PX, SAY_LINE, false, at(dim())));
             y += SAY_LINE;
         }
         y += 8.0;
-        b.labels.push(text(tr("Would free"), (x, y), VALUE_X - 8.0, FONT_PX, LINE_PX, false, at(DIM)));
+        b.labels.push(text(tr("Would free"), (x, y), VALUE_X - 8.0, FONT_PX, LINE_PX, false, at(dim())));
         let free = match self.would_free() {
             Some(bytes) => crate::i18n::fill(tr("About {0} on the phone"), &[("0", &(crate::desktop_props::size_text(bytes)))]),
             None => tr("Asking the phone…").to_owned(),
         };
         b.labels.push(text(&free, (x + VALUE_X + 10.0, y), w - VALUE_X - 10.0, FONT_PX, LINE_PX, false, at(0.92)));
         y += ROW_H;
-        b.labels.push(text(tr("After a sync"), (x, y), VALUE_X - 8.0, FONT_PX, LINE_PX, false, at(DIM)));
+        b.labels.push(text(tr("After a sync"), (x, y), VALUE_X - 8.0, FONT_PX, LINE_PX, false, at(dim())));
         let after = if self.phone.remove_after_sync { tr("Remove what was copied (keep it clean)") } else { tr("Leave the files on the phone") };
         choice(&mut b, y, after, Hit::After, true);
         y += ROW_H;
