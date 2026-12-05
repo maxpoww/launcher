@@ -804,6 +804,7 @@ pub(crate) fn ui_key(key: &str) -> bool {
         || key.starts_with("idle-")
         || matches!(key, "printers-add" | "printers-scan-app")
         || matches!(key, "access-text" | "access-motion" | "access-reader-install" | "startup-add" | "notif-app" | "account-fields")
+        || matches!(key, "access-transparency" | "access-contrast" | "tiles-dim")
         || matches!(key, "night-auto" | "notif-hours" | "notif-hours-from" | "notif-hours-to")
         || matches!(
         key,
@@ -3035,6 +3036,10 @@ pub(crate) fn read(label: &'static str, ui: &UiFacts, zone: &mut ZonePick) -> Co
             // THE TITLE BARS (Max, 2026-11-18): which windows wear one, the
             // side of their buttons and their colours (`title_bars.rs`).
             crate::title_bars::view(&mut view);
+            // THE STANDARD D10: a window out of focus keeps its content as it
+            // is unless the person asks for the dimming (off as shipped).
+            let dim = GolemSettings::load().dim_unfocused.unwrap_or(false);
+            view.groups.push(on_off_of(Some("Dim windows out of focus"), "tiles-dim", dim));
         }
         // THE DOCK AND ITS BOX (Max, 2026-10-20; `launcher_prefs.rs`): the
         // dock's own choices, made on the UI thread (`launcher-*`).
@@ -3667,6 +3672,9 @@ pub(crate) fn reassert() {
     // (The mice plugged in now get the mouse's speed too, 2026-11-09.)
     crate::input_page::remember_mice();
     let s = GolemSettings::load();
+    // THE STANDARD's switches (Accessibility, Tiles' dimming) onto the
+    // tokens before the first surfaces and the palette's push.
+    crate::access_page::assert_saved(&s);
     // The compositor's own settings: on it now, and in the file it reads at
     // its start (a settings.json the installer seeded has no such file yet).
     s.reassert_input();

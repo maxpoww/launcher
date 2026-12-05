@@ -2789,5 +2789,8 @@
  "trackpad touchpad pointer cursor speed tap click right click two fingers corner left handed scrolling natural typing size": "trackpad touchpad panel táctil puntero cursor velocidad tocar clic clic derecho dos dedos esquina zurdo desplazamiento natural escribir tamaño",
  "{button}: what it does": "{button}: qué hace",
  "Windows and desks": "Ventanas y escritorios",
- "Up|way": "Arriba"
+ "Up|way": "Arriba",
+ "Reduce transparency": "Reducir transparencia",
+ "Increase contrast": "Aumentar contraste",
+ "Dim windows out of focus": "Oscurecer las ventanas sin foco"
 }

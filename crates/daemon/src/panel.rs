@@ -5823,6 +5823,41 @@ impl App {
                     crate::controls::dconf_write("/org/gnome/desktop/interface/enable-animations", if on { "false" } else { "true" });
                 });
             }
+            "access-transparency" | "access-contrast" => {
+                let on = value == "on";
+                if key == "access-transparency" {
+                    crate::tokens::set_reduce_transparency(on);
+                } else {
+                    crate::tokens::set_increase_contrast(on);
+                }
+                crate::display::GolemSettings::change(|s| {
+                    if key == "access-transparency" {
+                        s.reduce_transparency = Some(on);
+                    } else {
+                        s.increase_contrast = Some(on);
+                    }
+                    s.store();
+                });
+                // Every surface drawn again in its new glass and ink.
+                self.draw();
+                self.draw_options();
+                self.draw_card();
+                self.filer_redraw_all();
+                self.request_desktop_draw();
+                self.request_desktop_top_draw();
+            }
+            "tiles-dim" => {
+                let on = value == "on";
+                crate::tokens::set_dim_unfocused(on);
+                // (Kept, and in the file the compositor reads at its start:
+                // the colours' line carries the dimming.)
+                crate::display::GolemSettings::change(|s| {
+                    s.dim_unfocused = Some(on);
+                    s.store_input();
+                });
+                // The palette's push to the compositor again, the dimming in it.
+                self.reassert_window_border();
+            }
             "access-reader-install" => {
                 crate::access_page::INSTALLING.store(true, std::sync::atomic::Ordering::Relaxed);
                 self.start_managed_install(crate::access_page::READER_ATTR, vec![crate::access_page::READER_ID.to_owned()]);

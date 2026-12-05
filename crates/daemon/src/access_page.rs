@@ -15,7 +15,18 @@
 //! does; turned back on, the config is reloaded, which restores every
 //! leaf's own curve), and dconf's `enable-animations` for the apps. THE
 //! SCREEN READER is Orca: on this machine, a switch that runs it; absent,
-//! installed as any app is (the dock's own install).
+//! installed as any app is (the dock's own install). REDUCE TRANSPARENCY and
+//! INCREASE CONTRAST are THE STANDARD's (2026-12-05, `tokens.rs`): kept as
+//! Reduce motion is, set at start (`controls::reassert` → [`assert_saved`])
+//! and at a pick (`App::control_pick`), every surface drawn again.
+
+/// THE STANDARD's switches as saved, onto the tokens: Reduce transparency,
+/// Increase contrast, and Tiles' "Dim windows out of focus" (D10).
+pub(crate) fn assert_saved(s: &GolemSettings) {
+    crate::tokens::set_reduce_transparency(s.reduce_transparency == Some(true));
+    crate::tokens::set_increase_contrast(s.increase_contrast == Some(true));
+    crate::tokens::set_dim_unfocused(s.dim_unfocused == Some(true));
+}
 
 use crate::controls::{choice_of, group_of, line_of, on_off_of, ControlView, Group};
 use crate::display::GolemSettings;
@@ -56,6 +67,10 @@ pub(crate) fn view(view: &mut ControlView) {
     let zooms = MAGNIFIERS.iter().enumerate().map(|(i, (v, name))| choice_of(tr(name), i == lit, v.to_string())).collect();
     view.groups.push(Group { labelled: true, ..group_of(Some("Magnifier"), "magnifier", zooms) });
     view.groups.push(on_off_of(Some("Reduce motion"), "access-motion", s.reduce_motion.unwrap_or(false)));
+    // THE STANDARD's two (D9, D4/D5): every glass solid; stronger supporting
+    // text and lines, and no glass (`tokens.rs`).
+    view.groups.push(on_off_of(Some("Reduce transparency"), "access-transparency", s.reduce_transparency.unwrap_or(false)));
+    view.groups.push(on_off_of(Some("Increase contrast"), "access-contrast", s.increase_contrast.unwrap_or(false)));
     if crate::launch::on_path("orca") {
         view.groups.push(on_off_of(Some("Screen reader"), "access-reader", reader_on()));
     } else {

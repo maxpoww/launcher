@@ -558,6 +558,16 @@ pub(crate) struct GolemSettings {
     pub magnifier: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reduce_motion: Option<bool>,
+    /// THE STANDARD's two accessibility switches (Controls → Accessibility;
+    /// `tokens::set_reduce_transparency`, `tokens::set_increase_contrast`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reduce_transparency: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub increase_contrast: Option<bool>,
+    /// "Dim windows out of focus" (Controls → Tiles; THE STANDARD D10, off
+    /// as shipped: `tokens::set_dim_unfocused`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dim_unfocused: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_scale: Option<f64>,
     /// THE LOCK SCREEN as the session starts (`idle_page.rs`): the password
