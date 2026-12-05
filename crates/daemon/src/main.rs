@@ -3314,8 +3314,9 @@ const BOUNCE_HEIGHT: f32 = 18.0;
 /// is smaller).
 const DOCK_HOP_DURATION: Duration = Duration::from_millis(560);
 const DOCK_HOP_HEIGHT: f32 = 14.0;
-/// Hover dwell before a dock icon's name tooltip appears.
-const DOCK_TOOLTIP_DELAY: Duration = Duration::from_millis(750);
+/// Hover dwell before a dock icon's name tooltip appears: THE STANDARD's
+/// `delay-name` (D14; it was 750 ms).
+const DOCK_TOOLTIP_DELAY: Duration = crate::tokens::DELAY_NAME;
 
 impl App {
     /// Uniform size multiplier for the topbar OPTIONS surfaces (pills, and the
