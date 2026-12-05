@@ -416,24 +416,24 @@ impl App {
     /// Starts the watch over (two began to play, or were just aligned).
     fn quick_echo_watch(&mut self, first: Duration) {
         let echo = &mut self.gear.quick.echo;
-        echo.turn += 1;
         echo.together = 0;
         echo.apart = None;
-        let mine = echo.turn;
+        self.quick_echo_timer(first);
+    }
+
+    /// The next listening in `first`, then at the watch's pace (one timer:
+    /// a newer turn ends the older one's).
+    fn quick_echo_timer(&mut self, first: Duration) {
+        self.gear.quick.echo.turn += 1;
+        let mine = self.gear.quick.echo.turn;
         let timer = calloop::timer::Timer::from_duration(first);
         let _ = self.loop_handle.insert_source(timer, move |_, _, app: &mut App| {
             if app.gear.quick.echo.turn != mine || app.quick_both().is_none() {
                 return calloop::timer::TimeoutAction::Drop;
             }
             app.quick_echo_listen();
-            let echo = &app.gear.quick.echo;
-            calloop::timer::TimeoutAction::ToDuration(if echo.apart.is_some() && !echo.said {
-                ECHO_AGAIN
-            } else if echo.together < ECHO_SURE {
-                ECHO_OFTEN
-            } else {
-                ECHO_SELDOM
-            })
+            let sure = app.gear.quick.echo.together >= ECHO_SURE;
+            calloop::timer::TimeoutAction::ToDuration(if sure { ECHO_SELDOM } else { ECHO_OFTEN })
         });
     }
 
@@ -454,17 +454,17 @@ impl App {
             return;
         }
         self.gear.quick.echo.busy = true;
-        let mine = self.gear.quick.echo.turn;
         self.desktop_off_loop(
             || crate::out_align::listen(BOTH_NODE),
             move |app, step| {
                 use crate::out_align::Step;
                 let now = Instant::now();
-                let echo = &mut app.gear.quick.echo;
-                echo.busy = false;
-                if echo.turn != mine {
+                app.gear.quick.echo.busy = false;
+                // (The two ended, or the chirps ran meanwhile: it says nothing.)
+                if app.quick_both().is_none() || app.gear.quick.align == Some(Align::Listening) {
                     return;
                 }
+                let echo = &mut app.gear.quick.echo;
                 info!("quick settings: listened to the two: {step:?}");
                 match step {
                     Step::Unknown => {}
@@ -480,7 +480,12 @@ impl App {
                         echo.together = 0;
                         let agrees = echo.apart.is_some_and(|was| was.abs_diff(ms) <= ECHO_AGREE);
                         echo.apart = Some(ms);
-                        if agrees && !echo.said && echo.hush.is_none_or(|until| now >= until) {
+                        if echo.said {
+                            // (Still apart: the pill stands.)
+                        } else if !agrees {
+                            // Heard apart once: again soon, to be sure.
+                            app.quick_echo_timer(ECHO_AGAIN);
+                        } else if echo.hush.is_none_or(|until| now >= until) {
                             echo.said = true;
                             info!("quick settings: the two are heard {ms} ms apart: the pill");
                             app.moments_echo(true);
