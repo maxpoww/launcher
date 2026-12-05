@@ -1153,7 +1153,7 @@ impl App {
                     tr("Getting it ready…"),
                     (body.x + body.w / 2.0, body.y + body.h / 2.0 - 8.0),
                     body.w,
-                    13.0,
+                    crate::tokens::TYPE_BODY,
                     None,
                     dim,
                 )
@@ -1228,7 +1228,7 @@ impl App {
             &up.name,
             (r.x + 46.0, r.y + 7.0),
             text_w,
-            13.5,
+            crate::tokens::TYPE_BODY,
             Some(FONT_BOLD),
             ink,
         ));
@@ -1241,7 +1241,7 @@ impl App {
             doing,
             (r.x + 46.0, r.y + 25.0),
             text_w,
-            11.5,
+            crate::tokens::TYPE_CAPTION,
             None,
             dim,
         ));
@@ -1267,7 +1267,7 @@ impl App {
                         word,
                         (rect.x + rect.w / 2.0, rect.y + 5.0),
                         rect.w - 6.0,
-                        12.0,
+                        crate::tokens::TYPE_LABEL,
                         Some(FONT_BOLD),
                         word_ink,
                     )
@@ -1386,7 +1386,7 @@ impl App {
                             btn_word(b),
                             (rect.x + rect.w / 2.0, rect.y + 5.0),
                             rect.w,
-                            12.0,
+                            crate::tokens::TYPE_LABEL,
                             Some(FONT_BOLD),
                             word_ink,
                         )
@@ -1412,7 +1412,7 @@ impl App {
                     word,
                     (hint.x + hint.w / 2.0, hint.y + 5.0),
                     w,
-                    12.0,
+                    crate::tokens::TYPE_LABEL,
                     None,
                     white,
                 )
@@ -1438,7 +1438,7 @@ impl App {
                 tr("Your signature"),
                 (pad.draw.x, pad.panel.y + 12.0),
                 pad.draw.w,
-                13.0,
+                crate::tokens::TYPE_BODY,
                 Some(FONT_BOLD),
                 ink,
             ));
@@ -1505,7 +1505,7 @@ impl App {
                         word,
                         (rect.x + rect.w / 2.0, rect.y + 5.0),
                         rect.w,
-                        12.0,
+                        crate::tokens::TYPE_LABEL,
                         Some(FONT_BOLD),
                         word_ink,
                     )
@@ -1535,7 +1535,7 @@ impl App {
                     word,
                     (parts.tint.x + 16.0, line.y + 2.0),
                     90.0,
-                    12.0,
+                    crate::tokens::TYPE_LABEL,
                     None,
                     white,
                 ));
@@ -1584,7 +1584,7 @@ impl App {
                     tr("Black and white"),
                     (parts.grey.x + parts.grey.w / 2.0, parts.grey.y + 5.0),
                     parts.grey.w,
-                    12.0,
+                    crate::tokens::TYPE_LABEL,
                     None,
                     white,
                 )

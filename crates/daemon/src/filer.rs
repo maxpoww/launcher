@@ -122,7 +122,7 @@ const FILES_CELL_W: f32 = 80.0;
 /// to its name's box, and the box's own pixel (Max, 2026-10-21).
 const LABEL_GAP: f32 = 4.0;
 /// Text in the head and the places.
-const TEXT_PX: f32 = 13.0;
+const TEXT_PX: f32 = crate::tokens::TYPE_BODY;
 const TEXT_LINE: f32 = 17.0;
 
 /// The most a folder shows (a listing past it is cut, and said so in the

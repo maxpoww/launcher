@@ -60,12 +60,12 @@ pub(crate) struct Page {
 /// The page's sizes, at a scale of 1.
 const PAD: f32 = 30.0;
 const ICON: f32 = 96.0;
-const NAME_PX: f32 = 25.0;
-const FACTS_PX: f32 = 14.0;
-const TEXT_PX: f32 = 15.0;
-const LONG_PX: f32 = 14.0;
+const NAME_PX: f32 = crate::tokens::TYPE_DISPLAY;
+const FACTS_PX: f32 = crate::tokens::TYPE_BODY;
+const TEXT_PX: f32 = crate::tokens::TYPE_EMPHASIS;
+const LONG_PX: f32 = crate::tokens::TYPE_BODY;
 const BUTTON_H: f32 = 34.0;
-const BUTTON_PX: f32 = 15.0;
+const BUTTON_PX: f32 = crate::tokens::TYPE_EMPHASIS;
 const BUTTON_PAD: f32 = 20.0;
 const BUTTON_GAP: f32 = 10.0;
 /// The column's widest (a page on a wide card keeps its lines readable), and the
