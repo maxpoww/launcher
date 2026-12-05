@@ -16,8 +16,9 @@ use crate::{App, BOUNCE_DURATION, BOUNCE_HEIGHT, DOCK_HOP_DURATION, DOCK_HOP_HEI
 
 /// Exponential make-room glide rate (per second) for the grid and dock
 /// reflow while dragging — higher is snappier, lower is slower. Kept brisk
-/// so the icons part right under the dragged ghost instead of lagging it.
-pub(crate) const MAKEROOM_RATE: f32 = 34.0;
+/// so the icons part right under the dragged ghost instead of lagging it: it
+/// answers the pointer, THE STANDARD's `tempo-quick` (D13; it was 34).
+pub(crate) const MAKEROOM_RATE: f32 = crate::tokens::TEMPO_QUICK;
 
 /// Minimum spacing between frames on a SOFTWARE (CPU) renderer — ~10fps.
 /// See the F12 throttle at the top of [`App::draw`].
@@ -27,10 +28,12 @@ const SOFTWARE_FRAME_MIN: Duration = Duration::from_millis(100);
 /// down. Covers smooth-scroll ease tails; a minutes-long install ring
 /// with nobody at the wheel throttles after this.
 const INPUT_ACTIVE_WINDOW: Duration = Duration::from_secs(2);
-/// How fast the overflowing pins' window slides (1/s): snappy.
-const PIN_SLIDE_RATE: f32 = 20.0;
-/// How fast the open card eases to a new page's height (1/s).
-const TRIM_RATE: f32 = 22.0;
+/// How fast the overflowing pins' window slides (1/s): THE STANDARD's
+/// `tempo-standard` (D13, as it was: 20).
+const PIN_SLIDE_RATE: f32 = crate::tokens::TEMPO_STANDARD;
+/// How fast the open card eases to a new page's height (1/s): what arrives,
+/// `tempo-standard` (D13; it was 22).
+const TRIM_RATE: f32 = crate::tokens::TEMPO_STANDARD;
 /// Space between the pills of the Controls row (px at bar scale 1).
 const CONTROLS_GAP: f32 = 10.0;
 /// The air between two of the deep search's tabs.
@@ -1390,7 +1393,8 @@ impl App {
             self.trash_react,
             if trash_react_target { 1.0 } else { 0.0 },
             dt,
-            14.0,
+            // (THE STANDARD's `tempo-calm`, D13; it was 14.)
+            crate::tokens::TEMPO_CALM,
             0.004,
         );
         self.trash_react = v;
@@ -1412,7 +1416,8 @@ impl App {
             self.trash_hover,
             if over_trash { 1.0 } else { 0.0 },
             dt,
-            16.0,
+            // (THE STANDARD's `tempo-calm`, D13; it was 16.)
+            crate::tokens::TEMPO_CALM,
             0.004,
         );
         self.trash_hover = hv;
