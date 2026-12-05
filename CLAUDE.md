@@ -578,6 +578,32 @@ The big daemon files are cohesive but long — go straight to the function:
   `quick_release` from `options_pointer`), click or wheel. Rows with a page of their own end in `G_GO` (›),
   always. Rig: `debug-gear dump` lists the page; ⚠ the rig with `PIPEWIRE_REMOTE` reads the REAL sound —
   look only.
+- `out_boost.rs` + `out_align.rs` — TWO OUTPUTS AT ONCE, each its own (Max, 2026-12-05: a screen's speakers hardly heard
+  beside a Bluetooth speaker, then an echo; "we need this to work on many different devices"). The pair itself is Golem's
+  `sound/both.lua` (`golem.both` in the default metadata → a combine-stream "golem_both"); `quick.rs` keeps which two
+  (`QuickState::both`, noted in `$XDG_RUNTIME_DIR/waverunner/both` so a dock restart knows them; `quick_both_observe` ends it
+  here when it ended elsewhere). On the output page, under each of the two: A LEVEL 0–200 % (`QuickHit::OutVolume`,
+  `Level::Out`; the track's middle is 100 % and holds there). Up to 100 % it is the output's volume (`wpctl`); past it the
+  volume stays whole and the node gets `audioconvert.filter-graph.2` (after graph 0 the model tuning and graph 1 the
+  equalizer): the gain (level³) into a SOFT LIMITER `y = x / (1 + x⁴)^¼` of builtin parts (`out_boost::params`; PipeWire's
+  ffmpeg limiter is not real-time safe; a node's graph parts share ONE namespace — ours are `lim_*`). Levels are kept an
+  output (`out-levels.json`) and given back at the next pair; the graph goes when the two end. THE ECHO: PipeWire holds each
+  back by what the other SAYS it takes, and a Bluetooth speaker says less than it takes — by a number that is the
+  CONNECTION's, not the device's (the JBL: 100 ms on one connection, 0 on the next), and WirePlumber gives a node's
+  `latencyOffsetNsec` back by itself at a reconnect: always read it from the node (`out_align::told_ms`). "Align the two"
+  (`QuickHit::Align`, `quick_align`): a file with a chirp at 1 s and one at 3 s into the combined output, the first let
+  through one output alone and the second through the other (mutes), the microphone recording, a matched filter finding
+  both (`measure`, `judge`); the later one is told so (`settle`, "out-delays"). THE QUIET LISTENING (`quick_echo_*`,
+  `out_align::listen`/`judge_quiet`): while two play, a few seconds of what goes into the combined output and of what the
+  microphone hears, now and then (10 s after the start, each minute until heard together three times, then every five):
+  the phase transform of the two is the room's arrivals — one and its tail in step, two with a dip between out of step
+  (`two_arrivals`; the slots measured in Max's room are in the tests). Heard apart twice running (6 s between), the gear's
+  pill "Align" comes (`Moment::Echo`/`Live::Echo` in moments.rs, `moments_echo`); its click is `quick_align`; found
+  together after all, it is not shown again for 15 min. The shell's recorders name themselves (`application.name=waverunner`):
+  not a live microphone to the engine (it reads one as a call), not an app on the Microphone page; never with the
+  microphone muted, never from a Bluetooth headset's microphone, never under `GOLEM_RIG`. Rig: `debug-gear "moment echo"`
+  stands the pill up and takes it away; the page: `debug-gear open gear`, `click <the output row>`, `dump`, `click <n>`.
+  ⚠ a click on Align from a rig is real chirps in the real room.
 - `airpods.rs` — AIRPODS (Max, 2026-11-29: "build … all the drivers for the airpods"): Apple's accessory protocol (AAP) on
   its own L2CAP channel (PSM 0x1001, SOCK_SEQPACKET, no root), facts from LibrePods' notes. `PodsHandle::watch` gets the
   Apple audio devices BlueZ has CONNECTED (`bt_reach::Dev::apple` from the Modalias; `App::pods_follow` on every reach
