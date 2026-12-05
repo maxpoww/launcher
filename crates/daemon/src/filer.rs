@@ -105,7 +105,7 @@ const SIDE_WORDS: f32 = 152.0;
 const SYMBOL_FROM: f32 = 30.0;
 /// How fast the sidebar opens and closes, and how narrow a window is left
 /// without one.
-const SIDE_RATE: f32 = 18.0;
+const SIDE_RATE: f32 = crate::tokens::TEMPO_STANDARD;
 const SIDE_FROM: f32 = 560.0;
 /// One place's row.
 const ROW_H: f32 = 28.0;
@@ -148,7 +148,8 @@ const SCROLL_STEP: f32 = 2.4;
 const FLING_FAST: f32 = 900.0;
 const FLING_FAR: f32 = 90.0;
 const FLING_CARRY: f32 = 0.32;
-const RATE_NOTCH: f32 = 24.0;
+const RATE_NOTCH: f32 = crate::tokens::TEMPO_STANDARD;
+// not in the standard: a fling's glide is inertia (the card's number), not a tempo.
 const RATE_GLIDE: f32 = 4.5;
 
 /// THE LIST: a row a thing, every other one a stripe.
@@ -5896,14 +5897,14 @@ impl App {
         if !moving {
             win.gliding = false;
         }
-        // The menu's and the box's entrance, at the desktop's rates.
+        // The menu's and the box's entrance: what arrives (THE STANDARD D13).
         if let Some(menu) = win.menu.as_mut() {
-            let (t, m) = crate::animation::ease_toward(menu.t, 1.0, dt, 20.0, 0.004);
+            let (t, m) = crate::animation::ease_toward(menu.t, 1.0, dt, crate::tokens::TEMPO_STANDARD, 0.004);
             menu.t = t;
             moving |= m;
         }
         if let Some(props) = win.props.as_mut() {
-            let (t, m) = crate::animation::ease_toward(props.t, 1.0, dt, 16.0, 0.004);
+            let (t, m) = crate::animation::ease_toward(props.t, 1.0, dt, crate::tokens::TEMPO_STANDARD, 0.004);
             props.t = t;
             moving |= m;
         }

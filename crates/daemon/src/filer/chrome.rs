@@ -22,7 +22,7 @@
 use super::*;
 
 /// The pointer rests this long on the sidebar before it opens.
-pub(super) const SIDE_WAIT: Duration = Duration::from_millis(120);
+pub(super) const SIDE_WAIT: Duration = crate::tokens::DELAY_INTENT;
 /// The sidebar's air at its sides.
 const SIDE_PAD: f32 = 8.0;
 /// The two modes: their top, height and the gap between them open; the line
@@ -128,7 +128,7 @@ const CARD_TOP: f32 = 40.0;
 const CARD_PAD: f32 = 16.0;
 const CARD_PIC: f32 = 130.0;
 /// How fast a tab folds and unfolds, and the search field slides.
-const TAB_RATE: f32 = 14.0;
+const TAB_RATE: f32 = crate::tokens::TEMPO_CALM;
 
 /// One tab: its folder and its own way back and forward.
 pub(super) struct Tab {

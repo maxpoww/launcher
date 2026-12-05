@@ -30,8 +30,8 @@ const BTN_TOP: f32 = 18.0;
 const BTN_RADIUS: f32 = 6.0;
 /// The buttons at rest: the panel a step toward the ink.
 const BTN_REST: f32 = 0.07;
-/// How fast it comes up.
-const RATE: f32 = 14.0;
+/// How fast it comes up (what arrives).
+const RATE: f32 = crate::tokens::TEMPO_STANDARD;
 
 /// What a key or a click did to the panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
