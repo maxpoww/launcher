@@ -18,6 +18,16 @@
 //! What the hand chose is kept an output (its node name) in
 //! `$XDG_STATE_HOME/waverunner/out-levels.json` and given back when it plays
 //! as one of two again; the graph is taken off when the two end.
+//!
+//! THE ECHO. PipeWire holds each of the two back by what the other says it
+//! takes (combine.latency-compensate), and a Bluetooth speaker says less than
+//! it takes: Max's JBL Clip 5 said 145 ms and took 98 ms more (measured with
+//! the microphone, a chirp through each: the screen came 98 and 112 ms early;
+//! with the JBL's `latencyOffsetNsec` at 98 ms: +7, +2, −2 ms). How much later
+//! than it says an output is, is kept an output in
+//! `$XDG_STATE_HOME/waverunner/out-delays.json` (node name → ms) and told to
+//! its node when it plays as one of two. Nothing writes that file yet but a
+//! hand: the measuring is not in the dock.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -146,6 +156,18 @@ pub(crate) fn save() {
     {
         tracing::warn!("out-boost: could not keep the levels in {}", path.display());
     }
+}
+
+/// How much later than it says this output is (ms), if that was measured.
+pub(crate) fn late_ms(name: &str) -> Option<u32> {
+    static LATE: std::sync::OnceLock<BTreeMap<String, u32>> = std::sync::OnceLock::new();
+    LATE.get_or_init(|| {
+        let path = file().with_file_name("out-delays.json");
+        std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    })
+    .get(name)
+    .copied()
+    .filter(|ms| *ms <= 1000)
 }
 
 #[cfg(test)]

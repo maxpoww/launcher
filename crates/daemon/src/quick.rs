@@ -909,6 +909,16 @@ impl App {
                     if !levels.is_empty() {
                         self.quick_send("out-levels", levels.join("\n"));
                     }
+                    // And each told how much later than it says it is, so
+                    // the two play together (the echo).
+                    let late: Vec<String> = outputs
+                        .iter()
+                        .filter(|o| o.name == a || o.name == b)
+                        .filter_map(|o| crate::out_boost::late_ms(&o.name).map(|ms| format!("{} {ms}", o.id)))
+                        .collect();
+                    if !late.is_empty() {
+                        self.quick_send("out-delays", late.join("\n"));
+                    }
                 }
             }
             QuickHit::BothStop(id) => {

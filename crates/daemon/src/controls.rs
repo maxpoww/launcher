@@ -3359,6 +3359,16 @@ pub(crate) fn apply(key: &str, value: &str, zone: &mut ZonePick) -> Applied {
             }
             crate::out_boost::save();
         }
+        // An output that is later than it says ("<id> <ms>", a line each):
+        // its node is told, and the other of the two is held back by it.
+        "out-delays" => {
+            for line in value.lines() {
+                let Some((id, ms)) = line.split_once(' ') else { continue };
+                let Ok(ms) = ms.parse::<u64>() else { continue };
+                let params = format!("{{ latencyOffsetNsec = {} }}", ms * 1_000_000);
+                run("pw-cli", &["set-param", id, "Props", &params]);
+            }
+        }
         // The two ended: neither keeps its gain past 100 % (ids, a line each).
         "out-boost-off" => {
             for id in value.lines() {
