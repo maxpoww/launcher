@@ -74,6 +74,9 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 md5 = { workspace = true }
 glyphon = { workspace = true }
 memmap2 = "0.9"
+# THE STANDARD (D2): the interface's letter is fontconfig's `sans-serif`, read
+# the way fontconfig reads it (already in the lock through fontdb).
+fontconfig-parser = { version = "0.5", default-features = false }
 libc = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

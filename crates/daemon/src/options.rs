@@ -43,7 +43,10 @@ const HIDE_GRACE: Duration = Duration::from_millis(500);
 /// notification OPTION ([`crate::notif`]) for its bell glyph.
 pub(crate) const NERD: &str = "JetBrainsMono Nerd Font Mono";
 /// Text (clock, window name) uses `None` → the default SansSerif, which is
-/// exactly the font the dock uses (fontconfig resolves it to DejaVu Sans).
+/// exactly the font the dock uses: THE STANDARD's interface letter
+/// ([`crate::tokens::FONT_FAMILY`], Inter) where it is installed, else the
+/// family fontconfig's `sans-serif` gives (DejaVu Sans on an older Golem) —
+/// chosen with the faces' index (`font_index::interface_sans`).
 pub(crate) const TEXT_FONT: Option<&str> = None;
 /// Colour emoji must be asked for BY NAME. The sans-serif fallback chain
 /// resolves the smiley block (U+1F600…) to **DejaVu Sans**, which carries

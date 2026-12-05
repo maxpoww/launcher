@@ -77,8 +77,9 @@ const LONG_RUN: Duration = Duration::from_secs(10);
 const PROGRAMS_FOR: Duration = Duration::from_secs(60);
 /// Words that take a command after them: what follows them is a program.
 const RUNNERS: &[&str] = &["sudo", "doas", "run0", "pkexec", "env", "nohup", "time", "watch", "exec", "command", "nice", "strace"];
-/// The terminal's words: the box's size for a line of them.
-pub(crate) const FONT_PX: f32 = 13.5;
+/// The terminal's words: the box's size for a line of them — THE STANDARD's
+/// `code` style (13, in the monospace; it was 13.5).
+pub(crate) const FONT_PX: f32 = crate::tokens::TYPE_BODY;
 pub(crate) const LINE_PX: f32 = 21.0;
 
 /// The server's settings: no status line (the box shows the tabs), tabs from
