@@ -885,10 +885,11 @@ const SEP_H: f32 = 9.0;
 const NOTE_H: f32 = 22.0;
 /// A row's band's corner; the panel's is the boxes' (`MenuPaint::radius`).
 const ROW_RADIUS: f32 = crate::tokens::RADIUS_CONTROL;
-/// Text: size, line, and where it starts (after the symbol).
-const FONT_PX: f32 = 12.5;
+/// Text: size, line, and where it starts (after the symbol). THE STANDARD
+/// D3: a menu's words are the body style, its notes the caption (the floor).
+const FONT_PX: f32 = crate::tokens::TYPE_BODY;
 const LINE_PX: f32 = 16.0;
-const NOTE_PX: f32 = 10.5;
+const NOTE_PX: f32 = crate::tokens::TYPE_CAPTION;
 const ICON: f32 = 14.0;
 const ICON_X: f32 = 10.0;
 const TEXT_X: f32 = ICON_X + ICON + 8.0;

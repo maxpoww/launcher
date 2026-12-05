@@ -52,7 +52,7 @@ pub(crate) const TEXT_FONT: Option<&str> = None;
 /// so 🎉 (absent from DejaVu) came out in colour while 😀 came out as a black
 /// ring (seen live, 2026-09-13). Naming the family skips the chain.
 pub(crate) const EMOJI_FONT: &str = "Noto Color Emoji";
-pub(crate) const FONT_PX: f32 = 17.0;
+pub(crate) const FONT_PX: f32 = crate::tokens::TYPE_TITLE;
 pub(crate) const LINE_PX: f32 = 20.0;
 
 /// Pure small-screen scale mapping for the topbar (pills, bar height, boxes):

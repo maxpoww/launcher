@@ -33,8 +33,9 @@ pub(crate) const GLYPH_EJECT: &str = "\u{f052}";
 
 /// How long a "Click again to …" waits for its second click.
 pub(crate) const ASK_FOR: Duration = Duration::from_secs(4);
-/// Its words' size, and the air at their ends.
-const ASK_PX: f32 = 14.0;
+/// Its words' size (THE STANDARD D3: the body style), and the air at
+/// their ends.
+const ASK_PX: f32 = crate::tokens::TYPE_BODY;
 const ASK_PAD: f32 = 16.0;
 
 /// A question asked IN PLACE before what cannot be undone (THE KIT: the
@@ -128,7 +129,7 @@ pub(crate) const NAME_AFTER: Duration = crate::tokens::DELAY_NAME;
 /// The name's pill: its height, its words' size, the air at their ends, and
 /// how far from its button.
 const NAME_H: f32 = 24.0;
-const NAME_PX: f32 = 12.0;
+const NAME_PX: f32 = crate::tokens::TYPE_LABEL;
 const NAME_PAD: f32 = 11.0;
 const NAME_GAP: f32 = 6.0;
 
@@ -244,7 +245,7 @@ impl crate::App {
 
 /// A section's heading: its words' size (at `tokens::ink_secondary`, never
 /// bold).
-pub(crate) const HEADING_PX: f32 = 12.5;
+pub(crate) const HEADING_PX: f32 = crate::tokens::TYPE_BODY;
 
 /// The accent (the palette's own), as sRGB fractions.
 pub(crate) fn accent() -> [f32; 4] {

@@ -4477,7 +4477,7 @@ impl Panel {
                         text: chip.text,
                         pos: (mx, my),
                         max_w: r.w * cs,
-                        font_px: 16.0 * s * cs,
+                        font_px: crate::tokens::TYPE_EMPHASIS * s * cs,
                         line_px: 20.0 * s * cs,
                         centered: true,
                         dim: false,

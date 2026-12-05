@@ -65,7 +65,7 @@ const FIELD_PAD: f32 = 12.0;
 const CARD_TILE: f32 = 56.0;
 const QR_SZ: f32 = 124.0;
 const QR_PAD: f32 = 8.0;
-const SMALL_PX: f32 = 14.0;
+const SMALL_PX: f32 = crate::tokens::TYPE_BODY;
 const SMALL_LINE: f32 = 17.0;
 const CODE_PX: f32 = 38.0;
 use crate::kit::{SWITCH_H, SWITCH_W};
@@ -686,7 +686,7 @@ fn item_zones(item: &Item, r: Rect, s: f32) -> Vec<(Hit, Rect)> {
             let h = CHOICE_PILL_H * s;
             opts.iter()
                 .map(|(hit, label, _)| {
-                    let w = est_w(label, 15.0 * s) + 22.0 * s;
+                    let w = est_w(label, crate::tokens::TYPE_EMPHASIS * s) + 22.0 * s;
                     let pill = Rect::new(x, r.y + (r.h - h) / 2.0, w, h);
                     x += w + 6.0 * s;
                     (hit.clone(), pill)
@@ -725,8 +725,8 @@ fn trail_w(trail: &Trail, s: f32) -> f32 {
         Trail::None => 0.0,
         Trail::Glyph(_) => 18.0 * s,
         Trail::Switch(_) => (SWITCH_W + 6.0) * s,
-        Trail::Text(t) => est_w(t, 15.0 * s) * 1.25 + 6.0 * s,
-        Trail::Battery(b) => est_w(&format!("{b}%"), 15.0 * s) + 4.0 * s,
+        Trail::Text(t) => est_w(t, crate::tokens::TYPE_EMPHASIS * s) * 1.25 + 6.0 * s,
+        Trail::Battery(b) => est_w(&format!("{b}%"), crate::tokens::TYPE_EMPHASIS * s) + 4.0 * s,
     }
 }
 
@@ -2793,13 +2793,13 @@ impl App {
                                 text_right = right - (SWITCH_W + 14.0) * s;
                             }
                             Trail::Text(t) => {
-                                let w = est_w(t, 15.0 * s) * 1.25 + 6.0 * s;
+                                let w = est_w(t, crate::tokens::TYPE_EMPHASIS * s) * 1.25 + 6.0 * s;
                                 pen.text(
                                     scene,
                                     t.clone(),
                                     (right - w, r.y + ROW_PAD_Y * s),
                                     w + 4.0,
-                                    (15.0 * s, LINE_PX * s),
+                                    (crate::tokens::TYPE_EMPHASIS * s, LINE_PX * s),
                                     col,
                                     false,
                                     None,
@@ -2808,13 +2808,13 @@ impl App {
                             }
                             Trail::Battery(b) => {
                                 let t = format!("{b}%");
-                                let w = est_w(&t, 15.0 * s) + 4.0 * s;
+                                let w = est_w(&t, crate::tokens::TYPE_EMPHASIS * s) + 4.0 * s;
                                 pen.text(
                                     scene,
                                     t,
                                     (right - w, r.y + ROW_PAD_Y * s),
                                     w + 4.0,
-                                    (15.0 * s, LINE_PX * s),
+                                    (crate::tokens::TYPE_EMPHASIS * s, LINE_PX * s),
                                     col,
                                     false,
                                     None,
@@ -3038,7 +3038,7 @@ impl App {
                     let knob = if *quiet { [ink[0], ink[1], ink[2], 0.6] } else { [ink[0], ink[1], ink[2], 0.95] };
                     pen.rect(scene, Rect::new(kx - k / 2.0, cy - k / 2.0, k, k), k / 2.0, knob, 0.0);
                     // The words at the right: the value, or a word that turns.
-                    let px = (15.0 * s, LINE_PX * s);
+                    let px = (crate::tokens::TYPE_EMPHASIS * s, LINE_PX * s);
                     let ty = wr.y + (wr.h - px.1) / 2.0;
                     if *word_hit != Hit::None {
                         let over_word = word_hit == hit;
@@ -3115,7 +3115,7 @@ impl App {
                             scene,
                             G_PENCIL,
                             (r.x + r.w - (ROW_PAD_X + 7.0) * s, r.y + r.h / 2.0),
-                            15.0 * s,
+                            crate::tokens::TYPE_EMPHASIS * s,
                             [ink[0], ink[1], ink[2], ink[3] * crate::tokens::ink_secondary()],
                         );
                     }
@@ -3170,7 +3170,7 @@ impl App {
                         }
                         if *on {
                             // (The kit: the word in use underlined in the accent.)
-                            let uw = (est_w(label, 15.0 * s) * 1.1).min(z.w - 8.0 * s);
+                            let uw = (est_w(label, crate::tokens::TYPE_EMPHASIS * s) * 1.1).min(z.w - 8.0 * s);
                             pen.rect(
                                 scene,
                                 Rect::new(z.x + (z.w - uw) / 2.0, z.y + z.h - 3.0 * s, uw, 1.5 * s),
@@ -3184,7 +3184,7 @@ impl App {
                             label.clone(),
                             (z.x + z.w / 2.0, z.y + (z.h - LINE_PX * s) / 2.0),
                             z.w,
-                            (15.0 * s, LINE_PX * s),
+                            (crate::tokens::TYPE_EMPHASIS * s, LINE_PX * s),
                             if *on {
                                 pen.hot
                             } else {
@@ -3225,7 +3225,7 @@ impl App {
                                 scene,
                                 G_PENCIL,
                                 (z.x + z.w / 2.0, z.y + z.h / 2.0),
-                                15.0 * s,
+                                crate::tokens::TYPE_EMPHASIS * s,
                                 if h == hit {
                                     pen.hot
                                 } else {
@@ -3498,7 +3498,7 @@ impl App {
                     glass: 0.0,
                     border: 0.0,
                 });
-                let px = 15.0 * s;
+                let px = crate::tokens::TYPE_EMPHASIS * s;
                 scene.labels.push(Label {
                     text: fit(text, fr.w - 2.0 * PILL_PAD_X, px),
                     pos: (fr.x + fr.w / 2.0, fr.y + (fr.h - LINE_PX * s) / 2.0),
