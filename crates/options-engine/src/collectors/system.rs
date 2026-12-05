@@ -69,6 +69,8 @@ impl Collector for SystemCollector {
             let mut gpu = super::gpu::GpuMeter::new();
             // "Draining" held steady across readings (`DrainHold`).
             let mut drain = DrainHold::default();
+            // …and a fall of the percentage while plugged in (`FallWatch`).
+            let mut fall = FallWatch::default();
             loop {
                 let cpu_now = read_cpu_times();
                 let cpu_usage_pct = match (prev_cpu, cpu_now) {
@@ -79,11 +81,15 @@ impl Collector for SystemCollector {
                     prev_cpu = Some(now);
                 }
                 let ram_usage_pct = read_ram_used_pct().unwrap_or(0.0);
-                let (battery_pct, is_charging, battery_draining) = match read_battery() {
-                    Some(g) => (Some(g.pct), g.charging, drain.see(g.draining, g.charging)),
-                    None => (None, false, drain.see(false, false)),
-                };
                 let on_ac = mains_online();
+                let (battery_pct, is_charging, battery_draining) = match read_battery() {
+                    Some(g) => {
+                        let flowing = drain.see(g.draining, g.charging);
+                        let falling = fall.see(Some(g.pct), on_ac, g.charging);
+                        (Some(g.pct), g.charging, flowing || falling)
+                    }
+                    None => (None, false, drain.see(false, false) || fall.see(None, on_ac, false)),
+                };
                 let metrics = SystemMetrics {
                     cpu_usage_pct,
                     ram_usage_pct,
@@ -546,6 +552,42 @@ impl DrainHold {
     }
 }
 
+/// Plugged in and the percentage still FALLING: draining, whatever the gauge's
+/// status or power figure says — firmware that reads "Not charging" while it
+/// runs down, a gauge with no power figure at all. The mark is the highest
+/// percentage seen since the supply came (or since the battery last charged);
+/// `FALL` points under it is a fall, and it holds until the battery charges,
+/// the supply goes, or the percentage climbs back. A dead battery held at 0 %
+/// cannot fall: it stays calm. Only at `BAND` or under, where it matters: a
+/// charge threshold (Lenovo's conservation mode) lets a battery on AC drift a
+/// point or two around 60–80 % with nothing running it down.
+#[derive(Debug, Default)]
+struct FallWatch {
+    peak: Option<u8>,
+}
+
+impl FallWatch {
+    /// Points under the mark that make a fall.
+    const FALL: u8 = 2;
+    /// The highest percentage a fall counts at.
+    const BAND: u8 = 15;
+
+    /// Take one reading; whether the battery is falling on a supply now.
+    fn see(&mut self, pct: Option<u8>, plugged: bool, charging: bool) -> bool {
+        match pct {
+            Some(p) if plugged && !charging => {
+                let peak = self.peak.map_or(p, |k| k.max(p));
+                self.peak = Some(peak);
+                p <= Self::BAND && p.saturating_add(Self::FALL) <= peak
+            }
+            _ => {
+                self.peak = None;
+                false
+            }
+        }
+    }
+}
+
 /// Whether a battery is truly running down: it says "Discharging" AND power
 /// is flowing out of it — `power_now` at least 1 W or `current_now` at least
 /// 100 mA (both microunits). With a supply online that means it is too weak to
@@ -556,6 +598,14 @@ impl DrainHold {
 fn draining_from(status: &str, power_uw: Option<u64>, current_ua: Option<u64>) -> bool {
     status.eq_ignore_ascii_case("Discharging")
         && (power_uw.is_some_and(|p| p >= 1_000_000) || current_ua.is_some_and(|c| c >= 100_000))
+}
+
+/// How much flows, whatever its sign: the ACPI battery reports `power_now` and
+/// `current_now` as sizes, other drivers (and the class's own rules) give the
+/// current flowing OUT as a negative number.
+fn read_flow(p: &std::path::Path, name: &str) -> Option<u64> {
+    let v: i64 = std::fs::read_to_string(p.join(name)).ok()?.trim().parse().ok()?;
+    Some(v.unsigned_abs())
 }
 
 /// One `power_supply` entry's gauge, if it is the machine's battery with a
@@ -609,7 +659,7 @@ fn battery_in(p: &std::path::Path) -> Option<Gauge> {
     Some(Gauge {
         pct,
         charging: charging_from_status(status),
-        draining: draining_from(status, read_u64("power_now"), read_u64("current_now")),
+        draining: draining_from(status, read_flow(p, "power_now"), read_flow(p, "current_now")),
     })
 }
 
@@ -803,6 +853,18 @@ mod battery_gauge_tests {
             ],
         );
         assert_eq!(battery_in(&b).map(|g| g.draining), Some(true));
+        // A driver that gives the current flowing out as a negative number.
+        let n = d.join("BAT0");
+        fake(
+            &n,
+            &[
+                ("type", "Battery\n"),
+                ("capacity", "5\n"),
+                ("status", "Discharging\n"),
+                ("current_now", "-1600000\n"),
+            ],
+        );
+        assert_eq!(battery_in(&n).map(|g| g.draining), Some(true));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -831,6 +893,31 @@ mod battery_gauge_tests {
             h.see(true, false);
         }
         assert!(!h.see(true, true), "charging ends it at once");
+    }
+
+    /// Plugged in, not charging, and the percentage two points under where it
+    /// stood: falling — on any gauge ("Not charging" while it runs down, no
+    /// power figure). It holds until the battery charges or the supply goes; a
+    /// dead battery at 0 % never falls.
+    #[test]
+    fn a_fall_on_a_supply_is_draining() {
+        let mut f = super::FallWatch::default();
+        assert!(!f.see(Some(12), true, false));
+        assert!(!f.see(Some(11), true, false), "one point is noise");
+        assert!(f.see(Some(10), true, false), "two points under the mark");
+        assert!(f.see(Some(9), true, false));
+        assert!(f.see(Some(10), true, false), "still under the mark");
+        assert!(!f.see(Some(10), true, true), "charging ends it");
+        assert!(!f.see(Some(10), true, false), "a new mark");
+        assert!(!f.see(Some(9), false, false), "unplugged: not this rule's");
+        let mut dead = super::FallWatch::default();
+        for _ in 0..50 {
+            assert!(!dead.see(Some(0), true, false), "a dead battery at 0 % never falls");
+        }
+        assert!(!dead.see(None, true, false));
+        let mut held = super::FallWatch::default();
+        assert!(!held.see(Some(80), true, false));
+        assert!(!held.see(Some(77), true, false), "a charge threshold's drift, high up");
     }
 
     /// A mouse's battery (Logitech's hidpp, `scope` Device) is never the

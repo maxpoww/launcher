@@ -246,10 +246,14 @@ impl App {
 
         // One notification on entering the ladder (not on every state walk).
         if prev == BatteryAlarm::None && alarm >= BatteryAlarm::Low {
-            info!("battery: {pct}% discharging — notifying");
             // Plugged in and still running down: say the charger is the
             // matter, or "plug in" reads as nonsense to someone who is.
-            let words = if ctx.metrics.on_ac {
+            let weak = ctx.metrics.on_ac;
+            info!(
+                "battery: {pct}% discharging — notifying{}",
+                if weak { " (the charger is not keeping up)" } else { "" }
+            );
+            let words = if weak {
                 crate::i18n::tr("Battery at {pct}% — the charger is not keeping up.")
             } else {
                 crate::i18n::tr("Battery at {pct}% — plug in soon.")
