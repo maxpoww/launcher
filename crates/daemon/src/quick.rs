@@ -385,10 +385,13 @@ impl App {
         self.gear.quick.align = Some(Align::Listening);
         self.desktop_off_loop(
             move || {
-                use crate::out_align::{measure, Side};
-                measure(&Side { id: a_id, muted: a_muted }, &Side { id: b_id, muted: b_muted })
+                use crate::out_align::{measure, told_ms, Side};
+                let heard = measure(&Side { id: a_id, muted: a_muted }, &Side { id: b_id, muted: b_muted });
+                // (What each is told NOW, from its node: WirePlumber gives a
+                // Bluetooth output's back by itself.)
+                (heard, (told_ms(a_id), told_ms(b_id)))
             },
-            move |app, heard| {
+            move |app, (heard, was)| {
                 // (The pair ended meanwhile: nothing to say, nothing to keep.)
                 if app.gear.quick.align != Some(Align::Listening) {
                     return;
@@ -398,7 +401,6 @@ impl App {
                     // (A Bluetooth speaker wanders some ms by itself.)
                     crate::out_align::Heard::Apart(ms) if ms.abs() < ALIGNED_MS => Align::Already,
                     crate::out_align::Heard::Apart(ms) => {
-                        let was = (crate::out_boost::late_ms(&a).unwrap_or(0), crate::out_boost::late_ms(&b).unwrap_or(0));
                         let now = crate::out_align::settle(was.0, was.1, ms);
                         info!("quick settings: the second plays {ms:.0} ms after the first; told {was:?} → {now:?}");
                         crate::out_boost::note_late(&a, now.0);
