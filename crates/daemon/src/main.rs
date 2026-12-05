@@ -119,6 +119,7 @@ mod font_index;
 mod fractional;
 mod gear;
 mod kit;
+mod out_boost;
 mod quick;
 mod sound_names;
 mod gear_pages;
@@ -5038,6 +5039,7 @@ impl App {
         self.lock_pills_tick();
         // What changed, said by the gear (`moments.rs`).
         self.moments_observe();
+        self.quick_both_observe();
         if printing_changed {
             self.printers_page_follow();
         }
