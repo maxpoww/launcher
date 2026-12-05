@@ -461,9 +461,9 @@ fn audit_shell(a: &mut Audit, choice: &ColorChoice, shell: &Theme, apps: &Theme,
         let seen = crate::options::seen_through(f4, al, worst);
         let (w, g) = layer(fill, al, ink_on, 1.0, behind);
         a.check("Shell · dock (Dark, a palette)", &format!("open box: names, over {bn}"), w, g, TEXT);
-        let t = crate::content::faded_on(ink4, seen, crate::content::TITLE_ALPHA, LARGE);
+        let t = crate::content::faded_on(ink4, seen, crate::content::title_alpha(), TEXT);
         let (w, g) = layer(fill, al, [t[0], t[1], t[2]], 1.0, behind);
-        a.check("Shell · dock (Dark, a palette)", &format!("open box: section titles, over {bn}"), w, g, LARGE);
+        a.check("Shell · dock (Dark, a palette)", &format!("open box: section titles, over {bn}"), w, g, TEXT);
         let t = crate::content::faded_on(ink4, seen, 0.45, TEXT);
         let (w, g) = layer(fill, al, [t[0], t[1], t[2]], 1.0, behind);
         a.check("Shell · dock (Dark, a palette)", &format!("open box: placeholder, empty states, over {bn}"), w, g, TEXT);
@@ -513,9 +513,9 @@ fn audit_screen_glass(a: &mut Audit) {
         let seen = crate::options::seen_through(d4, al, worst);
         let (w, g) = layer(dfill, al, dink, 1.0, *b);
         a.check("Shell · Light look (reads the screen)", "open dock: names", w, g, TEXT);
-        let t = crate::content::faded_on(dink4, seen, crate::content::TITLE_ALPHA, LARGE);
+        let t = crate::content::faded_on(dink4, seen, crate::content::title_alpha(), TEXT);
         let (w, g) = layer(dfill, al, [t[0], t[1], t[2]], 1.0, *b);
-        a.check("Shell · Light look (reads the screen)", "open dock: section titles", w, g, LARGE);
+        a.check("Shell · Light look (reads the screen)", "open dock: section titles", w, g, TEXT);
         let t = crate::content::faded_on(dink4, seen, 0.45, TEXT);
         let (w, g) = layer(dfill, al, [t[0], t[1], t[2]], 1.0, *b);
         a.check("Shell · Light look (reads the screen)", "open dock: placeholder, empty states", w, g, TEXT);
