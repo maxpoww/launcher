@@ -17,6 +17,13 @@
 //! many ms later than it says it is) and to the nodes (`latencyOffsetNsec`):
 //! PipeWire then holds the earlier one back by that much more.
 //!
+//! WHAT A NODE IS TOLD NOW is read from the node ([`told_ms`]), never from
+//! what was kept: WirePlumber keeps a Bluetooth output's offset itself and
+//! gives it back at the next connection — and the JBL, connected anew, was
+//! NOT late any more (98 ms kept, 0 true: the kept number made a 93 ms echo
+//! of its own, which this found and took off). A Bluetooth speaker's hidden
+//! delay is the connection's, not the device's: Align is for when it is heard.
+//!
 //! Measured by hand first (scratchpad echo/measure.sh, the screen and the
 //! JBL): 98 and 112 ms apart before, +7, +2, −2 ms after.
 
@@ -247,7 +254,21 @@ pub(crate) fn measure(a: &Side, b: &Side) -> Heard {
     verdict
 }
 
-/// The two outputs' kept delays after `apart` was heard (the second this
+/// How many ms later than it says a node is told to be now
+/// (`latencyOffsetNsec`, as the node has it).
+pub(crate) fn told_ms(id: u32) -> u32 {
+    let Ok(out) = Command::new("pw-dump").arg(id.to_string()).stderr(Stdio::null()).output() else { return 0 };
+    told_in(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn told_in(dump: &str) -> u32 {
+    let Some(at) = dump.find("\"latencyOffsetNsec\":") else { return 0 };
+    let rest = dump[at + 20..].trim_start();
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '-').collect();
+    digits.parse::<i64>().map_or(0, |ns| (ns / 1_000_000).clamp(0, 1000) as u32)
+}
+
+/// The two outputs' delays after `apart` was heard (the second this
 /// many ms after the first): the later one is told later by that much —
 /// first by taking it off what the other was told, so neither number grows
 /// for nothing.
@@ -312,6 +333,13 @@ mod tests {
         assert_eq!(settle(98, 0, 30.0), (68, 0));
         assert_eq!(settle(20, 0, 30.0), (0, 10));
         assert_eq!(settle(0, 98, -120.0), (22, 0));
+    }
+
+    #[test]
+    fn what_a_node_is_told_is_read_from_its_dump() {
+        assert_eq!(told_in("{ \"id\": \"latencyOffsetNsec\", }, { \"latencyOffsetNsec\": 98000000\n }"), 98);
+        assert_eq!(told_in("{ \"latencyOffsetNsec\": 0 }"), 0);
+        assert_eq!(told_in("{}"), 0);
     }
 
     #[test]
