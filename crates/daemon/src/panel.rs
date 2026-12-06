@@ -394,10 +394,8 @@ pub(crate) const LAYER_SCALE: [f32; 3] = [1.53, 1.0, 0.8];
 /// one (black wash, which reads stronger at equal alpha).
 pub(crate) const LAYER_WASH_DARK: [f32; 3] = [0.19, 0.10, 0.055];
 pub(crate) const LAYER_WASH_BRIGHT: [f32; 3] = [0.16, 0.085, 0.045];
-/// The OPTIONS hover wash, the same on every layer: the bar's pill's
-/// resting plate (.11 / .10) with THE STANDARD's hover veil on top (D11).
-pub(crate) const HOVER_WASH_DARK: f32 = 0.11 + crate::tokens::STATE_HOVER;
-pub(crate) const HOVER_WASH_BRIGHT: f32 = 0.10 + crate::tokens::STATE_HOVER;
+// (Under the pointer, every layer is its own rest + THE STANDARD's hover veil,
+// `tokens::STATE_HOVER` — D11; a rowless place has no rest: the veil alone.)
 /// Ink strength per layer.
 pub(crate) const LAYER_INK: [f32; 3] = [1.0, 0.84, 0.62];
 /// Soft glow per layer: (blur px, alpha). The far layer has none.
@@ -4106,7 +4104,6 @@ impl Panel {
                 }
             }
             let layer_wash = if paint.bright { LAYER_WASH_BRIGHT } else { LAYER_WASH_DARK };
-            let hover_a = if paint.bright { HOVER_WASH_BRIGHT } else { HOVER_WASH_DARK };
             let line = 20.0 * s;
             // A PICTURE: its preview in a still frame — a wash until the
             // picture is in, and ONE ring where the cursor is (never a second
@@ -4445,7 +4442,7 @@ impl Panel {
                 }
                 // The "+" tile after the palettes: make one's own.
                 if chip.palette && chip.text == "+" {
-                    rect(out, r.x, r.y, r.w, r.h, TILE_RADIUS * s, crate::options::wash(!paint.bright, if keyed { hover_a } else { layer_wash[1] }));
+                    rect(out, r.x, r.y, r.w, r.h, TILE_RADIUS * s, crate::options::wash(!paint.bright, layer_wash[1] + if keyed { crate::tokens::STATE_HOVER } else { 0.0 }));
                     text(out, "+".to_owned(), r.x + r.w / 2.0, r.y + (r.h - 30.0 * s) / 2.0, 26.0, 30.0, 0.9);
                     continue;
                 }
@@ -4542,7 +4539,7 @@ impl Panel {
                             let w = crate::kit::accent_on(dark);
                             label_in(out, chip.text, r.x + r.w / 2.0, r.y + (r.h - line) / 2.0, r.w, 14.0, [w[0], w[1], w[2], ca]);
                         } else {
-                            rect(out, r.x, r.y, r.w, r.h, r.h / 2.0, crate::options::wash(!paint.bright, if keyed { hover_a } else { 0.08 }));
+                            rect(out, r.x, r.y, r.w, r.h, r.h / 2.0, crate::options::wash(!paint.bright, 0.08 + if keyed { crate::tokens::STATE_HOVER } else { 0.0 }));
                             label_in(out, chip.text, r.x + r.w / 2.0, r.y + (r.h - line) / 2.0, r.w, 14.0, ink_c(if chip.on || keyed { 1.0 } else { 0.85 }));
                         }
                     }
@@ -4641,7 +4638,6 @@ impl Panel {
             for (cap, cy) in &l.captions {
                 text(&mut inside, cap.clone(), cx, top + cy, 17.0, 21.0, 0.62);
             }
-            let hover_a = if paint.bright { HOVER_WASH_BRIGHT } else { HOVER_WASH_DARK };
             for row in &l.rows {
                 let (rx, ry, rw, rh) = (l.row_x, top + row.y, l.row_w, l.row_h);
                 if ry + rh < l.list.y || ry > l.list.y + l.list.h {
@@ -4654,7 +4650,7 @@ impl Panel {
                 // (Quiet, 2026-10-16: a program is its words and its switch;
                 // the wash under the pointer only — the switch says on.)
                 if hot {
-                    rect(&mut inside, rx, ry, rw, rh, rh / 2.0, wash(hover_a));
+                    rect(&mut inside, rx, ry, rw, rh, rh / 2.0, wash(crate::tokens::STATE_HOVER));
                 }
                 // The name, then what it is (or what will happen to it).
                 let left = |t: String, x: f32, px: f32, a: f32, max: f32| {

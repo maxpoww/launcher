@@ -3898,12 +3898,10 @@ pub fn scene(
         // (settles in, lifts 7%, the OPTIONS hover wash).
         let sp = search_pill;
         let bright = dock_ink[0] + dock_ink[1] + dock_ink[2] < 1.5;
-        use crate::panel::{HOVER_WASH_BRIGHT, HOVER_WASH_DARK, LAYER_GLOW, LAYER_INK, LAYER_WASH_BRIGHT, LAYER_WASH_DARK, LIFT};
-        let (rest_a, hover_a) = if bright {
-            (LAYER_WASH_BRIGHT[1], HOVER_WASH_BRIGHT)
-        } else {
-            (LAYER_WASH_DARK[1], HOVER_WASH_DARK)
-        };
+        use crate::panel::{LAYER_GLOW, LAYER_INK, LAYER_WASH_BRIGHT, LAYER_WASH_DARK, LIFT};
+        // THE STANDARD (D11): under the pointer = the rest plate + the ink veil.
+        let rest_a = if bright { LAYER_WASH_BRIGHT[1] } else { LAYER_WASH_DARK[1] };
+        let hover_a = rest_a + crate::tokens::STATE_HOVER;
         let box_color = crate::options::wash(!bright, lerp(rest_a, hover_a, sp.lift));
         let font = crate::options::FONT_PX * sp.scale;
         let line = crate::options::LINE_PX * sp.scale;
@@ -4909,15 +4907,12 @@ pub fn scene(
                 clip: Some(reveal_rect),
             });
         }
-        use crate::panel::{
-            HOVER_WASH_BRIGHT, HOVER_WASH_DARK, LAYER_GLOW, LAYER_INK, LAYER_SCALE, LAYER_WASH_BRIGHT, LAYER_WASH_DARK, LIFT,
-        };
+        use crate::panel::{LAYER_GLOW, LAYER_INK, LAYER_SCALE, LAYER_WASH_BRIGHT, LAYER_WASH_DARK, LIFT};
         let bright = dock_ink[0] + dock_ink[1] + dock_ink[2] < 1.5;
-        let (rest_a, hover_a) = if bright {
-            (LAYER_WASH_BRIGHT[0], HOVER_WASH_BRIGHT)
-        } else {
-            (LAYER_WASH_DARK[0], HOVER_WASH_DARK)
-        };
+        // THE STANDARD (D11): each layer's own rest + the ink veil (a shared
+        // hover alpha left the nearest layer, already at .19, with no hover).
+        let rest_a = if bright { LAYER_WASH_BRIGHT[0] } else { LAYER_WASH_DARK[0] };
+        let hover_a = rest_a + crate::tokens::STATE_HOVER;
         let sc = search_pill.scale;
         let near = LAYER_SCALE[0];
         let (font, line) = (crate::options::FONT_PX * sc * near, crate::options::LINE_PX * sc * near);

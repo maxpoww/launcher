@@ -2270,7 +2270,7 @@ impl App {
                 win,
                 &glyph("keyboard"),
                 square(mid(r), PILL_ICON),
-                a(mix(fill, ink, 0.55), 1.0),
+                a(mix(fill, ink, crate::tokens::INK_SECONDARY), 1.0), // THE STANDARD (D5)
             );
             hits.pill_btns.push((r, PillAct::Keys));
         }
@@ -2343,7 +2343,7 @@ impl App {
                         win,
                         &glyph(icon),
                         icon_at,
-                        a(mix(fill, ink, 0.55), k),
+                        a(mix(fill, ink, crate::tokens::INK_SECONDARY), k),
                     );
                     if !label.is_empty() {
                         g.labels.push(Label {

@@ -84,7 +84,7 @@ const CAP_GAP: f32 = 8.0;
 const CAP_COL: f32 = 104.0;
 /// A cap's fill: the panel a step toward the ink; a heading's ink.
 const CAP_FILL: f32 = 0.09;
-const HEAD_INK: f32 = 0.55;
+const HEAD_INK: f32 = crate::tokens::INK_SECONDARY; // THE STANDARD (D5): quiet words at 60 %
 /// How fast it comes up (what arrives).
 const RATE: f32 = crate::tokens::TEMPO_STANDARD;
 

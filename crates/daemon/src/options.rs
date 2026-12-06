@@ -49,6 +49,19 @@ pub(crate) const NERD: &str = "JetBrainsMono Nerd Font Mono";
 /// family fontconfig's `sans-serif` gives (DejaVu Sans on an older Golem) —
 /// chosen with the faces' index (`font_index::interface_sans`).
 pub(crate) const TEXT_FONT: Option<&str> = None;
+
+/// THE STANDARD (D2: "numbers that change in place keep one width, so they do
+/// not dance"): the interface letter's digits are proportional (Inter), and
+/// the text engine offers no tabular figures, so a reading is MEASURED as if
+/// every digit were a 0 — its pill keeps one width while the digits change.
+/// (DejaVu, before, had fixed-width digits of its own.)
+pub(crate) fn tabular(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.bytes().any(|b| b.is_ascii_digit()) {
+        std::borrow::Cow::Owned(s.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect())
+    } else {
+        std::borrow::Cow::Borrowed(s)
+    }
+}
 /// Colour emoji must be asked for BY NAME. The sans-serif fallback chain
 /// resolves the smiley block (U+1F600…) to **DejaVu Sans**, which carries
 /// monochrome outlines for it and wins before the colour font is ever reached —
@@ -2969,6 +2982,8 @@ impl App {
 
     /// Re-measure the clock + window-title text widths (proportional font, so
     /// widths must be measured, not estimated). Cheap; only on data change.
+    /// The readings that change in place (the clock, the track's time, the
+    /// volume) are measured [`tabular`]ly, so their pills keep one width.
     pub(crate) fn measure_options_text(&mut self) {
         crate::perf::mark("bar text");
         let clock = self.options_clock.clone();
@@ -2990,7 +3005,7 @@ impl App {
         let Some(r) = self.options_renderer.as_mut() else {
             return;
         };
-        let cw = r.measure_text(&clock, font_px, TEXT_FONT);
+        let cw = r.measure_text(&tabular(&clock), font_px, TEXT_FONT);
         let dw = r.measure_text(&date, font_px, TEXT_FONT);
         let mut tw = title
             .as_deref()
@@ -3030,14 +3045,14 @@ impl App {
         self.cava_vol_w = if vol_text.is_empty() {
             0.0
         } else {
-            r.measure_text(&vol_text, font_px, TEXT_FONT)
+            r.measure_text(&tabular(&vol_text), font_px, TEXT_FONT)
         };
         self.cava_now_measured = now_text;
         self.cava_out_measured = out_text;
         self.cava_time_w = if time_text.is_empty() {
             0.0
         } else {
-            r.measure_text(&time_text, font_px, TEXT_FONT)
+            r.measure_text(&tabular(&time_text), font_px, TEXT_FONT)
         };
         self.cava_vol_measured = vol_text;
         self.cava_time_measured = time_text;
@@ -8181,6 +8196,13 @@ pub(crate) fn toned_fill(back: [f32; 4]) -> [f32; 4] {
 mod tests {
     use super::*;
     use options_engine::AffordanceAction;
+
+    #[test]
+    fn readings_are_measured_with_one_digit_width() {
+        assert_eq!(super::tabular("20:41"), "00:00");
+        assert_eq!(super::tabular("Volume 45%"), "Volume 00%");
+        assert!(matches!(super::tabular("Carpeta"), std::borrow::Cow::Borrowed("Carpeta")));
+    }
 
     /// Every box grows to `BOX_DRAWER_H` times the scale from the pill's top;
     /// the surface must hold it whole — buttons and corners — at every bar

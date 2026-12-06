@@ -1877,11 +1877,15 @@ impl Menu {
                     let red = paint.danger();
                     let base = if *danger { red } else { paint.ink };
                     if self.hover == Some(i) && !off {
-                        let fill = if *danger {
-                            paint.hover(paint.ink, HOVER_RED.0, HOVER_RED.1, base)
-                        } else {
-                            paint.hover(paint.ink, HOVER.0, HOVER.1, base)
+                        // THE STANDARD (D11): while the button is down on the
+                        // row, the veil is the pressed one (the ink at 12 %).
+                        let held = self.pressed == Some(i);
+                        let (kl, kd) = match (held, *danger) {
+                            (true, _) => (crate::tokens::STATE_PRESSED, crate::tokens::STATE_PRESSED),
+                            (false, true) => HOVER_RED,
+                            (false, false) => HOVER,
                         };
+                        let fill = paint.hover(paint.ink, kl, kd, base);
                         grid.rects.push(RectInst {
                             rect,
                             radius: ROW_RADIUS * s,
