@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import make_filter as mf  # noqa: E402
 
 D = dict(sheet="EDBC78", ink="1C140D", sat="0.06", contrast="1.40", tooth="0.06", mottle="0.07", mscale="46",
-         tint="0", fiber="0", spread="0", lamp="0", nits="0")
+         tint="0", fiber="0", spread="0", lamp="0", nits="0", invert="0")
 
 
 def s2l(c):
@@ -41,7 +41,7 @@ const vec3 SHEET = vec3({lin(p['sheet'])});   // #{p['sheet']}
 const float SATURATION = {f(p['sat']):.4f};
 const float CONTRAST = {f(p['contrast']):.4f};
 const float TOOTH = {f(p['tooth']):.4f}, MOTTLE = {f(p['mottle']):.4f}, MSCALE = {f(p['mscale']):.2f};
-const float TINT = {f(p['tint']):.4f}, FIBER = {f(p['fiber']):.4f}, LAMP = {f(p['lamp']):.4f};
+const float TINT = {f(p['tint']):.4f}, FIBER = {f(p['fiber']):.4f}, LAMP = {f(p['lamp']):.4f}, INVERT = {f(p['invert']):.1f};
 float pxPerMm(int id) {{
 {density}
     return 6.4;
@@ -66,6 +66,13 @@ vec3 filterLinear(vec3 c, vec2 pxRaw) {{
     // (tuned on the TCL, 6.4 px/mm; the laptop's 9.4 px/mm gets the same sizes).
     vec2 px = pxRaw * (6.4 / pxPerMm(wl_output));
     float y = dot(c, LUMA);
+    if (INVERT > 0.5) {{
+        // Dark interfaces as paper: lightness turned over in the eye's steps.
+        float yi = (1.0 - sqrt(clamp(y, 0.0, 1.0)));
+        yi *= yi;
+        c = y > 1e-4 ? c * (yi / y) : vec3(yi);
+        y = yi;
+    }}
     vec3 muted = mix(vec3(y), c, SATURATION);
     // The S in the eye's steps: square root and square (gamma 2.0), no pow.
     vec3 steps = sqrt(clamp(muted, 0.0, 1.0));

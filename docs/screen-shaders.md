@@ -192,6 +192,14 @@ Lab additions on top of v13, kept in **v15** (Max's colours untouched):
 | texture in millimetres | per-screen px/mm | the laptop (9.4 px/mm) got a finer grain than the TCL (6.4 px/mm) |
 | cheap noise | warped sines, int hash, sqrt curve, 4 reads | §4 |
 
+Dark interfaces (Max's terminal is dark): normal Paper makes them a dark sepia
+"night page" with amber letters. With `invert=1` (lightness turned over in the eye's
+steps) the same terminal became a light amber sheet with dark brown letters: the
+most paper-like picture of the whole night, photographed on the TCL, but it turns
+photos and video into negatives. The right route is Paper mode switching Standard
+to its light look (the terminal and every app that follows the palette flip, and
+pictures stay pictures); inversion only as an explicit choice.
+
 Tried and left out: a lamp falloff toward the corners (on a mini-LED it reads as
 uneven backlight); fibres (invisible at 0.16 mm pixels, and they cost);
 two-octave value noise (cost). Known limits: a dark interface becomes dark paper
@@ -260,7 +268,7 @@ The laptop's webcam pointed at the TCL turns "judge by eye" into numbers.
 - `tools/screen-filters/make_filter.py`: the frame (HDR/SDR per screen, PQ,
   matrices, dither) + `bw` and the first `paper`.
 - `tools/screen-filters/make_paper.py`: Paper with every knob (`sheet ink sat contrast
-  tooth mottle mscale tint fiber spread lamp nits`); v15 =
+  tooth mottle mscale tint fiber spread lamp nits invert`); v15 =
   `make_paper.py out.frag spread=0.35 tint=0.45 nits=420`.
 - `tools/screen-filters/preview.py`: CPU twin of the early paper/bw (SDR path).
 - `tools/screen-filters/lab/`: the camera lab (§6) and the cost meter (§4).
