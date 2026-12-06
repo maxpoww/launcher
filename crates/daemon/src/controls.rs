@@ -2370,6 +2370,9 @@ pub(crate) fn poster(path: &str) -> Option<String> {
 /// Hand a still to the picture program: `fade` with its second-long fade,
 /// else at once.
 fn show_still(tool: &str, path: &str, fade: bool) -> bool {
+    if !picture_daemon_up(tool) {
+        return false;
+    }
     let mut cmd = Command::new(tool);
     cmd.args(["img", path, "--transition-type"]);
     if fade {
@@ -2379,6 +2382,49 @@ fn show_still(tool: &str, path: &str, fade: bool) -> bool {
     }
     finish_within(cmd, false, WALLPAPER_PATIENCE).is_some()
 }
+
+/// Whether the picture program's daemon answers — started again first when
+/// it does not. Golem's autostart starts it once, and nothing brought it back
+/// when it went: Max's three screens, 2026-12-05 — a TV coming and going for
+/// three minutes ended it, and every picture after that "could not be put
+/// up" (and a failed one ended the video playing over it). Started as the
+/// autostart starts it, by the compositor: its child, not the dock's, so a
+/// dock restarted never takes it along.
+fn picture_daemon_up(tool: &str) -> bool {
+    let answers = || {
+        let mut q = Command::new(tool);
+        q.arg("query");
+        finish_within(q, false, DAEMON_ASKED).is_some()
+    };
+    let answers_within = |patience: std::time::Duration| {
+        let start = std::time::Instant::now();
+        while start.elapsed() < patience {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            if answers() {
+                return true;
+            }
+        }
+        false
+    };
+    // (At login the autostart's own may be on its way: never a second one.)
+    if answers() || answers_within(DAEMON_GRACE) {
+        return true;
+    }
+    warn!("controls: the picture program ({tool}) was not running; started again");
+    crate::hypr::dispatch(&format!("hl.dsp.exec_cmd(\"prlimit --core=1 {tool}-daemon --no-cache\")"));
+    if answers_within(DAEMON_PATIENCE) {
+        return true;
+    }
+    warn!("controls: the picture program ({tool}) did not come back");
+    false
+}
+
+/// How long the picture program is given to answer a question, and to come
+/// back when it was started again (`picture_daemon_up`).
+const DAEMON_ASKED: std::time::Duration = std::time::Duration::from_secs(2);
+const DAEMON_PATIENCE: std::time::Duration = std::time::Duration::from_secs(4);
+/// How long one that does not answer is waited for before another is started.
+const DAEMON_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Put the wallpaper at `path` on the desktop. A still goes through the
 /// picture program (`fade`: with its second-long fade). What MOVES — a
@@ -2453,9 +2499,12 @@ fn show_wallpaper(path: &str, fade: bool) -> bool {
         return false;
     };
     // Under a player the still is laid unseen (no fade to see), and shows
-    // when the player goes.
+    // when the player goes — only once it is there: a still that could not be
+    // put up leaves the player playing (it had ended a video for nothing).
     let shown = show_still(tool, path, fade && old.is_empty());
-    end_players(&old);
+    if shown {
+        end_players(&old);
+    }
     shown
 }
 
@@ -3646,8 +3695,15 @@ fn set_charge_limit(on: bool) {
 /// told (Max's TV stayed a plain colour, 2026-10-21). The same picture on
 /// every screen, without a fade, once the program has the new one.
 pub(crate) fn reassert_wallpaper() {
-    let spawned = std::thread::Builder::new().name("wallpaper-screens".into()).spawn(|| {
-        std::thread::sleep(std::time::Duration::from_secs(1));
+    // (Screens that come and go — a TV with no picture went a dozen times in
+    // three minutes — ask once, after they rest: only the newest ask runs.)
+    static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mine = ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    let spawned = std::thread::Builder::new().name("wallpaper-screens".into()).spawn(move || {
+        std::thread::sleep(SCREENS_REST);
+        if ASKED.load(std::sync::atomic::Ordering::SeqCst) != mine {
+            return;
+        }
         let s = GolemSettings::load();
         let Some(picture) = crate::wall_follow::login_picture().or(s.wallpaper) else {
             return;
@@ -3667,6 +3723,10 @@ pub(crate) fn reassert_wallpaper() {
         warn!("controls: could not put the wallpaper on the new screen: {e}");
     }
 }
+
+/// How long the screens must rest before a new one gets the wallpaper
+/// (`reassert_wallpaper`).
+const SCREENS_REST: std::time::Duration = std::time::Duration::from_secs(2);
 
 pub(crate) fn reassert() {
     // (The mice plugged in now get the mouse's speed too, 2026-11-09.)
