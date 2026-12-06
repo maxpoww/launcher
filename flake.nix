@@ -250,7 +250,10 @@
           src = ./.;
           cargoLock.lockFile = ./Cargo.lock;
 
-          buildInputs = with pkgs; [ wayland libxkbcommon vulkan-loader ];
+          # sqlite: from NixOS 26.11 the cargo hook sets
+          # LIBSQLITE3_SYS_USE_PKG_CONFIG=1, so rusqlite links the system's
+          # library instead of its bundled copy (the link failed without it).
+          buildInputs = with pkgs; [ wayland libxkbcommon vulkan-loader sqlite ];
           nativeBuildInputs = with pkgs; [ pkg-config makeWrapper ];
 
           cargoBuildFlags = [ "-p" "waverunner-daemon" ];
