@@ -89,17 +89,22 @@ filter sensibly (paper adds what is above 1 back after its mapping).
 
 ## 3. Interactions found (traps)
 
-- **Night light does nothing under a filter on HDR screens.** Golem's HDR patch
-  draws the night light (hyprsunset's CTM) in the final pass, which the screen
-  shader replaces: measured, 4000 K and identity gave the same filtered picture.
-  On SDR screens the night light is the hardware CTM and does apply, after the
-  filter. So today the same filter + night light looks different on SDR and HDR.
-  Max tuned Paper v1–v13 believing the night light was on; it was not, under the
-  filter. Fix before shipping: either the generator multiplies the night light's
-  white point in (the dock knows the temperature), or (better) a Golem Hyprland
-  patch runs the screen shader **in SDR space, before the HDR conversion**: filters
-  then only ever see sRGB, the PQ maths and its cost go, and the night light
-  applies after the filter on every screen.
+- **The night light reaches a filter on HDR screens, BEFORE it** (corrected
+  2026-12-06 after reading the source; the lab's first reading, "it does nothing",
+  was wrong). With a screen shader on an HDR screen Hyprland draws two passes
+  (`OpenGL.cpp`, `NEEDS_CM && HAS_FINAL_SHADER`): the colour conversion into the
+  screen's PQ space, where Golem's `hyprland-hdr-default.patch` (`golemFinalMatrix`)
+  scales the light by hyprsunset's values to the power 2.2, and then the shader on
+  that. A filter that keeps only lightness (Paper, Black and white) erases the
+  warmth and keeps the darkening: Paper was up to 31% darker at the warmest night
+  light, and a compensation that multiplied the night light in gave it twice. So
+  the dock's shaders take it out first (`nl`, `filters::night_light`): Paper keeps
+  its own warmth whatever the night light; Black and white puts it back once, as
+  the warm grey an SDR screen shows. On SDR screens the night light is the
+  hardware's matrix, after the shader, so it still warms Paper there. ⚠ Never set
+  hyprsunset from a lab script to force a repaint: the dock owns the night light,
+  re-sends only warm values, and a stray 4000 K stayed on all day once (the dock's
+  state said 6500). A new path for the shader is the repaint.
 - **Local dimming (mini-LED, the TCL):** the panel dims zones around dark content.
   A white next to a big black box measures far darker than a white field.
   It is content-adaptive: a filter that darkens the picture changes it too.
