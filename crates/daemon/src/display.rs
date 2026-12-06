@@ -1210,6 +1210,9 @@ pub(crate) fn apply_mirroring(choices: &[(String, DisplayChoice)], of: &str) -> 
     if !ok {
         warn!("display: the compositor refused {lua}");
     }
+    if ok {
+        crate::filters::assert_soon();
+    }
     ok
 }
 
@@ -1256,6 +1259,9 @@ fn apply(selector: &str, choice: &DisplayChoice) -> bool {
             let ok = hypr::eval_ok(&rule);
             if !ok {
                 warn!("display: the compositor refused {rule}");
+            } else {
+                // (Its HDR, white or size may have changed: `filters.rs`.)
+                crate::filters::assert_soon();
             }
             ok
         }
@@ -1285,6 +1291,11 @@ pub(crate) fn apply_all(choices: &[(String, DisplayChoice)]) -> bool {
     let ok = !lua.is_empty() && hypr::eval_ok(&lua);
     if !ok {
         warn!("display: the compositor refused {lua}");
+    }
+    // (A screen's HDR, white or size may have changed: the filters are written
+    // for each screen's facts — `filters.rs`.)
+    if ok {
+        crate::filters::assert_soon();
     }
     ok
 }

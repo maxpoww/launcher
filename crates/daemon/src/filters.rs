@@ -18,8 +18,9 @@
 //! WHO KEEPS IT ON: the dock, as it keeps the night light (`screen.rs`):
 //! [`assert`] makes the compositor wear what the settings say NOW — at the
 //! dock's start, on every screen plugged in or out and every config read
-//! again (a reload drops the option), when the night light changes (a
-//! black-and-white HDR screen carries it in the shader), after each pick, and
+//! again (a reload drops the option), when the night light changes (on an
+//! HDR screen the night light is in the signal before the shader: Paper takes it
+//! out, Black and white takes it out and puts it back as a warm grey), after each pick, and
 //! when the day turns to night or back ([`App::filters_tick`], the lighting's
 //! 30 s tick, which only compares two booleans). A new shader goes in a file
 //! named by its content: Hyprland repaints every screen whole when the path
@@ -344,10 +345,6 @@ const mat3 TO_709 = mat3(1.6604910, -0.1245505, -0.0181508, -0.5876411, 1.132899
 vec3 decode(vec3 e, bool hdr, float white) {
     return hdr ? max(TO_709 * (pqToNits(e) / white), 0.0) : srgbToLinear(e);
 }
-// One channel of the signal in light, white = 1.
-float level(float e, bool hdr, float white) {
-    return hdr ? pqToNits(vec3(e)).x / white : srgbToLinear(vec3(e)).x;
-}
 // An integer hash: far cheaper than float fract chains on the GPU (measured).
 float hash(vec2 q) {
     uvec2 v = uvec2(ivec2(q) + 32768);
@@ -361,10 +358,15 @@ float dither(vec2 px) {
     return (hash(px + vec2(7.0, 3.0)) - 0.5) / 1023.0;
 }
 
-// BLACK AND WHITE: grey by the eye's weights, in light; on an HDR screen the
-// night light's colour is multiplied in (the shader replaces its pass).
-vec4 bw(vec4 src, vec2 px, bool hdr, float white, vec3 night) {
-    vec3 g = vec3(dot(decode(src.rgb, hdr, white), LUMA)) * night;
+// THE NIGHT LIGHT (`nl`, its scale per channel in light): on an HDR screen it is
+// already in the signal (Golem's HDR pass draws it, then this shader runs), so a
+// filter takes it out first: Paper keeps its own warmth whatever the night
+// light, and Black and white puts it back as the warm grey an SDR screen shows
+// (there the night light is the hardware's, after this shader). SDR: (1, 1, 1).
+
+// BLACK AND WHITE: grey by the eye's weights, in light.
+vec4 bw(vec4 src, vec2 px, bool hdr, float white, vec3 nl) {
+    vec3 g = vec3(dot(decode(src.rgb, hdr, white) / nl, LUMA)) * nl;
     vec3 enc = hdr ? nitsToPq(TO_2020 * g * white) : linearToSrgb(g);
     return vec4(enc + dither(px), src.a);
 }
@@ -374,22 +376,24 @@ vec4 bw(vec4 src, vec2 px, bool hdr, float white, vec3 night) {
 // heavier letters; optionally dark windows turned to light paper, and grain.
 const vec3 INK = vec3(INK_R, INK_G, INK_B);
 vec4 paper(vec4 src, vec2 px, bool hdr, float white, float cap, vec3 sheet,
-           float contrast, float weight, float spread, bool invert, bool grain, float mm) {
+           float contrast, float weight, float spread, bool invert, bool grain, float mm, vec2 gate, vec3 nl) {
     // Ink spread, in the signal (min and max commute with its encoding). The
-    // ink is what is dark, or what is light when the page is turned over.
+    // ink is what is dark, or what is light when the page is turned over; only
+    // where the surroundings are the page (`gate`: two levels, made into this
+    // screen's signal on the CPU).
     vec2 one = 1.0 / screen_size;
     vec3 n1 = texture(tex, v_texcoord + vec2(one.x, 0.0)).rgb, n2 = texture(tex, v_texcoord - vec2(one.x, 0.0)).rgb;
     vec3 n3 = texture(tex, v_texcoord + vec2(0.0, one.y)).rgb, n4 = texture(tex, v_texcoord - vec2(0.0, one.y)).rgb;
     vec3 darkest = min(min(n1, n2), min(n3, n4));
     vec3 lightest = max(max(n1, n2), max(n3, n4));
     if (invert) {
-        float darkAround = 1.0 - smoothstep(0.025, 0.17, level(max(max(darkest.r, darkest.g), darkest.b), hdr, white));
+        float darkAround = 1.0 - smoothstep(gate.x, gate.y, max(max(darkest.r, darkest.g), darkest.b));
         src.rgb = mix(src.rgb, max(src.rgb, lightest), spread * darkAround);
     } else {
-        float lightAround = smoothstep(0.04, 0.65, level(max(max(lightest.r, lightest.g), lightest.b), hdr, white));
+        float lightAround = smoothstep(gate.x, gate.y, max(max(lightest.r, lightest.g), lightest.b));
         src.rgb = mix(src.rgb, min(src.rgb, darkest), spread * lightAround);
     }
-    vec3 c = decode(src.rgb, hdr, white);
+    vec3 c = decode(src.rgb, hdr, white) / nl;
     float y = dot(c, LUMA);
     if (invert) {
         float yi = 1.0 - sqrt(clamp(y, 0.0, 1.0));
@@ -419,6 +423,40 @@ vec4 paper(vec4 src, vec2 px, bool hdr, float white, float cap, vec3 sheet,
 }
 "#;
 
+/// A level of light (white = 1) as this screen's signal: PQ at its white on an
+/// HDR screen, sRGB on an SDR one.
+fn encoded(s: &Facts, level: f64) -> f64 {
+    if s.hdr {
+        let y = (level * s.white / 10_000.0).max(0.0).powf(0.159_301_757_812_5);
+        ((0.835_937_5 + 18.851_562_5 * y) / (1.0 + 18.6875 * y)).powf(78.843_75)
+    } else {
+        let l = level.clamp(0.0, 1.0);
+        if l <= 0.003_130_8 {
+            l * 12.92
+        } else {
+            1.055 * l.powf(1.0 / 2.4) - 0.055
+        }
+    }
+}
+
+/// The ink spread's gate as this screen's signal: where the surroundings
+/// count as the page (light ones; dark ones when the page is turned over).
+fn gate_of(s: &Facts, invert: bool) -> [f64; 2] {
+    let (lo, hi) = if invert { (0.025, 0.17) } else { (0.04, 0.65) };
+    [encoded(s, lo), encoded(s, hi)]
+}
+
+/// What the night light did to this screen's signal before the shader, per
+/// channel in light: Golem's HDR pass scales the light by hyprsunset's values to
+/// the power 2.2 (`hyprland-hdr-default.patch`, `golemFinalMatrix`); on an SDR
+/// screen nothing yet (the hardware's matrix comes after).
+fn night_light(s: &Facts, night_k: u32) -> [f64; 3] {
+    if !s.hdr {
+        return [1.0; 3];
+    }
+    night_rgb(night_k).map(|v| v.powf(2.2).max(0.02))
+}
+
 fn glsl_bool(b: bool) -> &'static str {
     if b {
         "true"
@@ -432,7 +470,7 @@ fn branch(s: &Facts, f: &ScreenFilter, kind: Kind, night_k: u32) -> Option<Strin
     let call = match kind {
         Kind::Off => return None,
         Kind::Bw => {
-            let n = if s.hdr { night_rgb(night_k) } else { [1.0, 1.0, 1.0] };
+            let n = night_light(s, night_k);
             format!("bw(src, px, {}, {:.1}, vec3({:.4}, {:.4}, {:.4}))", glsl_bool(s.hdr), s.white, n[0], n[1], n[2])
         }
         Kind::Paper => {
@@ -440,8 +478,10 @@ fn branch(s: &Facts, f: &ScreenFilter, kind: Kind, night_k: u32) -> Option<Strin
             let (sheet, y) = sheet_of(p);
             let cap = nits_of(p.light) / y.max(1e-3);
             let (spread, weight, contrast) = ink_of(p.ink);
+            let gate = gate_of(s, p.dark_windows);
+            let nl = night_light(s, night_k);
             format!(
-                "paper(src, px, {}, {:.1}, {:.1}, vec3({:.4}, {:.4}, {:.4}), {:.4}, {:.4}, {:.4}, {}, {}, {:.3})",
+                "paper(src, px, {}, {:.1}, {:.1}, vec3({:.4}, {:.4}, {:.4}), {:.4}, {:.4}, {:.4}, {}, {}, {:.3}, vec2({:.4}, {:.4}), vec3({:.4}, {:.4}, {:.4}))",
                 glsl_bool(s.hdr),
                 s.white,
                 cap,
@@ -453,7 +493,12 @@ fn branch(s: &Facts, f: &ScreenFilter, kind: Kind, night_k: u32) -> Option<Strin
                 spread,
                 glsl_bool(p.dark_windows),
                 glsl_bool(p.texture),
-                s.px_mm
+                s.px_mm,
+                gate[0],
+                gate[1],
+                nl[0],
+                nl[1],
+                nl[2]
             )
         }
     };
@@ -548,6 +593,20 @@ pub(crate) fn assert() {
         .collect();
     info!("filters: {} ({})", worn.join(", "), if night { "night" } else { "day" });
     tidy(&want);
+}
+
+/// [`assert`] a moment from now, on a thread: a screen's rule just changed
+/// (HDR, a resolution, a scale — `display::apply_all`), and the compositor's
+/// reply says the new facts only once it has applied it. The newest ask wins.
+pub(crate) fn assert_soon() {
+    static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let me = ASKED.fetch_add(1, Ordering::Relaxed) + 1;
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        if ASKED.load(Ordering::Relaxed) == me {
+            assert();
+        }
+    });
 }
 
 /// The dock's old shaders go (the one worn stays; files not ours stay).
@@ -661,6 +720,31 @@ mod tests {
         assert!(is_night(&c, 23, Some(40.0)));
         assert!(is_night(&c, 3, None));
         assert!(!is_night(&c, 12, Some(-30.0)));
+    }
+
+    #[test]
+    fn the_night_light_is_taken_out_on_hdr_and_left_to_the_hardware_on_sdr() {
+        let mut c = FilterChoice::default();
+        c.screens.insert("eDP-1".into(), ScreenFilter { day: Kind::Bw, night: Kind::Bw, paper: PaperTune::default() });
+        let hdr = shader(&[laptop()], &c, false, 4000).unwrap();
+        // 4000 K: green 0.807 and blue 0.651 of hyprsunset's, to the power 2.2.
+        assert!(hdr.contains("bw(src, px, true, 1207.0, vec3(1.0000, 0.6241, 0.3893))"), "{hdr}");
+        let mut sdr = laptop();
+        sdr.hdr = false;
+        let s = shader(&[sdr], &c, false, 4000).unwrap();
+        assert!(s.contains("vec3(1.0000, 1.0000, 1.0000))"));
+        assert!(shader(&[laptop()], &c, false, 6500).unwrap().contains("vec3(1.0000, 1.0000, 1.0000))"));
+    }
+
+    #[test]
+    fn the_spreads_gate_is_the_screens_own_signal() {
+        let g = gate_of(&tcl(), false);
+        // 0.04 and 0.65 of a 1405-nit white, in PQ.
+        assert!((g[0] - 0.452).abs() < 0.01 && (g[1] - 0.742).abs() < 0.01, "{g:?}");
+        let mut sdr = tcl();
+        sdr.hdr = false;
+        let g = gate_of(&sdr, true);
+        assert!((g[0] - 0.173).abs() < 0.01 && (g[1] - 0.453).abs() < 0.01, "{g:?}");
     }
 
     #[test]
