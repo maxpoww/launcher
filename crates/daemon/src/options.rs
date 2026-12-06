@@ -2196,7 +2196,7 @@ impl App {
             // about the screen — what the screen IS right now — and it is the
             // only pill here that is about the whole screen rather than about
             // something on it.
-            if self.stage.is_on() {
+            if self.stage_on_bar() {
                 pills.push(Pill {
                     id: PillId::StageMode,
                     rect: Rect::new(ox, y, ph, ph),
@@ -2455,7 +2455,7 @@ impl App {
                 // *"la pildora de current task tape la de estado de ventana
                 // cuando se desliza"*; the draw tucks it under the name).
                 let mut cx = wx_rest + ww + GROUP_GAP;
-                if self.stage.is_on() {
+                if self.stage_on_bar() {
                     // ON THE STAGE the cluster is just [X] and [fullscreen]
                     // (Max, 2026-09-16). Float and pseudo have no meaning on a
                     // staged task — floating or pseudo'ing it takes it OFF the
@@ -2579,7 +2579,7 @@ impl App {
             // plain desktop.
             if self.overview_active {
                 pres.overview
-            } else if self.stage.is_on() {
+            } else if self.stage_on_bar() {
                 pres.stage
             } else {
                 pres.desktop
@@ -4897,6 +4897,9 @@ impl App {
             self.desktop_focus_moved();
         }
         if self.options_active_addr != addr || self.options_title != title || class_changed {
+            if self.options_active_addr != addr {
+                self.options_focus_screen = addr.as_deref().and_then(hypr::window_monitor);
+            }
             self.options_active_addr = addr;
             self.options_title = title;
             self.measure_options_text();
@@ -6190,6 +6193,15 @@ impl App {
         }
     }
 
+    /// Whether the bar speaks for the stage: it is on, and on the screen of the
+    /// focused window (Max, 2026-12-05: the stage is one screen's — a window of
+    /// another screen keeps its ordinary cluster).
+    pub(crate) fn stage_on_bar(&self) -> bool {
+        self.stage
+            .screen()
+            .is_some_and(|s| self.options_focus_screen.as_deref().is_none_or(|f| f == s))
+    }
+
     /// Whether the bar offers a minimize at all: only for a window of the
     /// plain desktop — not over the overview's map, not on the stage, not
     /// while a module holds the pill, not for a title that has outlived its
@@ -6197,7 +6209,7 @@ impl App {
     fn minimize_offered(&self) -> bool {
         self.overview_hover.is_none()
             && !self.overview_active
-            && !self.stage.is_on()
+            && !self.stage_on_bar()
             && !self.module_on_pill()
             && self.options_active_addr.is_some()
     }
@@ -7280,7 +7292,7 @@ impl App {
             // pressing it turns true fullscreen back off (to the stage), not
             // through `set_window_mode` — which would toggle the maximize off and
             // drop the stage.
-            Some(PillId::WindowState) if self.stage.is_on() => self.stage_toggle_fullscreen(),
+            Some(PillId::WindowState) if self.stage_on_bar() => self.stage_toggle_fullscreen(),
             Some(PillId::WindowState) => self.set_window_mode(self.options_mode_shown),
             Some(PillId::Pseudo) => self.set_window_mode(hypr::WindowMode::Pseudo),
             Some(PillId::Float) => self.set_window_mode(hypr::WindowMode::Floating),
@@ -7288,7 +7300,7 @@ impl App {
             // *mode* (the staged window is already maximized) — it toggles TRUE
             // fullscreen on top of the stage. Off the stage it is the ordinary
             // mode control.
-            Some(PillId::Fullscreen) if self.stage.is_on() => self.stage_toggle_fullscreen(),
+            Some(PillId::Fullscreen) if self.stage_on_bar() => self.stage_toggle_fullscreen(),
             Some(PillId::Fullscreen) => self.set_window_mode(hypr::WindowMode::Fullscreen),
             Some(PillId::NotifMute) => self.toggle_notif_mute(),
             Some(PillId::Task) => self.task_pill_click(),

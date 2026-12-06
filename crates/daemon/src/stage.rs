@@ -241,6 +241,24 @@ pub struct Stage {
     /// and a borderless window on a desk of three is one you can no longer tell
     /// is focused.
     desk_tagged: Option<String>,
+    /// THE SCREEN the stage is on, by connector name: the one it was called
+    /// on (Max, 2026-12-05: "tiene que ser por pantalla, si llamo stage en una
+    /// pantalla las otras tienen que seguir como si nada"). Its deck holds that
+    /// screen's windows, its inset, its frame and its quiet are that screen's;
+    /// every other screen goes on as it was — its windows, its fullscreen ones,
+    /// its gaps, its animation, its keys.
+    screen: Option<String>,
+    /// The only screen on: the stage may silence the whole compositor's
+    /// animation and take its keyboard (the `stage` submap), as it always did.
+    /// With more screens on it does neither: its own screen's windows are kept
+    /// still one by one (`quiet`) and the keys stay everyone's.
+    solo: bool,
+    /// The inset is the plugin's rules for this screen alone
+    /// (`hypr::set_stage_gaps_on`), taken back at exit; false = the old rules
+    /// on every screen (a plugin that cannot).
+    scoped: bool,
+    /// The windows tagged quiet ([`hypr::set_quiet_tag`]), untagged at exit.
+    quiet: Vec<String>,
 }
 
 impl Stage {
@@ -257,6 +275,22 @@ impl Stage {
     #[allow(dead_code)]
     pub fn is_on(&self) -> bool {
         self.on
+    }
+
+    /// The screen the stage is on (its connector), while it is on.
+    pub fn screen(&self) -> Option<&str> {
+        self.screen.as_deref().filter(|_| self.on)
+    }
+
+    /// Whether the stage is on and on screen `name`.
+    pub fn is_on_screen(&self, name: &str) -> bool {
+        self.screen() == Some(name)
+    }
+
+    /// The stage's tasks: the windows of its screen (all of them before it
+    /// knows its screen).
+    pub fn tasks_here(&self) -> Vec<hypr::StageTask> {
+        on_screen(hypr::stage_tasks(), self.screen.as_deref())
     }
 
     /// The deck as addresses, left to right — what the tile strip renders.
@@ -303,7 +337,7 @@ impl Stage {
             info!("stage: mode {mode:?} (for next time)");
             return;
         }
-        let tasks = hypr::stage_tasks();
+        let tasks = self.tasks_here();
         match mode {
             Mode::Desk => {
                 // Nothing is maximized on a desk. The debt itself stays —
@@ -333,7 +367,7 @@ impl Stage {
                 // back was taken on the way into the mode, so flipping modes
                 // repeatedly can never record the stage's own gaps as the
                 // desktop's.
-                hypr::set_general_gaps(BAND);
+                self.set_inset();
                 self.retag_desk(&tasks);
             }
             Mode::Task => {
@@ -342,7 +376,11 @@ impl Stage {
                 // and takes its rect from the smart-gaps selectors instead, so
                 // leaving the general ones moved would only be felt by the
                 // workspaces nobody is looking at.
-                hypr::restore_general_gaps(&self.gaps);
+                if self.scoped {
+                    self.set_inset();
+                } else {
+                    hypr::restore_general_gaps(&self.gaps);
+                }
                 if let Some(a) = self.desk_tagged.take() {
                     hypr::set_stage_tag(&a, false);
                 }
@@ -406,6 +444,14 @@ impl Stage {
         if !self.on || self.silenced {
             return;
         }
+        // Not the only screen: its own windows only, one by one — the other
+        // screens keep their animation.
+        if !self.solo {
+            let tasks = self.tasks_here();
+            self.quiet_new(&tasks);
+            self.silenced = true;
+            return;
+        }
         // Silencing wipes every leaf's speed and curve, and the snapshot is the
         // only thing that can put them back — a bare `enabled = true` does not
         // even re-enable a leaf. So an empty snapshot (socket error, parse
@@ -436,19 +482,25 @@ impl Stage {
         if self.on {
             return;
         }
-        let focused_live = hypr::active_window();
-        let tasks = hypr::stage_tasks();
+        // The screen it is called on: the one with the keyboard.
+        let screen = hypr::focused_monitor().ok().map(|m| m.name);
+        let tasks = on_screen(hypr::stage_tasks(), screen.as_deref());
+        // The focused window, when it is this screen's.
+        let focused_live = hypr::active_window().filter(|a| tasks.iter().any(|t| &t.address == a));
         // `stage_tasks` is sorted by focus recency, so on an empty workspace
         // the first entry IS the last focused task.
         let Some(focused) = focused_live
             .clone()
             .or_else(|| tasks.first().map(|t| t.address.clone()))
         else {
-            // No windows anywhere: nothing to stage, and entering would strand
-            // the gap rules for no benefit.
-            debug!("stage: no tasks at all, not entering");
+            // No windows on this screen: nothing to stage, and entering would
+            // strand the gap rules for no benefit.
+            debug!("stage: no tasks on {screen:?}, not entering");
             return;
         };
+        self.screen = screen;
+        self.solo = hypr::screens_on() <= 1;
+        self.quiet.clear();
         // Entering from an empty workspace means the entry task is somewhere
         // else — focus has to travel to it before it can be maximized there.
         let travelled = focused_live.is_none();
@@ -509,9 +561,9 @@ impl Stage {
         // Read before anything is moved, and in both modes: a mid-session switch
         // to desks must find the desktop's own numbers here, not the stage's.
         self.gaps = hypr::snapshot_general_gaps();
-        if self.mode == Mode::Desk {
-            hypr::set_general_gaps(BAND);
-        }
+        // The inset: this screen's alone when the plugin can (see `scoped`).
+        self.scoped = false;
+        self.set_inset();
         write_breadcrumb(&self.anim_snapshot, &self.shaped, &self.parked, &self.gaps);
         // Silencing wipes every leaf's speed and curve, and the snapshot is the
         // only thing that can put them back — a bare `enabled = true` does not
@@ -526,15 +578,20 @@ impl Stage {
         // it is the compositor carrying the task into the stage rect. Silencing
         // before that made the mode arrive as a cut. [`Stage::silence`] takes the
         // animation away once the opening has played — see `ANIM_SETTLE`.
-        hypr::set_stage_gaps(BAND);
         hypr::assert_stage_frame();
         // The overview stays reachable from inside the mode (Max, 2026-09-12):
         // it is the map you use to find the task you want on the stage, and it
         // hands whatever you land on straight to it. Super+R therefore keeps its
         // binding; the stage submap carries its own copy, since a submap hides
         // the ordinary keymap.
-        hypr::set_plugin_stage(true);
-        hypr::set_stage_submap(true);
+        hypr::set_plugin_stage(true, self.screen.as_deref().unwrap_or(""));
+        // The keyboard is the stage's only when its screen is the only one: a
+        // submap is the whole compositor's, and another screen's keys must go
+        // on working (Super+[1-9] asks the plugin which screen is staged —
+        // Golem's screens.lua).
+        if self.solo {
+            hypr::set_stage_submap(true);
+        }
         // The entry sweep: everything that arrived fullscreen comes out of it,
         // so no pre-existing fullscreen window can hold its workspace's one slot
         // against a task the user later puts on the stage. The task taking the
@@ -608,7 +665,14 @@ impl Stage {
         // instead of snapping there. Everything below this line is a resize the
         // user should see happen. (It used to be the last thing restored, which
         // is exactly why leaving read as a cut.)
-        hypr::restore_animations(&std::mem::take(&mut self.anim_snapshot));
+        if self.solo {
+            hypr::restore_animations(&std::mem::take(&mut self.anim_snapshot));
+        } else {
+            self.anim_snapshot.clear();
+            for addr in std::mem::take(&mut self.quiet) {
+                hypr::set_quiet_tag(&addr, false);
+            }
+        }
         self.silenced = false;
         // Focus the staged task FIRST — both because that is where we are
         // deliberately leaving the user, and because focusing a window kicks
@@ -636,13 +700,19 @@ impl Stage {
         if let Some(addr) = self.desk_tagged.take() {
             hypr::set_stage_tag(&addr, false);
         }
-        hypr::clear_stage_gaps();
-        // Unconditionally, whichever mode was up: it writes back what was read
-        // on the way in, so on a stage that never showed a desk it writes the
-        // values that are already there.
-        hypr::restore_general_gaps(&self.gaps);
-        hypr::set_stage_submap(false);
-        hypr::set_plugin_stage(false);
+        if self.scoped {
+            hypr::clear_stage_gaps_on();
+        } else {
+            hypr::clear_stage_gaps();
+            // Unconditionally, whichever mode was up: it writes back what was
+            // read on the way in, so on a stage that never showed a desk it
+            // writes the values that are already there.
+            hypr::restore_general_gaps(&self.gaps);
+        }
+        if self.solo {
+            hypr::set_stage_submap(false);
+        }
+        hypr::set_plugin_stage(false, "");
 
         // Nothing to travel back to: focus is already on the staged task, which
         // is exactly where the user asked to be left.
@@ -650,6 +720,8 @@ impl Stage {
         self.on = false;
         self.staged = None;
         self.desk = None;
+        self.screen = None;
+        self.scoped = false;
         self.deck.clear();
         self.desks.clear();
         clear_breadcrumb();
@@ -920,7 +992,7 @@ impl Stage {
             return true;
         }
         // Focus-recency ordered, so the first match IS the task last used there.
-        let tasks = hypr::stage_tasks();
+        let tasks = self.tasks_here();
         let Some(task) = tasks.iter().find(|t| t.workspace == ws) else {
             // The deck can outlive a desk whose last window closed behind our
             // back.
@@ -951,12 +1023,56 @@ impl Stage {
         if !self.on {
             return;
         }
+        let here = self.screen.as_deref();
+        let tasks: Vec<hypr::StageTask> =
+            tasks.iter().filter(|t| here.is_none_or(|s| t.monitor == s)).cloned().collect();
+        let tasks = tasks.as_slice();
         self.deck = deck_order(tasks, &self.parked);
         self.desks = desk_order(tasks, &hypr::Blocks::read());
         if self.mode == Mode::Desk {
             // The window that appeared (or the one that closed) may have changed
             // whether the shown desk is a desk of one.
             self.retag_desk(tasks);
+        }
+        // A window that came to the stage's screen is kept still as the others.
+        if self.silenced && !self.solo {
+            self.quiet_new(tasks);
+        }
+    }
+
+    /// The inset for the mode up: this screen's alone through the plugin when
+    /// it can (a task: the smart-gaps selectors; a desk: every workspace of the
+    /// screen), else the old way — the smart-gaps rules everywhere, and for a
+    /// desk the general gaps.
+    fn set_inset(&mut self) {
+        let desk = self.mode == Mode::Desk;
+        if let Some(screen) = self.screen.clone() {
+            if hypr::set_stage_gaps_on(&screen, BAND, desk) {
+                self.scoped = true;
+                return;
+            }
+        }
+        self.scoped = false;
+        if desk {
+            hypr::set_general_gaps(BAND);
+        }
+        hypr::set_stage_gaps(BAND);
+    }
+
+    /// Put the inset back after a config reload dropped every workspace rule.
+    pub fn reassert_inset(&mut self) {
+        if self.on {
+            self.set_inset();
+        }
+    }
+
+    /// Tag quiet every task of the screen not tagged yet.
+    fn quiet_new(&mut self, tasks: &[hypr::StageTask]) {
+        for t in tasks {
+            if !self.quiet.contains(&t.address) {
+                hypr::set_quiet_tag(&t.address, true);
+                self.quiet.push(t.address.clone());
+            }
         }
     }
 
@@ -968,6 +1084,7 @@ impl Stage {
             return;
         }
         self.deck.retain(|a| a != addr);
+        self.quiet.retain(|a| a != addr);
         // A closed window has no shape to hand back and nowhere to be brought
         // home to; leaving it in either set would have `exit` dispatch at an
         // address that no longer exists.
@@ -977,7 +1094,7 @@ impl Stage {
             self.desk_tagged = None;
         }
         if self.mode == Mode::Desk {
-            let tasks = hypr::stage_tasks();
+            let tasks = self.tasks_here();
             self.desks = desk_order(&tasks, &hypr::Blocks::read());
             // Only an emptied desk needs anything done: the shown desk survives
             // its other windows closing, and the compositor hands focus on to a
@@ -1015,6 +1132,14 @@ impl Stage {
                 }
             }
         }
+    }
+}
+
+/// The tasks on screen `screen` (every task when it is not known).
+fn on_screen(tasks: Vec<hypr::StageTask>, screen: Option<&str>) -> Vec<hypr::StageTask> {
+    match screen {
+        Some(s) => tasks.into_iter().filter(|t| t.monitor == s).collect(),
+        None => tasks,
     }
 }
 
@@ -1169,6 +1294,8 @@ pub fn recover_if_stranded() {
         hypr::unpark_window(addr, *ws);
     }
     hypr::clear_stage_gaps();
+    // (The plugin's rules for one screen, whichever it was.)
+    hypr::clear_stage_gaps_on();
     // The general gaps, which a desk on the stage had moved. Nothing on screen
     // says what they were, so the record is the only way back — and its default
     // is the config's own numbers, for a breadcrumb too old or too broken to
@@ -1184,11 +1311,12 @@ pub fn recover_if_stranded() {
     // from every window is cheap and cannot miss.
     for task in hypr::stage_tasks() {
         hypr::set_stage_tag(&task.address, false);
+        hypr::set_quiet_tag(&task.address, false);
     }
     // Most important of the lot: a stranded stage leaves the keyboard in the
     // stage submap, where almost nothing is bound.
     hypr::set_stage_submap(false);
-    hypr::set_plugin_stage(false);
+    hypr::set_plugin_stage(false, "");
 
     if let Some(v) = record {
         // The animation snapshot travels in the breadcrumb precisely for this:
@@ -1219,6 +1347,7 @@ mod tests {
             fullscreen: 0,
             floating: false,
             pid: 0,
+            monitor: String::new(),
         }
     }
 

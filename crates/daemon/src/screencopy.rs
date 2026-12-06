@@ -330,7 +330,8 @@ impl App {
         // the backdrop it should blend with is the dimmed wallpaper. So the
         // bar keeps its transparent frost, sampling that backdrop instead
         // (Max, 2026-09-06: "we don't need that on stage mode").
-        if self.stage.is_on() {
+        // (Only with the stage on the bar's own screen.)
+        if self.stage.screen().is_some_and(|s| self.bar_screen_name().is_none_or(|b| b == s)) {
             self.eval_transparent_bar();
             return;
         }
@@ -368,7 +369,7 @@ impl App {
         if self.screencopy.is_none() {
             return;
         }
-        if self.stage.is_on() {
+        if self.dock_on_stage_screen() {
             self.eval_transparent_dock();
             return;
         }

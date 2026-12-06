@@ -1428,7 +1428,11 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                                 // is the stage's to handle — the ordinary
                                 // path's plain focus broke the staged layout
                                 // (see `on_window_opened_staged`).
-                                if app.stage.is_on() {
+                                // (The stage's own screen only: a window opening
+                                // on another screen is that screen's.)
+                                if app.stage.is_on()
+                                    && window_monitor(&addr).is_none_or(|m| app.stage.is_on_screen(&m))
+                                {
                                     app.on_window_opened_staged(&addr);
                                 } else {
                                     app.on_window_opened(&addr);
@@ -1629,6 +1633,9 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                             // (…and Stage's frame and dim, with the mode up.)
                             if app.stage.is_on() {
                                 assert_stage_frame();
+                                // A reload drops every workspace rule, the
+                                // stage's inset among them.
+                                app.stage.reassert_inset();
                             }
                         }
                         if name == "monitorremoved" || name == "configreloaded" {
@@ -2186,6 +2193,18 @@ pub fn cursor_on_monitor() -> Option<(f32, f32)> {
     Some(((x - origin.0) as f32, (y - origin.1) as f32))
 }
 
+/// The screen the pointer is on, by connector name — where the overview opens.
+pub fn cursor_monitor() -> Option<String> {
+    let (x, y) = cursor_pos()?;
+    let monitors = reply_json("j/monitors")?;
+    monitors.as_array()?.iter().find_map(|m| {
+        let (mx, my) = (m["x"].as_f64()?, m["y"].as_f64()?);
+        let scale = m["scale"].as_f64().filter(|s| *s > 0.0).unwrap_or(1.0);
+        let (w, h) = (m["width"].as_f64()? / scale, m["height"].as_f64()? / scale);
+        (x >= mx && x < mx + w && y >= my && y < my + h).then(|| m["name"].as_str().map(str::to_owned)).flatten()
+    })
+}
+
 /// Put the pointer at a global logical position.
 pub fn move_cursor(x: f64, y: f64) {
     dispatch(&format!("hl.dsp.cursor.move({{ x = {}, y = {} }})", x.round(), y.round()));
@@ -2414,6 +2433,7 @@ pub fn assert_stage_frame() {
     eval(&format!(
         "hl.window_rule({{ name = \"golem-stage-frame\", match = {{ tag = \"golem-stage\" }}, \
          border_size = 0, rounding = {rounding}, no_shadow = false, dim_around = true }}) \
+         hl.window_rule({{ name = \"golem-stage-quiet\", match = {{ tag = \"{QUIET_TAG}\" }}, no_anim = true }}) \
          hl.config({{ [\"decoration.dim_around\"] = {STAGE_DIM} }})"
     ));
 }
@@ -3148,9 +3168,53 @@ pub fn set_stage_submap(on: bool) {
 ///
 /// Best effort: an older plugin without `set_stage` just errors in the eval and
 /// the mode still works, minus the gesture lock.
-pub fn set_plugin_stage(on: bool) {
-    eval(&format!("hl.plugin.waveview.set_stage({on})"));
+pub fn set_plugin_stage(on: bool, screen: &str) {
+    // (The screen it is on, waveview >= 2.46: its gestures, spread and overview
+    // hand-offs are that screen's only. An older plugin takes the first
+    // argument alone and holds every screen, as before.)
+    eval(&format!("hl.plugin.waveview.set_stage({on}, \"{screen}\")"));
 }
+
+/// How many screens are on (Hyprland's stand-in for "no screen" not counted).
+/// One screen: the stage may take the whole compositor's keyboard and
+/// animation, as it always did; more: only its own screen's.
+pub fn screens_on() -> usize {
+    reply_json("j/monitors")
+        .and_then(|m| m.as_array().cloned())
+        .into_iter()
+        .flatten()
+        .filter(|m| !m["disabled"].as_bool().unwrap_or(false) && m["name"].as_str().is_some_and(|n| n != "FALLBACK"))
+        .count()
+}
+
+/// The inset on ONE screen (waveview >= 2.46): the plugin adds the stage's
+/// workspace rules for `screen` alone — the smart-gaps selectors for a task,
+/// every workspace of the screen for a desk — and takes them away again, which
+/// a rule declared from here can never be (see [`set_stage_gaps`]). False when
+/// the plugin cannot: the caller falls back to the old rules on every screen.
+pub fn set_stage_gaps_on(screen: &str, band: i32, desk: bool) -> bool {
+    let (top, side) = (crate::stage::GAP_TOP, crate::stage::GAP_SIDE);
+    eval_ok(&format!("hl.plugin.waveview.stage_gaps(\"{screen}\", {top}, {side}, {band}, {desk})"))
+}
+
+/// Take the screen's inset away (whatever [`set_stage_gaps_on`] put there).
+pub fn clear_stage_gaps_on() {
+    let _ = eval_ok("hl.plugin.waveview.stage_gaps(\"\")");
+}
+
+/// Tag a window of the stage's screen QUIET (no animation of its own) or
+/// untag it: with several screens the stage silences its own screen's
+/// windows instead of the whole compositor (the rule is in
+/// [`assert_stage_frame`]).
+pub fn set_quiet_tag(addr: &str, on: bool) {
+    let sign = if on { '+' } else { '-' };
+    dispatch(&format!(
+        "hl.dsp.window.tag({{ tag = \"{sign}{QUIET_TAG}\", window = \"address:{addr}\" }})"
+    ));
+}
+
+/// The tag of a window the stage keeps still (see [`set_quiet_tag`]).
+pub const QUIET_TAG: &str = "golem-stage-quiet";
 
 // The stage used to take Super+R away while it owned the screen; it doesn't any
 // more (the overview opens over the stage now), so the unbind/rebind pair that
@@ -3159,6 +3223,7 @@ pub fn set_plugin_stage(on: bool) {
 // why nothing here rebinds a key it did not first unbind.
 
 /// One task for the stage deck.
+#[derive(Clone)]
 pub struct StageTask {
     pub address: String,
     pub class: String,
@@ -3175,6 +3240,10 @@ pub struct StageTask {
     /// Owning process — how an audio stream is matched to its tile (the
     /// stream's pid ancestry is walked and checked against this).
     pub pid: i64,
+    /// The screen it is on, by connector name: the stage is ONE screen's
+    /// (Max, 2026-12-05: "tiene que ser por pantalla"), and its deck holds that
+    /// screen's windows only.
+    pub monitor: String,
 }
 
 /// Every mapped window as a deck task, most-recently-focused first — one
@@ -3184,6 +3253,13 @@ pub fn stage_tasks() -> Vec<StageTask> {
     let Some(clients) = reply_json("j/clients") else {
         return Vec::new();
     };
+    // (Clients name their screen by id.)
+    let names: std::collections::HashMap<i64, String> = reply_json("j/monitors")
+        .and_then(|m| m.as_array().cloned())
+        .into_iter()
+        .flatten()
+        .filter_map(|m| Some((m["id"].as_i64()?, m["name"].as_str()?.to_owned())))
+        .collect();
     let mut out: Vec<StageTask> = clients
         .as_array()
         .into_iter()
@@ -3206,6 +3282,7 @@ pub fn stage_tasks() -> Vec<StageTask> {
                 fullscreen: c["fullscreen"].as_i64().unwrap_or(0),
                 floating: c["floating"].as_bool().unwrap_or(false),
                 pid: c["pid"].as_i64().unwrap_or(0),
+                monitor: c["monitor"].as_i64().and_then(|id| names.get(&id).cloned()).unwrap_or_default(),
             })
         })
         .collect();

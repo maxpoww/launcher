@@ -500,7 +500,9 @@ impl App {
         };
         for part in Part::ALL {
             let at_home = match part {
-                Part::Options | Part::Deck | Part::Desktop | Part::Veil => true,
+                Part::Options | Part::Desktop | Part::Veil => true,
+                // (On the stage's screen while it is up: `stage_deck_follow`.)
+                Part::Deck => !self.stage.is_on(),
                 Part::DesktopTop => !self.peek.is_up() && self.desktop.menu.is_none() && self.desktop.props.is_none() && !self.capture_up(),
                 // (The card goes where its window is: `card_follow_screen`.)
                 Part::Card => false,
@@ -539,6 +541,29 @@ impl App {
                 self.remake_part(part, Some(home.clone()), None, false);
             }
         }
+    }
+
+    /// THE DECK goes to the stage's screen (the stage is one screen's — Max,
+    /// 2026-12-05) and home to the main screen after; the tiles are made again
+    /// once it is there, sized for that screen.
+    pub(crate) fn stage_deck_follow(&mut self) {
+        if self.output_state.outputs().nth(1).is_none() {
+            return;
+        }
+        let want = self
+            .stage
+            .screen()
+            .map(str::to_owned)
+            .and_then(|s| self.output_named(&s))
+            .or_else(|| self.main_output());
+        let Some(want) = want else {
+            return;
+        };
+        if self.part_output(Part::Deck) == Some(&want) && !self.shell_screens.remakes.iter().any(|r| r.part == Part::Deck) {
+            return;
+        }
+        info!("the deck: made again on the stage's screen");
+        self.remake_part(Part::Deck, Some(want), Some(Box::new(|app: &mut App| app.rebuild_deck())), false);
     }
 
     /// QUICK LOOK comes out on the screen it is opened from: a Files

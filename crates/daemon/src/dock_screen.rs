@@ -874,7 +874,13 @@ impl App {
 
     /// An edge called the dock: it comes over to that screen.
     fn dock_edge_called(&mut self, output: WlOutput) {
-        if self.dock_suppressed() || self.dock_screens.moving.is_some() {
+        // (The stage owns its own screen only: an edge of another screen still
+        // calls the dock there.)
+        let staged_here = self
+            .stage
+            .screen()
+            .is_some_and(|s| self.output_state.info(&output).and_then(|i| i.name).is_none_or(|n| n == s));
+        if self.overview_active || staged_here || self.dock_screens.moving.is_some() {
             return;
         }
         // (A screen gone while the touch was told apart; something of the

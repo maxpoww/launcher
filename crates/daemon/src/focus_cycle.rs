@@ -241,7 +241,11 @@ impl App {
         // focused — which on a workspace holding one window is the staged task
         // and invisible, but on a workspace holding ten is some other window
         // entirely, silently taken out from under the task just put on stage.
-        if self.stage.is_on() {
+        // (The stage's own screen only: a workspace changing on another screen
+        // is that screen's ordinary business — Max, 2026-12-05.)
+        if self.stage.is_on()
+            && crate::hypr::workspace_monitor(ws).is_none_or(|m| self.stage.is_on_screen(&m.name))
+        {
             if let Some(addr) = self.stage.staged().map(str::to_owned) {
                 if !crate::hypr::window_is_on(&addr, ws) {
                     crate::hypr::focus_window_no_warp(&addr);

@@ -935,6 +935,7 @@ fn main() -> anyhow::Result<()> {
         screen_walk: None,
         screen_recent: Vec::new(),
         options_active_addr: None,
+        options_focus_screen: None,
         options_class: None,
         options_title_addr: None,
         options_title_at: None,
@@ -2130,6 +2131,9 @@ pub struct App {
     /// Screens by connector name, the one last worked on first.
     screen_recent: Vec<String>,
     options_active_addr: Option<String>,
+    /// The screen the focused window is on (read when the focus moves): the
+    /// bar wears the stage's cluster only for a window of the stage's screen.
+    options_focus_screen: Option<String>,
     /// The focused window's app class. The witness the title grooming needs to
     /// recognise an app's signature on its own title (see [`crate::task_title`]):
     /// only `firefox` can say that `" — Mozilla Firefox"` is chrome.
@@ -3624,7 +3628,9 @@ impl App {
         }
         // OTHER MONITORS: called from another chosen screen, the dock is made
         // again there first, and this call runs once it is (`dock_screen.rs`).
-        if !self.dock_suppressed() && self.dock_follow(&command) {
+        // (A stage owns its own screen only: a call from another screen
+        // brings the dock there even while it sits on the stage's.)
+        if !self.overview_active && !self.stage_on_focused_screen() && self.dock_follow(&command) {
             return;
         }
         // Calling the dock or a box closes FAST LAUNCH (Max, 2026-10-02).
@@ -3834,18 +3840,36 @@ impl App {
                         hypr::focus_window_no_warp(&addr);
                     }
                 }
+                // Called on ANOTHER screen than the stage's: the stage goes
+                // there (the stage is one screen's; Max, 2026-12-05) — off
+                // where it was, then on here.
+                if self.stage.is_on() && !self.stage_on_focused_screen() {
+                    info!("stage: called on another screen; it moves there");
+                    let here = hypr::focused_monitor().ok().map(|m| m.name);
+                    self.stage.toggle();
+                    // (Leaving gave the keyboard back to the task it staged, on
+                    // its own screen: the screen it was called on takes it again.)
+                    if let Some(here) = here {
+                        hypr::focus_screen(&here);
+                    }
+                }
                 self.stage.toggle();
                 self.sync_shell_state();
                 if self.stage.is_on() {
                     // Only the window, the deck and the OPTIONS bar. Tuck the
                     // dock away (its edge-reveal strip lives exactly where the
-                    // tiles now are), and close the overview if it is up — its
-                    // key is unbound from here on, so nothing can reopen it.
+                    // tiles now are) when it is on the stage's screen — on
+                    // another screen it goes on as it was —, and close the
+                    // overview if it is up.
                     if self.overview_active {
                         hypr::close_overview();
                     }
-                    self.handle_command(Command::Hide);
+                    if self.dock_on_stage_screen() {
+                        self.handle_command(Command::Hide);
+                    }
                 }
+                // The deck goes to the stage's screen, and home after.
+                self.stage_deck_follow();
                 // The deck follows the mode: tiles on entering, empty and
                 // click-through on leaving. So do the speaker badges.
                 if !self.stage.is_on() {
@@ -4108,7 +4132,7 @@ impl App {
             }
             // While the overview owns the screen, ignore reveals (its close
             // signal restores things); Hide stays allowed.
-            Command::Show | Command::Toggle | Command::Expand if self.dock_suppressed() => {
+            Command::Show | Command::Toggle | Command::Expand if self.dock_suppressed() || self.stage_on_focused_screen() => {
                 debug!("dock suppressed: ignoring {command}");
                 return;
             }
@@ -4584,7 +4608,24 @@ impl App {
     /// strip that would otherwise sit under the deck's tiles and eat their
     /// clicks.
     fn dock_suppressed(&self) -> bool {
-        self.overview_active || self.stage.is_on()
+        self.overview_active || self.dock_on_stage_screen()
+    }
+
+    /// Whether the stage is on the screen the dock is on (the stage owns its
+    /// own screen only; Max, 2026-12-05). The dock's screen unknown: yes.
+    pub(crate) fn dock_on_stage_screen(&self) -> bool {
+        match self.stage.screen() {
+            None => false,
+            Some(s) => self.dock_screen_name().is_none_or(|d| d == s),
+        }
+    }
+
+    /// Whether the stage is on the screen with the keyboard — where a key's
+    /// call comes from.
+    pub(crate) fn stage_on_focused_screen(&self) -> bool {
+        self.stage
+            .screen()
+            .is_some_and(|s| hypr::focused_monitor().map_or(true, |m| m.name == s))
     }
 
     /// The Colours box is set looking at the dock (Max, 2026-10-20), and so
@@ -4936,7 +4977,9 @@ impl App {
         // task blanks its tiled siblings and its floating ones are parked
         // elsewhere, so the map would offer one window out of three to pick from
         // (Max, 2026-09-17). See `Stage::suspend_for_overview`.
-        if active && self.stage.is_on() {
+        // (Only an overview opened ON the stage's screen — under the pointer:
+        // one opened on another screen leaves the stage as it is.)
+        if active && self.stage.screen().is_some_and(|s| hypr::cursor_monitor().is_none_or(|c| c == s)) {
             self.stage.suspend_for_overview();
             // …and have the map photograph the desktop it just uncovered, while
             // it is still opening. The settle is the same one the close uses: the
@@ -4955,7 +4998,10 @@ impl App {
         // leaves focused is the answer. Task mode stages that window, desk mode
         // shows its desk, and landing back where you started is a no-op.
         if !active && self.stage.is_on() {
-            let focused = hypr::active_window();
+            // (A pick on ANOTHER screen is that screen's: the stage keeps what
+            // it had — a window of another screen never comes to the stage.)
+            let focused = hypr::active_window()
+                .filter(|a| hypr::window_monitor(a).is_none_or(|m| self.stage.is_on_screen(&m)));
             if self.stage.mode() == stage::Mode::Desk {
                 // A desk was never taken apart — showing one is just a focus —
                 // so the ordinary picker path still applies.
