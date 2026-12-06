@@ -727,9 +727,9 @@
        "pkg": "supertuxkart"
       },
       {
-       "name": "0 A.D.",
-       "what": "historical strategy",
-       "pkg": "zeroad"
+       "name": "Freeciv",
+       "what": "civilization strategy",
+       "pkg": "freeciv"
       },
       {
        "name": "Luanti",
@@ -1461,12 +1461,6 @@
        "name": "LM Studio",
        "what": "try local models",
        "pkg": "lmstudio",
-       "needs": "ram"
-      },
-      {
-       "name": "GPT4All",
-       "what": "private local chat",
-       "pkg": "gpt4all",
        "needs": "ram"
       },
       {
