@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import make_filter as mf  # noqa: E402
 
 D = dict(sheet="EDBC78", ink="1C140D", sat="0.06", contrast="1.40", tooth="0.06", mottle="0.07", mscale="46",
-         tint="0", fiber="0", spread="0", lamp="0", nits="0", invert="0")
+         tint="0", fiber="0", spread="0", lamp="0", nits="0", invert="0", weight="1")
 
 
 def s2l(c):
@@ -28,20 +28,37 @@ def lin(hexs):
 def main():
     out = sys.argv[1]
     p = dict(D)
+    per = {}
     for kv in sys.argv[2:]:
         k, v = kv.split("=")
+        if "@" in k:
+            base, scr = k.split("@")
+            assert base in ("sheet", "nits"), k
+            per.setdefault(base, {})[scr] = v
+            continue
         assert k in D, k
         p[k] = v
     f = float
+    ids = {m["name"]: m["id"] for m in mf.screens()}
+    sheet_cases = "\n".join(f"    if (id == {ids[o]}) return vec3({lin(h)});   // {o} #{h}" for o, h in per.get("sheet", {}).items())
+    cap_cases = "\n".join(f"    if (id == {ids[o]}) return {float(n):.1f};   // {o}" for o, n in per.get("nits", {}).items())
     density = "\n".join(f"    if (id == {m['id']}) return {m['width'] / max(m.get('physicalWidth') or 0, 1):.3f};"
                          for m in mf.screens() if (m.get("physicalWidth") or 0) > 50)
     body = f"""
 const vec3 INK   = vec3({lin(p['ink'])});   // #{p['ink']}
 const vec3 SHEET = vec3({lin(p['sheet'])});   // #{p['sheet']}
+vec3 sheetOf(int id) {{
+{sheet_cases}
+    return SHEET;
+}}
+float capOf(int id) {{
+{cap_cases}
+    return {f(p['nits']):.1f};
+}}
 const float SATURATION = {f(p['sat']):.4f};
 const float CONTRAST = {f(p['contrast']):.4f};
 const float TOOTH = {f(p['tooth']):.4f}, MOTTLE = {f(p['mottle']):.4f}, MSCALE = {f(p['mscale']):.2f};
-const float TINT = {f(p['tint']):.4f}, FIBER = {f(p['fiber']):.4f}, LAMP = {f(p['lamp']):.4f}, INVERT = {f(p['invert']):.1f};
+const float TINT = {f(p['tint']):.4f}, FIBER = {f(p['fiber']):.4f}, LAMP = {f(p['lamp']):.4f}, INVERT = {f(p['invert']):.1f}, WEIGHT = {f(p['weight']):.3f};
 float pxPerMm(int id) {{
 {density}
     return 6.4;
@@ -70,6 +87,8 @@ vec3 filterLinear(vec3 c, vec2 pxRaw) {{
         // Dark interfaces as paper: lightness turned over in the eye's steps.
         float yi = (1.0 - sqrt(clamp(y, 0.0, 1.0)));
         yi *= yi;
+        // The ink's weight: letters' edges (half-covered pixels) pulled toward the ink.
+        if (WEIGHT != 1.0) yi = pow(yi, WEIGHT);
         c = y > 1e-4 ? c * (yi / y) : vec3(yi);
         y = yi;
     }}
@@ -78,7 +97,7 @@ vec3 filterLinear(vec3 c, vec2 pxRaw) {{
     vec3 steps = sqrt(clamp(muted, 0.0, 1.0));
     steps = clamp((steps - 0.5) * CONTRAST + 0.5, 0.0, 1.0);
     muted = steps * steps + max(muted - 1.0, 0.0);
-    vec3 page = mix(INK, SHEET, clamp(muted, 0.0, 1.0)) + max(muted - 1.0, 0.0);
+    vec3 page = mix(INK, sheetOf(wl_output), clamp(muted, 0.0, 1.0)) + max(muted - 1.0, 0.0);
     float tooth = hash(floor(px / 1.5)) - 0.5;
     // The pulp's cloud from warped sines (a tenth of the cost of value noise, measured).
     vec2 mp = px * (46.0 / MSCALE);
@@ -123,9 +142,10 @@ vec3 filterLinear(vec3 c, vec2 pxRaw) {{
     vec3 around = max(max(n1, n2), max(n3, n4));
 {spread_body}""")
     nits = float(p["nits"])
-    if nits > 0:
+    if nits > 0 or per.get("nits"):
+        # capOf: 0 = the screen's own SDR white (min with a huge number).
         text = text.replace("vec3 enc = hdr ? nitsToPq(TO_2020 * outLin * white)",
-                            f"vec3 enc = hdr ? nitsToPq(TO_2020 * outLin * min(white, {nits:.1f}))")
+                            "float cap = capOf(wl_output);\n    vec3 enc = hdr ? nitsToPq(TO_2020 * outLin * (cap > 0.0 ? min(white, cap) : white))")
     text = text.replace("float dither = (fract(sin(dot(px, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 1023.0;",
                         "float dither = (hash(px + vec2(7.0, 3.0)) - 0.5) / 1023.0;")
     open(out, "w").write(text)

@@ -208,6 +208,19 @@ Max's morning tuning of the inverted sheet (2026-12-06): texture off ("así est�
 mejor"), then "bajá el blanco, más ámbar, menos brillo" twice and "el texto más
 oscuro": sheet #EDBC78 → #E9B262 → #E6A852, white cap 420 → 340 → 280 nits (the
 sheet 232 → 170 → 127 nits), ink #1C140D → #120A05, spread 0.35 → 0.45 (fixed).
+Then "a little more amber, less bright" ×3 and "less red" ×2: sheet #DCA044 →
+#D6A246 (hue 34° → 38°), the sheet ≈ 74 nits on the TCL. Then "darker text, like the
+clock on the banner": contrast does NOT darken letters (their solid pixels are
+already ink; what reads light is the half-covered edge pixels, which sit at the
+curve's middle). What works: a WEIGHT curve on the inverted lightness (yi^1.5,
+with contrast 1.55 so the window's ground still reaches the full sheet) — an edge
+pixel half covered went from 37 % to 16 % of the way to the sheet — and heavier
+strokes (spread 0.70). Then "amazing on the TCL, a little reddish and bright on
+the laptop": the SAME signal looks different on each panel (the laptop's own
+panel and HDR mapping): per-screen values, `sheet@eDP-1=D2A850 nits@eDP-1=137`
+(hue 41°, ≈ 58 nits there). `reference/paper25-invert-amber.frag` is that state.
+Rule for the product: Paper needs a per-screen sheet and brightness, tuned by eye
+on each screen (or measured with the camera against a reference).
 
 Tried and left out: a lamp falloff toward the corners (on a mini-LED it reads as
 uneven backlight); fibres (invisible at 0.16 mm pixels, and they cost);
