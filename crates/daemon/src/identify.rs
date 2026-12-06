@@ -113,6 +113,12 @@ impl Canvas {
 
     /// A filled rounded rectangle, its edge smoothed over one pixel.
     fn rounded(&mut self, inset: f64, radius: f64, c: [f32; 4]) {
+        self.ring(inset, radius, f64::INFINITY, c);
+    }
+
+    /// The `width`-wide rim inside a rounded rectangle (`INFINITY`: filled),
+    /// its edges smoothed over one pixel.
+    fn ring(&mut self, inset: f64, radius: f64, width: f64, c: [f32; 4]) {
         let (w, h) = (self.w as f64 - 2.0 * inset, self.h as f64 - 2.0 * inset);
         for y in 0..self.h {
             for x in 0..self.w {
@@ -121,7 +127,8 @@ impl Canvas {
                 let qx = (px - w / 2.0).abs() - (w / 2.0 - radius);
                 let qy = (py - h / 2.0).abs() - (h / 2.0 - radius);
                 let outside = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - radius;
-                let cover = (0.5 - outside).clamp(0.0, 1.0) as f32;
+                // (Inside the rim's inner edge: not the rim.)
+                let cover = ((0.5 - outside).clamp(0.0, 1.0) - (0.5 - outside - width).clamp(0.0, 1.0)) as f32;
                 if cover > 0.0 {
                     self.blend(x as i32, y as i32, c, cover);
                 }
@@ -223,7 +230,10 @@ impl App {
         let scale = self.identify.plates[i].scale;
         let (w, h) = ((f64::from(lw) * scale).round().max(1.0) as usize, (f64::from(lh) * scale).round().max(1.0) as usize);
         let mut canvas = Canvas::new(w, h);
-        canvas.rounded(0.5, RADIUS * scale, [0.07, 0.07, 0.08, 0.88]);
+        // (Nearly solid, and a light rim: a dark plate over a dark window
+        // had no edge to be seen by — the TCL, 2026-12-06.)
+        canvas.rounded(0.5, RADIUS * scale, [0.07, 0.07, 0.08, 0.94]);
+        canvas.ring(0.5, RADIUS * scale, (1.5 * scale).max(1.0), [1.0, 1.0, 1.0, 0.22]);
         let (name, note) = (self.identify.plates[i].name.clone(), self.identify.plates[i].note.clone());
         // The words: drawn once to learn their width, then put centred.
         let Some(renderer) = self.options_renderer.as_mut().or(self.renderer.as_mut()) else {
@@ -308,5 +318,14 @@ mod tests {
         assert!(alpha(0, 0) < 1e-6, "a corner is cut away");
         let edge = alpha(50, 0);
         assert!(edge > 0.0 && edge <= 1.0, "the top edge is drawn: {edge}");
+    }
+
+    #[test]
+    fn a_rim_is_drawn_at_the_edge_and_not_in_the_middle() {
+        let mut c = Canvas::new(100, 60);
+        c.ring(0.5, 20.0, 2.0, [1.0, 1.0, 1.0, 1.0]);
+        let alpha = |x: usize, y: usize| c.px[(y * 100 + x) * 4 + 3];
+        assert!(alpha(50, 1) > 0.9, "the rim at the top edge");
+        assert!(alpha(50, 30) < 1e-6, "the middle is left clear");
     }
 }
