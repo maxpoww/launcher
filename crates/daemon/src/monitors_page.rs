@@ -1018,11 +1018,9 @@ pub(crate) fn view(view: &mut ControlView) {
         group.choices.push(choice(crate::i18n::fill(tr("Only {name}"), &[("name", &only_name)]), alone.is_some(), "only"));
         view.groups.push(group);
     }
-    if many {
-        if !mirrored {
-            view.groups.push(words("Options", "monitors-options", &WHERE, options));
-            view.groups.push(words("Dock", "monitors-dock", &WHERE, dock));
-        }
+    if many && !mirrored {
+        view.groups.push(words("Options", "monitors-options", &WHERE, options));
+        view.groups.push(words("Dock", "monitors-dock", &WHERE, dock));
     }
     // (With another screen to go to — or the built-in OFF just now, shut,
     // the TV the one screen on: when this is wanted most.)
