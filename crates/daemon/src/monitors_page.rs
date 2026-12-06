@@ -812,6 +812,37 @@ fn connected_screens() -> Vec<Monitor> {
     crate::hypr::monitors_all_json().map(|j| crate::display::parse_monitors(&j)).unwrap_or_default()
 }
 
+/// The screens the dock itself turned off for "Only …" (their connectors),
+/// kept in the runtime dir: only these are turned on again when no screen is
+/// alone any more — a screen something else turned off stays off (max-18's
+/// rig, 2026-12-06: the dock turned on a screen it had never turned off).
+/// The runtime dir, not the settings: a new session's compositor has every
+/// screen on anyway.
+fn alone_off_path() -> Option<std::path::PathBuf> {
+    Some(std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("waverunner").join("alone-off"))
+}
+
+fn alone_off_read() -> Vec<String> {
+    alone_off_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect()).unwrap_or_default()
+}
+
+fn alone_off_write(names: &[String]) {
+    let Some(path) = alone_off_path() else {
+        return;
+    };
+    if names.is_empty() {
+        let _ = std::fs::remove_file(&path);
+        return;
+    }
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, names.join("\n") + "\n").is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
 /// The screen kept alone now (its selector): the choice made with exactly
 /// these screens connected, the screen among them.
 fn alone_now(saved: &MonitorsChoice, connected: &[Monitor]) -> Option<String> {
@@ -1560,6 +1591,7 @@ impl App {
         let is_off = |m: &Monitor| off.contains(&m.name);
         let some_on = all.iter().any(|m| !is_off(m));
         let mut changed = false;
+        let mut ours = alone_off_read();
         match keep {
             Some(keep) => {
                 if let Some(m) = all.iter().find(|m| m.selector() == keep && is_off(m)) {
@@ -1571,20 +1603,31 @@ impl App {
                     }
                     info!("monitors: {} on, alone", m.name);
                     crate::display::set_screen_on(m, true, saved.displays.get(&keep));
+                    ours.retain(|n| *n != m.name);
                     changed = true;
                 }
                 for m in all.iter().filter(|m| m.selector() != keep && !is_off(m)) {
                     info!("monitors: {} off ({} alone)", m.name, keep);
                     crate::display::set_screen_on(m, false, None);
+                    if !ours.contains(&m.name) {
+                        ours.push(m.name.clone());
+                    }
                     changed = true;
                 }
+                alone_off_write(&ours);
             }
             None => {
                 let lid_holds = |m: &Monitor| {
                     crate::launcher_prefs::built_in(m) && lid_closed() == Some(true) && !saved.monitors.lid_keeps_built_in && all.iter().any(|o| !crate::launcher_prefs::built_in(o))
                 };
-                let back: Vec<&Monitor> = all.iter().filter(|m| is_off(m) && !lid_holds(m)).collect();
+                // (Only the screens the dock turned off for it.)
+                let back: Vec<&Monitor> = all.iter().filter(|m| is_off(m) && ours.contains(&m.name) && !lid_holds(m)).collect();
                 if back.is_empty() {
+                    // (Gone or on again by other hands: forgotten.)
+                    let kept: Vec<String> = ours.iter().filter(|n| all.iter().any(|m| &m.name == *n && is_off(m))).cloned().collect();
+                    if kept != ours {
+                        alone_off_write(&kept);
+                    }
                     return;
                 }
                 if !some_on {
@@ -1594,8 +1637,10 @@ impl App {
                 for m in back {
                     info!("monitors: {} on again (no screen alone)", m.name);
                     crate::display::set_screen_on(m, true, saved.displays.get(&m.selector()));
+                    ours.retain(|n| *n != m.name);
                     changed = true;
                 }
+                alone_off_write(&ours);
             }
         }
         if !changed {
