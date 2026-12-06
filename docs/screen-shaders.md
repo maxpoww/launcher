@@ -292,7 +292,17 @@ The laptop's webcam pointed at the TCL turns "judge by eye" into numbers.
 6. Measure the cost (§4) against no filter and Black and white.
 7. Tell the person what they will see that a screenshot will not.
 
-## 8. Product plan (not built yet)
+## 8. Built: Controls → Filters (2026-12-06)
+
+`crates/daemon/src/filters.rs` (the generator in Rust, the schedule, keeping it on)
+and `filters_page.rs` (the page). Per screen: a filter by day and one at night (Off ·
+Paper · Black and white), the night by the sun or by hours, Paper's own tuning per
+screen (Tone, Colour, Brightness, Ink; Dark windows as paper; Texture). Re-applied at
+the dock's start, after reloads, on screens plugged in or out, on night-light changes
+and at dusk/dawn. A black-and-white HDR screen carries the night light in the shader.
+The repo's CLAUDE.md has the details; the plan below was the starting point.
+
+## 8b. Product plan as first written
 
 - Controls → **Filters**: Off · Black and white · Paper, a strength; saved in
   settings.json; the dock owns a Rust port of the generator, writes

@@ -2795,5 +2795,18 @@
  "Dim windows out of focus": "Oscurecer las ventanas sin foco",
  "Identify": "Identificar",
  "Only {name}": "Solo {name}",
- "Make main": "Hacer principal"
+ "Make main": "Hacer principal",
+ "Filters": "Filtros",
+ "Amber": "Ámbar",
+ "A filter changes how a screen looks: like paper, or in black and white.": "Un filtro cambia cómo se ve una pantalla: como papel, o en blanco y negro.",
+ "By day": "De día",
+ "Dusk to dawn": "Del atardecer al amanecer",
+ "Hours": "Horas",
+ "Night": "Noche",
+ "Paper on {screen}": "Papel en {screen}",
+ "Tone": "Tono",
+ "Dark windows as paper": "Ventanas oscuras como papel",
+ "Texture": "Textura",
+ "The night light rests on this screen while it wears Paper.": "La luz nocturna descansa en esta pantalla mientras lleva Papel.",
+ "filters filter screen paper reading e-ink eink kindle sepia amber black white grey gray greyscale grayscale monochrome shader night schedule eyes": "filtros filtro pantalla papel lectura tinta electrónica e-ink kindle sepia ámbar blanco negro gris escala de grises monocromo shader noche horario ojos"
 }

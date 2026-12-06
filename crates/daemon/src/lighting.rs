@@ -592,6 +592,8 @@ impl App {
         self.lighting_apply_if_due();
         // The night light by itself rides this tick too (`screen.rs`).
         self.night_light_tick();
+        // …and the screen filters' day and night (`filters.rs`).
+        self.filters_tick();
         if !self.lighting.on {
             return;
         }

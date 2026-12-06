@@ -779,6 +779,7 @@ pub(crate) fn is_control(label: &str) -> bool {
             | "Printers"
             | "Shortcuts"
             | "Screenshots"
+            | "Filters"
             | "Games"
             | "AI"
             | "Rounded corners"
@@ -951,6 +952,11 @@ fn slider(key: &'static str, level: u8) -> Group {
     let lit = (level + SLIDER_STEP / 2) / SLIDER_STEP;
     let choices = (0..=100 / SLIDER_STEP).map(|i| choice(String::new(), i == lit, (i * SLIDER_STEP).to_string())).collect();
     Group { slider: true, ..group(None, key, 0.0, choices) }
+}
+
+/// [`slider`], for the pages built in their own modules.
+pub(crate) fn slider_of(key: &'static str, level: u8) -> Group {
+    slider(key, level)
 }
 
 /// What a slider's level is called: Off, as made, full, or its number.
@@ -3152,6 +3158,7 @@ pub(crate) fn read(label: &'static str, ui: &UiFacts, zone: &mut ZonePick) -> Co
         "Printers" => crate::printers_page::view(&mut view),
         "Shortcuts" => crate::shortcuts_page::view(&mut view),
         "Screenshots" => crate::shots_page::view(&mut view),
+        "Filters" => crate::filters_page::view(&mut view),
         "Games" => crate::games_page::view(&mut view, ui.game.as_ref()),
         "AI" => crate::ai_page::view(&mut view),
         "Rounded corners" => crate::corners::view(&mut view),
@@ -3638,6 +3645,9 @@ pub(crate) fn apply(key: &str, value: &str, zone: &mut ZonePick) -> Applied {
         k if crate::title_bars::is_key(k) => crate::title_bars::pick(k, value),
         k if k.starts_with("shots-") => {
             crate::shots_page::apply(k, value);
+        }
+        k if k.starts_with("filters-") => {
+            crate::filters_page::apply(k, value);
         }
         "clock" => {
             GolemSettings::change(|s| {

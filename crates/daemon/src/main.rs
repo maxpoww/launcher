@@ -64,6 +64,8 @@ mod game_mode;
 mod games_page;
 mod ai_page;
 mod shots_page;
+mod filters;
+mod filters_page;
 mod corners;
 mod title_bars;
 mod input_page;

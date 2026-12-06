@@ -131,6 +131,10 @@ impl App {
         if let Some(k) = self.screen.temperature_k {
             self.apply_screen_temperature(k);
         }
+        // The screen filters ride the same moments (`filters.rs`): a reload
+        // drops them, a screen plugged in needs its branch, and a black-and-
+        // white HDR screen carries the night light's colour in the shader.
+        crate::filters::assert();
     }
 
     /// The temperature applier. `hyprctl` talks to a running hyprsunset; when

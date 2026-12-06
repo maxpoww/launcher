@@ -968,6 +968,29 @@ The big daemon files are cohesive but long — go straight to the function:
   sound. Not kept across a dock restart (the file and the
   clipboard are; the preview and the editor's still are memory). Rig: `capture press|release|shot`, `capture preview
   click|close|state`, `capture edit`; the state line says `mode live|still`, `key down|up`, `preview out <file>|none`.
+- `filters.rs` + `filters_page.rs` — SCREEN FILTERS (Max, 2026-12-06: paper and black and white, then "on controls we need
+  to set filter per screen, set them auto for different times… it have to be complete"; the study, the camera lab and every
+  measured number: `docs/screen-shaders.md`, the lab tools `tools/screen-filters/`). Hyprland's `decoration:screen_shader` is
+  ONE shader for all screens, run last; an HDR screen hands it the PQ signal (BT.2020, SDR white = its `sdrMaxLuminance`), an
+  SDR screen sRGB; only `wl_output` tells them apart. So `filters::shader` WRITES it for the screens of now (`facts` from
+  `j/monitors`: id, HDR, white, px/mm), a branch a screen in `main` (`paper(…)` / `bw(…)` with its numbers baked in; a screen
+  wearing nothing passes through), every filter in linear BT.709 with white = 1. `filters::assert` keeps it on (idempotent,
+  two IPC questions): from `App::apply_screen_state` (dock start, monitoradded/removed, configreloaded — a reload drops the
+  option —, every night-light change: a B&W HDR screen multiplies the night light's colour in, `night_rgb`, hyprsunset's
+  formula), after every pick, and from `App::filters_tick` (the lighting's 30 s tick) when day turns to night. The file is
+  named by its content (`~/.local/state/golem/filters/standard-<hash>.frag`; old ones tidied, other files there left alone):
+  Hyprland repaints every screen whole only when the PATH changes (`PropRefresher`, `REFRESH_SCREEN_SHADER`). With nothing to
+  wear it takes off only a shader from that folder. The choice is `filters` in settings.json (`FilterChoice`: per screen by
+  selector `ScreenFilter { day, night, paper: PaperTune }`, the night by the sun — civil dusk — or hours). PaperTune's levels
+  (0–100): tone = hue 26°–56°, colour = HSV saturation (V 0.86), light = 25·12^t nits (the cap re-solved for it; on SDR a
+  fraction of an assumed 200), ink = spread 0.25+0.72t, weight 1+0.8t, contrast 1.40+0.25t (so a dark window's ground still
+  reaches the sheet); dark windows = lightness turned over (the spread then takes the MAX, gated on dark), texture = tooth +
+  warped-sine pulp in millimetres. Max's paper = TCL tone 35 colour 57 light 47 ink 62, laptop tone 80 colour 54 light 40,
+  both dark windows, no texture. The page: Screen (opens on the focused one) · By day · At night (Off · Paper · Black and
+  white) · Night (while a screen differs: Dusk to dawn · Hours, From/Until) · Paper on <screen> (Tone · Colour · Brightness ·
+  Ink, a notch at as made; Dark windows as paper; Texture; As made). Captures are pre-shader: no screenshot shows a filter.
+  GLSL check: `FILTERS_SAMPLES=<dir> cargo test -- --ignored filters_samples` then `glslangValidator -S frag` each.
+  Rig: `display show filters`, `display pick <g> <n>`.
 - `shots_page.rs` — Controls → SCREENSHOTS (Max, 2026-11-16: "show the banner, hide the dock and idk what more…
   the rest is good, build it"): Print takes (The whole screen · Let me choose first — a word row), In the picture
   (Banner · Dock · Pointer), After a shot (Copy to the clipboard · Show the preview) — switches of THE KIT under

@@ -670,6 +670,9 @@ pub(crate) struct GolemSettings {
     /// The Screenshots page's choices ([`crate::shots_page`]).
     #[serde(default, skip_serializing_if = "crate::shots_page::ShotChoice::is_default")]
     pub screenshots: crate::shots_page::ShotChoice,
+    /// The screen filters (Controls → Filters, [`crate::filters`]).
+    #[serde(default, skip_serializing_if = "crate::filters::FilterChoice::is_default")]
+    pub filters: crate::filters::FilterChoice,
     /// The Games page's choices ([`crate::games_page`]): the boost.
     #[serde(default, skip_serializing_if = "crate::games_page::GameChoice::is_default")]
     pub games: crate::games_page::GameChoice,

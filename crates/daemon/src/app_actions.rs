@@ -115,6 +115,8 @@ const CTL_EQ: &str = r#"<path d="M4 2.4v5M4 10.6v3M8 2.4v1.4M8 7v6.6M12 2.4v4.2M
 const CTL_VOLUME: &str = r#"<path d="M1.8 6.2v3.6h2.4l3 3V3.2l-3 3z"/><path d="M9.6 6.2a2.6 2.6 0 0 1 0 3.6M11.8 4.4a5.2 5.2 0 0 1 0 7.2"/>"#;
 const CTL_BRIGHTNESS: &str = r#"<circle cx="8" cy="8" r="2.8"/><path d="M8 1.6v1.7M8 12.7v1.7M1.6 8h1.7M12.7 8h1.7M3.5 3.5l1.2 1.2M11.3 11.3l1.2 1.2M3.5 12.5l1.2-1.2M11.3 4.7l1.2-1.2"/>"#;
 const CTL_BLUETOOTH: &str = r#"<path d="M4.4 4.8 11.4 11l-3.4 3V2l3.4 3-7 6.2"/>"#;
+// Screen filters (Controls → Filters): a circle half filled, the contrast sign.
+const CTL_FILTERS: &str = r##"<circle cx="8" cy="8" r="5.8"/><path d="M8 2.2a5.8 5.8 0 0 1 0 11.6z" fill="#fff" stroke="none"/>"##;
 const CTL_NIGHT: &str = r#"<path d="M13 9.7A5.7 5.7 0 0 1 6.3 3a5.7 5.7 0 1 0 6.7 6.7z"/>"#;
 const CTL_LAUNCHER: &str = r##"<rect x="1.8" y="10.4" width="12.4" height="3.4" rx="1.7"/><circle cx="5" cy="12.1" r=".7" fill="#fff" stroke="none"/><circle cx="8" cy="12.1" r=".7" fill="#fff" stroke="none"/><circle cx="11" cy="12.1" r=".7" fill="#fff" stroke="none"/><path d="M8 2.2v5.4M5.8 5.4 8 7.6l2.2-2.2"/>"##;
 const CTL_MONITORS: &str = r#"<rect x="1.6" y="3.2" width="8" height="6" rx="1"/><path d="M9.6 5.4h3.6a1.2 1.2 0 0 1 1.2 1.2v4.2a1.2 1.2 0 0 1-1.2 1.2H8.4a1.2 1.2 0 0 1-1.2-1.2V9.2M5.6 9.2v2.4M3.6 11.6h4"/>"#;
@@ -199,6 +201,7 @@ const SYMBOLS: &[(&str, Symbol)] = &[
     ("ctl-eq", Symbol::Lines(CTL_EQ)),
     ("ctl-wallpaper", Symbol::Glyph("pic")),
     ("ctl-night", Symbol::Lines(CTL_NIGHT)),
+    ("ctl-filters", Symbol::Lines(CTL_FILTERS)),
     ("ctl-tiles", Symbol::Glyph("grid")),
     ("ctl-corners", Symbol::Lines(CTL_CORNERS)),
     ("ctl-launcher", Symbol::Lines(CTL_LAUNCHER)),

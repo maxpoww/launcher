@@ -56,7 +56,7 @@ type Item = (&'static str, u8, &'static str);
 /// The settings in the order they stand on the grid — kin beside kin: how
 /// Golem looks, the screen and the sound, the connections, power, the
 /// owner's security, the keys and the system. Fixed: use moves nothing.
-const SETTINGS: [Item; 46] = [
+const SETTINGS: [Item; 47] = [
     // (name, kin, search keywords: what else people call it or look for
     // it by).
     // How Golem looks.
@@ -78,6 +78,9 @@ const SETTINGS: [Item; 46] = [
     ("Monitors", 1, "monitors screens displays external tv projector arrange mirror extend isolated rotate turn resolution scale lid"),
     ("Brightness", 1, "display screen backlight dim auto sensor light"),
     ("Night light", 1, "display screen warm blue light sunset eyes night automatic schedule"),
+    // SCREEN FILTERS (Max, 2026-12-06; `filters.rs`): paper or black and white,
+    // per screen, by day and at night.
+    ("Filters", 1, "filters filter screen paper reading e-ink eink kindle sepia amber black white grey gray greyscale grayscale monochrome shader night schedule eyes"),
     // What Print takes and what becomes of a shot (Max, 2026-11-16).
     ("Screenshots", 1, "screenshot screenshots screen shot capture print prtsc snip snipping record recording video film screencast clipboard preview pointer cursor banner dock sound"),
     ("Sound output", 1, "audio speakers speaker headphones output"),
@@ -461,6 +464,7 @@ fn symbol_of(label: &str) -> &'static str {
         "Equalizer" => "ctl-eq",
         "Wallpaper" => "ctl-wallpaper",
         "Night light" => "ctl-night",
+        "Filters" => "ctl-filters",
         "Tiles" => "ctl-tiles",
         "Rounded corners" => "ctl-corners",
         "Launcher" => "ctl-launcher",
