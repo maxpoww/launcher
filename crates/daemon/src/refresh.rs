@@ -183,6 +183,33 @@ pub(crate) fn rig_rates() -> Vec<f64> {
         .unwrap_or_default()
 }
 
+/// A rate the compositor refused gives way to the next one down (a screen
+/// beside others: two joined pipes for one 4K at 165 Hz left none for a third
+/// screen, 2026-12-05). The highest of `rates` under `hz`, never under 60
+/// (a screen at 30 Hz is worse than one dark). `None`: nothing left to try.
+pub(crate) fn step_down(rates: &[f64], hz: f64) -> Option<f64> {
+    rates.iter().copied().filter(|r| *r < hz - 0.5 && *r > 59.5).max_by(f64::total_cmp)
+}
+
+/// `want`, held to what a set of screens leaves this one (`cap`): the
+/// highest of `rates` at or under both. (None at or under: the lowest.)
+pub(crate) fn capped(rates: &[f64], want: f64, cap: f64) -> f64 {
+    let top = want.min(cap) + 0.5;
+    rates.iter().copied().filter(|r| *r <= top).max_by(f64::total_cmp).or_else(|| rates.iter().copied().min_by(f64::total_cmp)).unwrap_or(want)
+}
+
+/// Which of the screens (`(width, height, hz)`, `None` where nothing can be
+/// stepped) makes the most room by stepping down: the one drawing the most
+/// pixels a second.
+pub(crate) fn heaviest(screens: &[Option<(u32, u32, f64)>]) -> Option<usize> {
+    screens
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| s.map(|(w, h, hz)| (i, f64::from(w) * f64::from(h) * hz)))
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
+
 /// `165 Hz`, `59.94 Hz`.
 pub(crate) fn hz_text(hz: f64) -> String {
     if (hz - hz.round()).abs() < 0.01 {
@@ -195,6 +222,32 @@ pub(crate) fn hz_text(hz: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_rate_steps_to_the_next_down_never_under_sixty() {
+        let rates = [48.0, 60.0, 120.0, 144.0, 165.0];
+        assert_eq!(step_down(&rates, 165.0), Some(144.0));
+        assert_eq!(step_down(&rates, 144.0), Some(120.0));
+        assert_eq!(step_down(&rates, 120.0), Some(60.0));
+        assert_eq!(step_down(&rates, 60.0), None, "48 Hz is no rate to step to");
+    }
+
+    #[test]
+    fn a_set_of_screens_holds_a_rate_to_what_it_leaves() {
+        let rates = [60.0, 120.0, 144.0, 165.0];
+        assert_eq!(capped(&rates, 165.0, 120.0), 120.0);
+        assert_eq!(capped(&rates, 60.0, 120.0), 60.0, "a lower wish stays lower");
+        assert_eq!(capped(&rates, 165.0, 130.0), 120.0, "the highest under the cap");
+        assert_eq!(capped(&rates, 165.0, 30.0), 60.0, "none under it: the lowest");
+    }
+
+    #[test]
+    fn the_screen_drawing_the_most_steps_first() {
+        // The TCL at 4K 165, a TV at 1360x768 60, the laptop at 3200x2000 165.
+        let screens = [Some((3200, 2000, 165.0)), Some((3840, 2160, 165.0)), None];
+        assert_eq!(heaviest(&screens), Some(1));
+        assert_eq!(heaviest(&[None, None]), None);
+    }
 
     fn choice(dynamic: Option<bool>, battery: Option<f64>, plugged: Option<f64>) -> RefreshChoice {
         RefreshChoice { dynamic, battery, plugged }

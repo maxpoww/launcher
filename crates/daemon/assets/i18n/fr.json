@@ -2768,5 +2768,9 @@
  "trackpad touchpad pointer cursor speed tap click right click two fingers corner left handed scrolling natural typing size": "pavé tactile touchpad trackpad pointeur curseur vitesse toucher clic clic droit deux doigts coin gaucher défilement naturel saisie taille",
  "{button}: what it does": "{button} : ce qu'il fait",
  "Windows and desks": "Fenêtres et bureaux",
- "Up|way": "Haut"
+ "Up|way": "Haut",
+ "Identify": "Identifier",
+ "Screens on": "Écrans allumés",
+ "All screens": "Tous",
+ "Only {name}": "Seulement {name}"
 }

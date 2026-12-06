@@ -2768,5 +2768,9 @@
  "trackpad touchpad pointer cursor speed tap click right click two fingers corner left handed scrolling natural typing size": "trackpad touchpad puntatore cursore velocità tocco clic clic destro due dita angolo mancini scorrimento naturale digitazione dimensione",
  "{button}: what it does": "{button}: cosa fa",
  "Windows and desks": "Finestre e scrivanie",
- "Up|way": "Su"
+ "Up|way": "Su",
+ "Identify": "Identifica",
+ "Screens on": "Schermi accesi",
+ "All screens": "Tutti",
+ "Only {name}": "Solo {name}"
 }

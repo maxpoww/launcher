@@ -216,6 +216,7 @@ mod unfurl;
 #[allow(dead_code)]
 mod residue;
 mod transition;
+mod identify;
 mod trash;
 mod usage;
 mod usb_watch;
@@ -1098,6 +1099,9 @@ fn main() -> anyhow::Result<()> {
         refresh_forced: None,
         monitors_turn: None,
         monitors_mirror_desks: Vec::new(),
+        screen_desks: Vec::new(),
+        identify: identify::Identify::default(),
+        monitors_page_was_open: false,
         display_pointer: None,
         veil: transition::Veil::bind(&globals, &qh, layer_shell),
         screen_kit,
@@ -1640,6 +1644,8 @@ fn main() -> anyhow::Result<()> {
     // THE LID: told of by the compositor, looked at now.
     app.lid_binds();
     app.monitors_lid();
+    // ONE SCREEN ALONE, chosen for this set of screens: the others off.
+    app.monitors_alone_apply();
     app.monitors_modeless();
     // The palette: the shell wears it, the apps get its files — at the light
     // the sun asks for now, where Ambient is on.
@@ -2543,6 +2549,16 @@ pub struct App {
     /// connector, the workspace): shown again when it has its own picture
     /// back (the Monitors page's Mirror).
     monitors_mirror_desks: Vec<(String, i64)>,
+    /// THE DESKS THE SCREENS SHOWED, newest last (connector, workspace), from
+    /// the compositor's news (`focusedmon`, `workspace`): when a screen comes
+    /// back (plugged in again, a lid opened) each screen shows again the
+    /// newest of its own desks it showed (`App::monitors_desks_settle`).
+    screen_desks: Vec<(String, i64)>,
+    /// Each screen's name on it for a few seconds (`identify.rs`).
+    identify: identify::Identify,
+    /// Whether the Monitors page was open at the last look (it names the
+    /// screens on them as it opens).
+    monitors_page_was_open: bool,
     /// The pointer to put back once a change of scale has landed.
     display_pointer: Option<display::PointerFix>,
     /// What a change of scale is dissolved with, the dissolve in flight, and
@@ -8265,6 +8281,10 @@ impl LayerShellHandler for App {
             self.dissolve_end();
             return;
         }
+        if self.is_identify_surface(layer.wl_surface()) {
+            self.identify_closed(layer.wl_surface());
+            return;
+        }
         // Any other surface of the shell's but the dock's: made again on
         // the main screen (`shell_screens.rs`).
         if self.part_closed(layer.wl_surface()) {
@@ -8347,6 +8367,10 @@ impl App {
         // dock/card.
         if self.is_dissolve_surface(layer.wl_surface()) {
             self.configure_dissolve(layer.wl_surface(), configure);
+            return;
+        }
+        if self.is_identify_surface(layer.wl_surface()) {
+            self.configure_identify(layer.wl_surface(), configure);
             return;
         }
         if self.is_veil_surface(layer.wl_surface()) {

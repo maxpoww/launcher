@@ -96,7 +96,7 @@ impl Mode {
         }
     }
 
-    fn same_size(&self, other: &Mode) -> bool {
+    pub(crate) fn same_size(&self, other: &Mode) -> bool {
         self.w == other.w && self.h == other.h
     }
 
@@ -248,6 +248,34 @@ pub(crate) fn modeless(m: &serde_json::Value) -> bool {
 /// nested compositor draws in (`WAYLAND-1`, `X11-1`).
 pub(crate) fn stand_in(name: &str) -> bool {
     name.starts_with("FALLBACK") || name.starts_with("WAYLAND-") || name.starts_with("X11-")
+}
+
+/// Every connected screen's selector — those off and those on with no
+/// picture included — as a set of screens is known (`monitors_page::set_key`).
+pub(crate) fn connected_set() -> String {
+    let Some(json) = hypr::monitors_all_json() else {
+        return String::new();
+    };
+    let raw: Vec<(String, String)> = json
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| Some((m["name"].as_str()?.to_owned(), m["description"].as_str().unwrap_or("").trim().to_owned())))
+        .filter(|(n, _)| !stand_in(n))
+        .collect();
+    let sels: Vec<String> = raw
+        .iter()
+        .map(|(n, d)| {
+            // (Two that say the same are known by their connectors.)
+            let twin = !d.is_empty() && raw.iter().filter(|(_, o)| o == d).count() > 1;
+            if d.is_empty() || twin {
+                n.clone()
+            } else {
+                format!("desc:{d}")
+            }
+        })
+        .collect();
+    crate::monitors_page::set_key(sels.iter().map(String::as_str))
 }
 
 /// The screens, those that say they are the same as another connected one
@@ -1040,7 +1068,7 @@ fn cursor_theme() -> String {
     std::env::var("XCURSOR_THEME").ok().filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).unwrap_or_else(|| "phinger-cursors-light".to_owned())
 }
 
-fn lua_quote(text: &str) -> String {
+pub(crate) fn lua_quote(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
     for c in text.chars() {
@@ -1211,6 +1239,11 @@ fn screen_on_lua(name: &str, on: bool, saved: Option<&DisplayChoice>, vrr: Optio
         }
     }
     lua
+}
+
+/// Put a choice on the screen now (for the Monitors page's own ways).
+pub(crate) fn apply_choice(selector: &str, choice: &DisplayChoice) -> bool {
+    apply(selector, choice)
 }
 
 /// Put a choice on the screen now.
@@ -1690,6 +1723,8 @@ impl App {
             return;
         };
         let settings = GolemSettings::load();
+        let set = connected_set();
+        let mut asked = Vec::new();
         for m in monitors() {
             let sel = m.selector();
             // (One being tried is the owner's hand on it: left alone. A
@@ -1704,6 +1739,7 @@ impl App {
                 continue;
             }
             let mut choice = settings.monitors.refresh.get(&sel).cloned().unwrap_or_default();
+            let cap = settings.monitors.caps.get(&set).and_then(|c| c.get(&sel)).copied();
             if !on_charger && (unplugged || choice.plugged.is_none()) {
                 // What to come back to: what is on now (the cable just
                 // pulled), else what was saved, else the panel's top rate.
@@ -1722,7 +1758,17 @@ impl App {
             // (Its owner chose its rate: a rule saved for it, or a pick of
             // the Refresh rate row. Nobody did: the top on the charger.)
             let chosen = settings.displays.contains_key(&sel) || choice.dynamic.is_some();
-            let Some(hz) = crate::refresh::target(on_charger, &choice, chosen, &rates, m.mode.hz) else {
+            let goal = crate::refresh::target(on_charger, &choice, chosen, &rates, m.mode.hz);
+            // (What this set of screens leaves it, when one was found: the
+            // rate it could not have beside these others is not tried again.)
+            let goal = match cap {
+                Some(cap) => {
+                    let held = crate::refresh::capped(&rates, goal.unwrap_or(m.mode.hz), cap);
+                    ((held - m.mode.hz).abs() >= 0.5).then_some(held)
+                }
+                None => goal,
+            };
+            let Some(hz) = goal else {
                 continue;
             };
             let saved = settings.displays.get(&sel);
@@ -1736,6 +1782,66 @@ impl App {
             info!("refresh: {} {} -> {} on {source}", m.name, m.mode.rule(), rule.mode);
             // (Put on, never saved: the saved rule is the charger's.)
             apply(&sel, &rule);
+            asked.push((sel.clone(), m.name.clone(), hz));
+        }
+        if !asked.is_empty() {
+            self.refresh_verify(asked, set, 0);
+        }
+    }
+
+    /// The rates just asked for (selector, connector, rate), looked at once
+    /// the compositor has tried them: one REFUSED — the screen fell to
+    /// another, a lower rate, as when two joined pipes for the TCL's 4K at
+    /// 165 Hz leave none for a third screen (2026-12-05: it fell to 60) —
+    /// gives way to the next rate down, until one takes; the highest that
+    /// took is kept for this set of screens (`MonitorsChoice::caps`), so the
+    /// next time they are together it is asked straight away.
+    fn refresh_verify(&mut self, asked: Vec<(String, String, f64)>, set: String, round: u8) {
+        const MAX_ROUNDS: u8 = 6;
+        let armed = self.loop_handle.insert_source(Timer::from_duration(Duration::from_millis(900)), move |_, _, app: &mut App| {
+            let now = monitors();
+            let mut again = Vec::new();
+            for (sel, name, hz) in &asked {
+                let Some(m) = now.iter().find(|m| &m.name == name) else {
+                    continue;
+                };
+                if m.mode.hz >= hz - 0.5 {
+                    continue;
+                }
+                let mut rates: Vec<f64> = m.modes.iter().filter(|x| x.same_size(&m.mode)).map(|x| x.hz).collect();
+                rates.sort_by(f64::total_cmp);
+                rates.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+                let next = crate::refresh::step_down(&rates, *hz).filter(|n| *n > m.mode.hz + 0.5);
+                let keep = next.unwrap_or(m.mode.hz);
+                warn!("refresh: {name} refused {} beside the other screens (it fell to {}); {}", crate::refresh::hz_text(*hz), crate::refresh::hz_text(m.mode.hz), match next {
+                    Some(n) => format!("trying {}", crate::refresh::hz_text(n)),
+                    None => "kept there".to_owned(),
+                });
+                GolemSettings::change(|store| {
+                    store.monitors.caps.entry(set.clone()).or_default().insert(sel.clone(), keep);
+                    store.save();
+                });
+                if let (Some(n), true) = (next, round < MAX_ROUNDS) {
+                    let saved = GolemSettings::load().displays.get(sel).cloned();
+                    let rule = DisplayChoice {
+                        mode: Mode { hz: n, ..m.mode }.rule(),
+                        scale: m.scale,
+                        position: saved.as_ref().and_then(|c| c.position.clone()).or_else(|| Some(format!("{}x{}", m.pos.0.round() as i64, m.pos.1.round() as i64))),
+                        transform: saved.as_ref().and_then(|c| c.transform),
+                    };
+                    apply(sel, &rule);
+                    again.push((sel.clone(), name.clone(), n));
+                }
+            }
+            if !again.is_empty() {
+                app.refresh_verify(again, set.clone(), round + 1);
+            } else {
+                app.monitors_read_soon(Duration::from_millis(1));
+            }
+            TimeoutAction::Drop
+        });
+        if let Err(e) = armed {
+            warn!("refresh: cannot look at the rates asked for ({e})");
         }
     }
 
@@ -1761,7 +1867,14 @@ impl App {
             self.revert_display();
         }
         let now = DisplayChoice { mode: m.mode.rule(), scale: m.scale, position: None, transform: None };
+        let set = connected_set();
         GolemSettings::change(|store| {
+            // (Picked by hand: what this set of screens left it is tried
+            // again — and found again if it is still so.)
+            if let Some(caps) = store.monitors.caps.get_mut(&set) {
+                caps.remove(&sel);
+            }
+            store.monitors.caps.retain(|_, c| !c.is_empty());
             let r = store.monitors.refresh.entry(sel.clone()).or_default();
             r.dynamic = Some(dynamic);
             // (On the battery the row sets what the charger's will be;
@@ -1887,6 +2000,23 @@ impl App {
                 match at {
                     Some((k, x, y)) if k > 0 => self.monitors_moved(&rest[..k].join(" "), x, y),
                     _ => warn!("display: place <screen> <x> <y>"),
+                }
+            }
+            // SEVERAL SCREENS: each one's name on it; the quick switch (the
+            // display key); one screen alone (`alone <n>|all`, counted from
+            // 0 among the connected screens); the window sent to another
+            // screen (`send left|right|up|down|next|prev`).
+            (Some("identify"), None) => self.identify_screens(),
+            (Some("switch"), None) => self.monitors_switch(),
+            (Some("send"), Some(way)) => self.monitors_send(way),
+            (Some("alone"), Some(which)) => {
+                let connected = crate::hypr::monitors_all_json().map(|j| parse_monitors(&j)).unwrap_or_default();
+                let value = match which.parse::<usize>() {
+                    Ok(i) => connected.get(i).map(|m| format!("only:{}", m.selector())),
+                    Err(_) => Some("all".to_owned()),
+                };
+                if let Some(value) = value {
+                    self.monitors_pick("monitors-alone", &value);
                 }
             }
             (Some("keep"), None) => self.keep_display(),

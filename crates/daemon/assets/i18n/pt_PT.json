@@ -2732,5 +2732,9 @@
  "Windows and desks": "Janelas e áreas de trabalho",
  "Up|way": "Cima",
  "Buttons": "Botões",
- "Pointer": "Ponteiro"
+ "Pointer": "Ponteiro",
+ "Identify": "Identificar",
+ "Screens on": "Ecrãs ligados",
+ "All screens": "Todos",
+ "Only {name}": "Só {name}"
 }

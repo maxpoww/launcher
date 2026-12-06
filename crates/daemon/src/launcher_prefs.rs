@@ -105,14 +105,29 @@ pub(crate) fn built_in(m: &Monitor) -> bool {
     ["eDP", "LVDS", "DSI"].iter().any(|p| m.name.starts_with(p))
 }
 
-/// The screen that always has the launcher: the built-in one, else the one
-/// at the origin of the layout, else the first.
+/// The screen that always has the launcher: the one its owner made the main
+/// one (Controls → Monitors → Main screen), else the built-in one, else the
+/// one at the origin of the layout, else the first.
 pub(crate) fn main_screen(screens: &[Monitor]) -> Option<usize> {
-    screens
-        .iter()
-        .position(built_in)
+    main_screen_of(screens, chosen_main().as_deref())
+}
+
+/// [`main_screen`] with the owner's choice handed in (`None`: none made).
+pub(crate) fn main_screen_of(screens: &[Monitor], chosen: Option<&str>) -> Option<usize> {
+    chosen
+        .and_then(|sel| screens.iter().position(|m| m.selector() == sel))
+        .or_else(|| screens.iter().position(built_in))
         .or_else(|| screens.iter().position(|m| m.pos.0.abs() < 0.5 && m.pos.1.abs() < 0.5))
         .or(if screens.is_empty() { None } else { Some(0) })
+}
+
+/// The screen the owner made the main one (its selector). (The tests run
+/// with none: the file read would be the machine's.)
+fn chosen_main() -> Option<String> {
+    if cfg!(test) {
+        return None;
+    }
+    crate::display::GolemSettings::load().monitors.main
 }
 
 /// A screen's rectangle among the screens, in logical pixels.
@@ -433,6 +448,17 @@ mod tests {
         let names: Vec<(&str, &str)> = listed.iter().map(|(_, n, w)| (n.as_str(), *w)).collect();
         assert_eq!(names, [("U2720Q", "above"), ("LG", "left")]);
         assert_eq!(listed[0].0, "desc:Maker U2720Q 0001");
+    }
+
+    #[test]
+    fn the_screen_its_owner_made_main_is_main_while_it_is_there() {
+        let screens = [
+            screen("DP-1", "U2720Q", (0.0, -1440.0), 2560, 1440, 1.0),
+            screen("eDP-1", "", (0.0, 0.0), 2880, 1800, 2.0),
+        ];
+        assert_eq!(main_screen_of(&screens, Some("desc:Maker U2720Q 0001")), Some(0));
+        assert_eq!(main_screen_of(&screens, Some("desc:Maker Gone 0001")), Some(1), "chosen but not connected: the built-in");
+        assert_eq!(main_screen_of(&screens, None), Some(1));
     }
 
     #[test]

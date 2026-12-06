@@ -904,6 +904,28 @@ impl App {
         focused.push((name.to_owned(), Instant::now()));
     }
 
+    /// Screen `name` shows desk `ws` now (see `App::screen_desks`).
+    pub(crate) fn note_screen_desk(&mut self, name: &str, ws: i64) {
+        if ws <= 0 || name.is_empty() {
+            return;
+        }
+        let desks = &mut self.screen_desks;
+        desks.retain(|(n, w)| !(n == name && *w == ws));
+        desks.push((name.to_owned(), ws));
+        // (A few per screen is all that is ever asked for.)
+        if desks.len() > 64 {
+            desks.remove(0);
+        }
+    }
+
+    /// The focused screen shows desk `ws` now (`workspace`: the screen is the
+    /// one the focus last moved to).
+    pub(crate) fn note_desk_shown(&mut self, ws: i64) {
+        if let Some((name, _)) = self.dock_screens.focused.last().cloned() {
+            self.note_screen_desk(&name, ws);
+        }
+    }
+
     /// The pointer touched a stretch another screen goes on across: told
     /// apart once the news of a crossing has had `CROSS_WAIT` to come.
     pub(crate) fn dock_touch_shared(&mut self, touch: Touch) {

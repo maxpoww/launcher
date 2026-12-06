@@ -5110,6 +5110,7 @@ impl App {
             let view = self.display_view();
             self.panel.set_display(view);
         }
+        self.monitors_page_watch();
         if let Some(label) = self.panel.control_due() {
             // (Controls → AI is the page, never the ask card left behind.)
             let ai = label == crate::ai_page::LABEL;
@@ -6102,6 +6103,7 @@ impl App {
         }
         self.quick.keep_left = self.display_keep_left();
         self.quick.keep_turn = self.monitors_turn.is_some();
+        self.monitors_page_watch();
         if let Some(label) = self.quick.control_due() {
             let ui = self.ui_facts();
             self.controls_send(ControlCommand::Read(label, ui));

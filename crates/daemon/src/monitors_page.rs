@@ -106,6 +106,31 @@ pub(crate) struct MonitorsChoice {
     /// in another order. When a set comes back, its own arrangement does.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub layouts: BTreeMap<String, BTreeMap<String, Placed>>,
+    /// THE MAIN SCREEN the owner chose (its selector): the bar's, the dock's
+    /// and the desktop's home, the one the others are placed from. Absent:
+    /// the built-in, else the one at the origin (`launcher_prefs::main_screen`).
+    /// A screen chosen that is not connected counts for nothing meanwhile.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub main: Option<String>,
+    /// ONE SCREEN ALONE (the quick switch's "Only …"): with exactly the set of
+    /// screens `set` connected ([`set_key`]), every screen but `screen` is
+    /// off. Another set connected, or that screen gone: every screen on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alone: Option<Alone>,
+    /// THE HIGHEST RATE A SCREEN COULD HAVE BESIDE THE OTHERS, by set of
+    /// screens ([`set_key`]) then by selector: a rate the compositor refused
+    /// (two joined pipes for one 4K at 165 Hz leave no pipe for a third
+    /// screen) was stepped down to one that lights, and that set of screens
+    /// comes back at it (`App::refresh_assert`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub caps: BTreeMap<String, BTreeMap<String, f64>>,
+}
+
+/// See [`MonitorsChoice::alone`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Alone {
+    pub set: String,
+    pub screen: String,
 }
 
 impl MonitorsChoice {
@@ -635,7 +660,7 @@ const LAYOUTS_KEPT: usize = 24;
 
 /// What a set of screens is known by: its selectors, sorted (the order the
 /// compositor lists them in is the order they were plugged in).
-fn set_key<'a>(sels: impl IntoIterator<Item = &'a str>) -> String {
+pub(crate) fn set_key<'a>(sels: impl IntoIterator<Item = &'a str>) -> String {
     let mut sels: Vec<&str> = sels.into_iter().collect();
     sels.sort_unstable();
     sels.dedup();
@@ -781,6 +806,84 @@ fn names_screen(selector: &str, m: &Monitor) -> bool {
     }
 }
 
+/// Every connected screen, those turned off included (a screen on with no
+/// picture left out, as `parse_monitors` does).
+fn connected_screens() -> Vec<Monitor> {
+    crate::hypr::monitors_all_json().map(|j| crate::display::parse_monitors(&j)).unwrap_or_default()
+}
+
+/// The screen kept alone now (its selector): the choice made with exactly
+/// these screens connected, the screen among them.
+fn alone_now(saved: &MonitorsChoice, connected: &[Monitor]) -> Option<String> {
+    let sels: Vec<String> = connected.iter().map(Monitor::selector).collect();
+    let key = set_key(sels.iter().map(String::as_str));
+    saved.alone.as_ref().filter(|a| a.set == key && sels.contains(&a.screen)).map(|a| a.screen.clone())
+}
+
+/// THE QUICK SWITCH's ways, in Windows' order (Win+P): the main screen
+/// alone, the same picture on all, each its own, then each other screen
+/// alone. Each is (what it says, the alone pick, the Screens pick).
+pub(crate) fn switch_ways(connected: &[Monitor], main_sel: Option<&str>) -> Vec<(String, String, &'static str)> {
+    let name_of = |m: &Monitor| crate::identify::words_of(m).0;
+    let main = connected.iter().find(|m| Some(m.selector().as_str()) == main_sel).or_else(|| connected.first());
+    let mut ways = Vec::new();
+    if let Some(m) = main {
+        ways.push((crate::i18n::fill(tr("Only {name}"), &[("name", &name_of(m))]), format!("only:{}", m.selector()), "extend"));
+    }
+    ways.push((tr("Mirror").to_owned(), "all".to_owned(), "mirror"));
+    ways.push((tr("Extend").to_owned(), "all".to_owned(), "extend"));
+    for m in connected.iter().filter(|m| Some(m.selector().as_str()) != main.map(|x| x.selector()).as_deref()) {
+        ways.push((crate::i18n::fill(tr("Only {name}"), &[("name", &name_of(m))]), format!("only:{}", m.selector()), "extend"));
+    }
+    ways
+}
+
+/// Where a window sent `way` from screen `here` goes, among screens at
+/// `rects` (x, y, w, h in the desk's logical pixels): `next`/`prev` round
+/// them left to right; `left`/`right`/`up`/`down` the nearest whose middle is
+/// that way (a wide cone: a screen up and to the right is to the right and
+/// up), else round them as `prev` (left, up) or `next` (right, down) do — two
+/// screens, either key goes to the other.
+pub(crate) fn send_target(rects: &[(f64, f64, f64, f64)], here: usize, way: &str) -> Option<usize> {
+    if rects.len() < 2 || here >= rects.len() {
+        return None;
+    }
+    let round = |next: bool| {
+        let mut order: Vec<usize> = (0..rects.len()).collect();
+        order.sort_by(|&a, &b| rects[a].0.total_cmp(&rects[b].0).then(rects[a].1.total_cmp(&rects[b].1)));
+        let i = order.iter().position(|&k| k == here)?;
+        let n = order.len();
+        Some(order[if next { (i + 1) % n } else { (i + n - 1) % n }])
+    };
+    let centre = |r: &(f64, f64, f64, f64)| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+    match way {
+        "next" => round(true),
+        "prev" => round(false),
+        "left" | "right" | "up" | "down" => {
+            let (cx, cy) = centre(&rects[here]);
+            let best = rects
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != here)
+                .filter_map(|(i, r)| {
+                    let (x, y) = centre(r);
+                    let (dx, dy) = (x - cx, y - cy);
+                    let (along, across) = match way {
+                        "left" => (-dx, dy),
+                        "right" => (dx, dy),
+                        "up" => (-dy, dx),
+                        _ => (dy, dx),
+                    };
+                    (along > 1.0 && across.abs() <= along * 2.0).then_some((i, along + across.abs() * 2.0))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(i, _)| i);
+            best.or_else(|| round(matches!(way, "right" | "down")))
+        }
+        _ => None,
+    }
+}
+
 /// The words of a three-way row, and which value each sends.
 const SCREENS: [(&str, &str); 3] = [("Extend", "extend"), ("Mirror", "mirror"), ("Isolated", "isolated")];
 const WHERE: [(&str, &str); 3] = [("Main screen", "main"), ("Every screen", "every"), ("Follows you", "follows")];
@@ -825,8 +928,8 @@ pub(crate) fn view(view: &mut ControlView) {
                 w: b.w,
                 h: b.h,
                 rot: s.rot,
-                bar: !mirrored && (s.builtin || options == "every" || (!screens.iter().any(|x| x.builtin) && Some(&s.sel) == main_sel.as_ref())),
-                dock: !mirrored && (s.builtin || dock == "every" || (!screens.iter().any(|x| x.builtin) && Some(&s.sel) == main_sel.as_ref())),
+                bar: !mirrored && (options == "every" || Some(&s.sel) == main_sel.as_ref()),
+                dock: !mirrored && (dock == "every" || Some(&s.sel) == main_sel.as_ref()),
                 picked: s.sel == p.sel,
                 mirrored,
                 isolated: saved.screens.as_deref() == Some("isolated"),
@@ -837,6 +940,10 @@ pub(crate) fn view(view: &mut ControlView) {
     if !mirrored {
         picks.push(choice(tr("Turn back"), false, format!("ccw:{}", p.sel)));
         picks.push(choice(tr("Turn"), false, format!("cw:{}", p.sel)));
+    }
+    // (Each screen's name on it: which is which.)
+    if many {
+        picks.push(choice(tr("Identify"), false, "identify:"));
     }
     view.groups.push(Group { screens: shapes, ..crate::controls::group_of(None, "monitors-arrange", picks) });
     // ITS NAME under the drawing, and what it is set to.
@@ -898,9 +1005,27 @@ pub(crate) fn view(view: &mut ControlView) {
     if many {
         view.groups.push(words("Screens", "monitors-screens", &SCREENS, saved.screens.as_deref().unwrap_or("extend")));
         if !mirrored {
+            // THE MAIN SCREEN: the bar's, the dock's and the desktop's home,
+            // the one the others are placed from.
+            let mains: Vec<Choice> =
+                screens.iter().filter(|s| !s.mirror).map(|s| choice(s.short.clone(), Some(&s.sel) == main_sel.as_ref(), s.sel.clone())).collect();
+            view.groups.push(Group { labelled: true, ..crate::controls::group_of(Some("Main screen"), "monitors-main", mains) });
             view.groups.push(words("Options", "monitors-options", &WHERE, options));
             view.groups.push(words("Dock", "monitors-dock", &WHERE, dock));
         }
+    }
+    // WHICH SCREENS ARE ON: all, or one alone (the quick switch's "Only …";
+    // shown with a screen turned off too, to turn it on again).
+    let connected = connected_screens();
+    if connected.len() > 1 {
+        let alone = alone_now(&saved, &connected);
+        let mut on: Vec<Choice> = vec![choice(tr("All screens"), alone.is_none(), "all")];
+        for m in &connected {
+            let (name, _) = crate::identify::words_of(m);
+            let sel = m.selector();
+            on.push(choice(crate::i18n::fill(tr("Only {name}"), &[("name", &name)]), alone.as_deref() == Some(sel.as_str()), format!("only:{sel}")));
+        }
+        view.groups.push(Group { labelled: true, ..crate::controls::group_of(Some("Screens on"), "monitors-alone", on) });
     }
     // (With another screen to go to — or the built-in OFF just now, shut,
     // the TV the one screen on: when this is wanted most.)
@@ -920,6 +1045,10 @@ impl App {
     /// A pick on the Monitors page (`monitors-*` keys): saved, and the page
     /// read again. Nothing is applied to the screens yet.
     pub(crate) fn monitors_pick(&mut self, key: &str, value: &str) {
+        if key == "monitors-arrange" && value == "identify:" {
+            self.identify_screens();
+            return;
+        }
         let monitors = crate::display::monitors();
         let mut arranged = false;
         // RESOLUTION AND SCALE are the picked screen's own, applied live
@@ -1005,9 +1134,24 @@ impl App {
                     }
                 }
                 "monitors-screens" => c.screens = (value != "extend").then(|| value.to_owned()),
+                "monitors-alone" => {
+                    let connected = connected_screens();
+                    let sels: Vec<String> = connected.iter().map(Monitor::selector).collect();
+                    c.alone = value.strip_prefix("only:").filter(|s| sels.iter().any(|x| x == s)).map(|s| Alone {
+                        set: set_key(sels.iter().map(String::as_str)),
+                        screen: s.to_owned(),
+                    });
+                }
                 "monitors-options" => c.options = (value != "main").then(|| value.to_owned()),
                 "monitors-dock" => c.dock = (value != "follows").then(|| value.to_owned()),
                 "monitors-lid" => c.lid_keeps_built_in = value == "off",
+                // (The screen that would be the main one anyway is no
+                // choice: nothing kept, as nothing chosen.)
+                "monitors-main" => {
+                    let own: Vec<Monitor> = monitors.iter().filter(|m| !m.mirror).cloned().collect();
+                    let auto = crate::launcher_prefs::main_screen_of(&own, None).map(|i| own[i].selector());
+                    c.main = (auto.as_deref() != Some(value)).then(|| value.to_owned());
+                }
                 _ => return,
             }
             g.store();
@@ -1015,6 +1159,15 @@ impl App {
         info!("monitors: {key} = {value}");
         if key == "monitors-lid" {
             self.monitors_lid();
+        }
+        if key == "monitors-alone" {
+            self.monitors_alone_apply();
+        }
+        if key == "monitors-main" {
+            // The bar, the desktop and the deck go to it; the others are
+            // placed from it (it stays where it stands).
+            self.sync_parts_home();
+            self.monitors_arrange();
         }
         if key == "monitors-screens" {
             self.monitors_screens_apply();
@@ -1084,7 +1237,12 @@ impl App {
         };
         let inside_off = off.contains(&inside.name);
         let others_on = all.iter().filter(|m| !built_in(m) && !off.contains(&m.name)).count();
-        let keeps = GolemSettings::load().monitors.lid_keeps_built_in;
+        let saved = GolemSettings::load().monitors;
+        // (Another screen kept alone: the built-in stays off, lid or not.)
+        if alone_now(&saved, &all).is_some_and(|keep| keep != inside.selector()) {
+            return;
+        }
+        let keeps = saved.lid_keeps_built_in;
         let want_off = closed && !keeps && others_on > 0;
         if want_off && !inside_off {
             info!("monitors: the lid shut, another screen on: {} off", inside.name);
@@ -1109,6 +1267,17 @@ impl App {
             }
             let saved = GolemSettings::load().displays.get(&inside.selector()).cloned();
             crate::display::set_screen_on(inside, true, saved.as_ref());
+            // Once it is on again: its desks back on it, and the other
+            // screens' off it (the compositor gave the built-in another
+            // screen's desk: Max's terminals on the TCL's 202, 2026-12-04).
+            use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
+            let armed = self.loop_handle.insert_source(Timer::from_duration(std::time::Duration::from_millis(900)), |_, _, app: &mut App| {
+                app.monitors_desks_settle();
+                TimeoutAction::Drop
+            });
+            if let Err(e) = armed {
+                tracing::warn!("monitors: cannot bring the desks home after the lid ({e})");
+            }
         }
     }
 
@@ -1309,8 +1478,17 @@ impl App {
                     lua.push_str(&format!("hl.dispatch(hl.dsp.workspace.move({{ workspace = \"{id}\", monitor = \"{name}\" }})) "));
                 }
             }
-            let shown = self.monitors_mirror_desks.iter().position(|(n, _)| n == name).map(|i| self.monitors_mirror_desks.remove(i).1);
-            if let Some(id) = shown.filter(|&id| bound(id)) {
+            // (The desk it showed as it began to mirror; else the newest of
+            // its own it showed — a desk of another screen it showed
+            // meanwhile, as when another screen went, is not its own.)
+            let mirrored = self.monitors_mirror_desks.iter().position(|(n, _)| n == name).map(|i| self.monitors_mirror_desks.remove(i).1);
+            let shown = mirrored
+                .filter(|&id| bound(id))
+                .or_else(|| self.screen_desks.iter().rev().filter(|(n, _)| n == name).map(|&(_, id)| id).find(|&id| bound(id)));
+            // (Already showing it: nothing to do.)
+            let now =crate::hypr::fresh_json("monitors")
+                .and_then(|j| j.as_array()?.iter().find(|x| x["name"].as_str() == Some(name.as_str()))?["activeWorkspace"]["id"].as_i64());
+            if let Some(id) = shown.filter(|&id| now != Some(id)) {
                 lua.push_str(&format!("hl.dispatch(hl.dsp.focus({{ workspace = {id} }})) "));
             }
         }
@@ -1326,6 +1504,204 @@ impl App {
         if !crate::hypr::eval_ok(&lua) {
             tracing::warn!("monitors: the desks did not go home: {lua}");
         }
+    }
+
+    /// EVERY SCREEN'S DESKS ON IT (Max's terminals on the TCL's desk 202 on
+    /// the laptop after the lid opened; the TV's desk on the laptop after the
+    /// three screens' storm, 2026-12-05): the compositor does not take a desk
+    /// home when its screen comes back — plugged in again, a lid opened. Each
+    /// connected screen gets every desk bound to it back, showing the newest
+    /// of its own it showed. Not while the screens mirror (`Mirror` brings its
+    /// own home) or the overview is up.
+    pub(crate) fn monitors_desks_settle(&mut self) {
+        if self.overview_active || GolemSettings::load().monitors.screens.as_deref() == Some("mirror") {
+            return;
+        }
+        let names: Vec<String> = crate::display::monitors().into_iter().filter(|m| !m.mirror).map(|m| m.name).collect();
+        if names.len() < 2 {
+            return;
+        }
+        let keys = crate::hypr::fresh_json("activewindow").and_then(|w| w["address"].as_str().map(str::to_owned)).filter(|a| !a.is_empty());
+        let here = crate::hypr::fresh_json("monitors")
+            .and_then(|j| j.as_array()?.iter().find(|m| m["focused"].as_bool() == Some(true))?["name"].as_str().map(str::to_owned));
+        self.monitors_desks_home(&names, keys.as_deref(), here.as_deref());
+    }
+
+    /// ONE SCREEN ALONE, on the screens (`MonitorsChoice::alone`): with its
+    /// set connected, the kept one on and every other off; otherwise every
+    /// screen turned off for it on again (the built-in under a shut lid left
+    /// to the lid). Runtime only, never in the screens' rules: a start with
+    /// the kept screen gone must not find every screen off. The screens are
+    /// arranged and their desks brought home once the change has landed.
+    pub(crate) fn monitors_alone_apply(&mut self) {
+        let Some(json) = crate::hypr::monitors_all_json() else {
+            return;
+        };
+        let all = crate::display::parse_monitors(&json);
+        let off: Vec<String> = json
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|m| m["disabled"].as_bool() == Some(true))
+            .filter_map(|m| m["name"].as_str().map(str::to_owned))
+            .collect();
+        let saved = GolemSettings::load();
+        let keep = alone_now(&saved.monitors, &all);
+        let is_off = |m: &Monitor| off.contains(&m.name);
+        let some_on = all.iter().any(|m| !is_off(m));
+        let mut changed = false;
+        match keep {
+            Some(keep) => {
+                if let Some(m) = all.iter().find(|m| m.selector() == keep && is_off(m)) {
+                    if !some_on {
+                        // (From no screen on a screen turned on is not taken:
+                        // the config read again brings it.)
+                        crate::hypr::reload_config();
+                        return;
+                    }
+                    info!("monitors: {} on, alone", m.name);
+                    crate::display::set_screen_on(m, true, saved.displays.get(&keep));
+                    changed = true;
+                }
+                for m in all.iter().filter(|m| m.selector() != keep && !is_off(m)) {
+                    info!("monitors: {} off ({} alone)", m.name, keep);
+                    crate::display::set_screen_on(m, false, None);
+                    changed = true;
+                }
+            }
+            None => {
+                let lid_holds = |m: &Monitor| {
+                    crate::launcher_prefs::built_in(m) && lid_closed() == Some(true) && !saved.monitors.lid_keeps_built_in && all.iter().any(|o| !crate::launcher_prefs::built_in(o))
+                };
+                let back: Vec<&Monitor> = all.iter().filter(|m| is_off(m) && !lid_holds(m)).collect();
+                if back.is_empty() {
+                    return;
+                }
+                if !some_on {
+                    crate::hypr::reload_config();
+                    return;
+                }
+                for m in back {
+                    info!("monitors: {} on again (no screen alone)", m.name);
+                    crate::display::set_screen_on(m, true, saved.displays.get(&m.selector()));
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            return;
+        }
+        use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
+        let armed = self.loop_handle.insert_source(Timer::from_duration(std::time::Duration::from_millis(900)), |_, _, app: &mut App| {
+            app.sync_parts_home();
+            app.monitors_keep_arranged();
+            app.monitors_desks_settle();
+            TimeoutAction::Drop
+        });
+        if let Err(e) = armed {
+            tracing::warn!("monitors: cannot settle the screens after the switch ({e})");
+        }
+        self.monitors_read_soon(std::time::Duration::from_millis(1200));
+    }
+
+    /// THE QUICK SWITCH (the display key, Windows' Win+P): the Monitors page
+    /// in its box mid-screen; pressed again while it is up, the next way of
+    /// the screens (see [`switch_ways`]) is put on.
+    pub(crate) fn monitors_switch(&mut self) {
+        let up = self.quick.open_control_label() == Some("Monitors") && self.fast.boxed.is_some();
+        if !up {
+            self.settings_box("Monitors");
+            return;
+        }
+        let connected = connected_screens();
+        if connected.len() < 2 {
+            return;
+        }
+        let saved = GolemSettings::load().monitors;
+        let own: Vec<Monitor> = connected.iter().filter(|m| !m.mirror).cloned().collect();
+        let main_sel = crate::launcher_prefs::main_screen(&own).map(|i| own[i].selector());
+        let ways = switch_ways(&connected, main_sel.as_deref());
+        let alone = alone_now(&saved, &connected);
+        let now = ways
+            .iter()
+            .position(|(_, a, s)| match &alone {
+                Some(keep) => a == &format!("only:{keep}"),
+                None => a == "all" && *s == saved.screens.as_deref().unwrap_or("extend"),
+            })
+            .unwrap_or(0);
+        let (words, alone_pick, screens_pick) = ways[(now + 1) % ways.len()].clone();
+        info!("monitors: the quick switch to {words}");
+        // (Screens first: a mirror set up before the others come on.)
+        if screens_pick != saved.screens.as_deref().unwrap_or("extend") {
+            self.monitors_pick("monitors-screens", screens_pick);
+        }
+        self.monitors_pick("monitors-alone", &alone_pick);
+    }
+
+    /// SEND THE WINDOW TO ANOTHER SCREEN (Windows' Win+Shift+← →): the
+    /// window with the keyboard goes to the desk the screen `way` of it shows
+    /// — `left`, `right`, `up`, `down` (the nearest screen that way), `next`,
+    /// `prev` (round the screens in their order on the desk) — and the
+    /// keyboard and the pointer go with it.
+    pub(crate) fn monitors_send(&mut self, way: &str) {
+        let Some(win) = crate::hypr::fresh_json("activewindow") else {
+            return;
+        };
+        let Some(addr) = win["address"].as_str().filter(|a| !a.is_empty()).map(str::to_owned) else {
+            return;
+        };
+        let Some(json) = crate::hypr::fresh_json("monitors") else {
+            return;
+        };
+        struct Scr {
+            name: String,
+            id: i64,
+            rect: (f64, f64, f64, f64),
+            desk: i64,
+        }
+        let screens: Vec<Scr> = json
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|m| m["disabled"].as_bool() != Some(true) && m["name"].as_str().is_some_and(|n| !crate::display::stand_in(n)))
+            .filter_map(|m| {
+                let scale = m["scale"].as_f64().filter(|s| *s > 0.0).unwrap_or(1.0);
+                let turned = m["transform"].as_i64().unwrap_or(0) % 2 == 1;
+                let (w, h) = (m["width"].as_f64()? / scale, m["height"].as_f64()? / scale);
+                let (w, h) = if turned { (h, w) } else { (w, h) };
+                Some(Scr {
+                    name: m["name"].as_str()?.to_owned(),
+                    id: m["id"].as_i64()?,
+                    rect: (m["x"].as_f64()?, m["y"].as_f64()?, w, h),
+                    desk: m["activeWorkspace"]["id"].as_i64()?,
+                })
+            })
+            .collect();
+        if screens.len() < 2 {
+            return;
+        }
+        let here = win["monitor"].as_i64().and_then(|id| screens.iter().position(|s| s.id == id)).unwrap_or(0);
+        let Some(to) = send_target(&screens.iter().map(|s| s.rect).collect::<Vec<_>>(), here, way) else {
+            info!("monitors: no screen {way} of {}", screens[here].name);
+            return;
+        };
+        let (target, desk) = (&screens[to].name, screens[to].desk);
+        info!("monitors: window {addr} sent {way}, to {target} (desk {desk})");
+        let lua = format!("hl.dispatch(hl.dsp.window.move({{ workspace = \"{desk}\", window = \"address:{addr}\" }}))");
+        if !crate::hypr::eval_ok(&lua) {
+            tracing::warn!("monitors: the window did not go: {lua}");
+        }
+    }
+
+    /// The Monitors page has just opened (the control panel's or the quick
+    /// box's) with two screens or more: each says its name on it.
+    pub(crate) fn monitors_page_watch(&mut self) {
+        let open = |p: &crate::panel::Panel| p.open_control_label() == Some("Monitors");
+        let now = open(self.settings_panel()) || open(&self.quick);
+        if now && !self.monitors_page_was_open && self.output_state.outputs().nth(1).is_some() {
+            self.identify_screens();
+        }
+        self.monitors_page_was_open = now;
     }
 
     /// Seconds the turn being tried still has.
@@ -1451,6 +1827,15 @@ impl App {
                     WATCHING.store(false, Ordering::SeqCst);
                     return TimeoutAction::Drop;
                 }
+                // ROOM FIRST (three screens, 2026-12-05): the others may be
+                // taking every pipe the chip has (the TCL's 4K at 165 Hz takes
+                // two). The heaviest steps down a rate and the screen is asked
+                // again; only with nothing left to step is the config read
+                // again (which would put the heavy rate back meanwhile).
+                if app.monitors_make_room() {
+                    arm(app, MODELESS_FIRST, spent + wait);
+                    return TimeoutAction::Drop;
+                }
                 crate::hypr::reload_config();
                 arm(app, modeless_wait(wait), spent + wait);
                 TimeoutAction::Drop
@@ -1462,6 +1847,91 @@ impl App {
         arm(self, MODELESS_FIRST, 0);
     }
 
+    /// A screen is on with no picture beside others: the screen drawing the
+    /// most pixels a second steps its rate down one (never under 60), kept as
+    /// what this set of screens leaves it (`MonitorsChoice::caps`, applied
+    /// by `refresh_assert` from then on), and the screen with no picture is
+    /// asked again. False: nothing to step (no other screen on, or all at 60).
+    pub(crate) fn monitors_make_room(&mut self) -> bool {
+        let Some(json) = crate::hypr::monitors_all_json() else {
+            return false;
+        };
+        let modeless: Vec<(String, String)> = json
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|m| crate::display::modeless(m))
+            .filter_map(|m| Some((m["name"].as_str()?.to_owned(), m["description"].as_str().unwrap_or("").trim().to_owned())))
+            .filter(|(n, _)| !crate::display::stand_in(n))
+            .collect();
+        if modeless.is_empty() {
+            return false;
+        }
+        let others = crate::display::monitors();
+        let rates_of = |m: &Monitor| {
+            let mut rates: Vec<f64> = m.modes.iter().filter(|x| x.same_size(&m.mode)).map(|x| x.hz).collect();
+            rates.sort_by(f64::total_cmp);
+            rates.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+            rates
+        };
+        let steppable: Vec<Option<(u32, u32, f64)>> = others
+            .iter()
+            .map(|m| (!m.mirror && crate::refresh::step_down(&rates_of(m), m.mode.hz).is_some()).then_some((m.mode.w, m.mode.h, m.mode.hz)))
+            .collect();
+        let Some(i) = crate::refresh::heaviest(&steppable) else {
+            return false;
+        };
+        let m = &others[i];
+        let Some(next) = crate::refresh::step_down(&rates_of(m), m.mode.hz) else {
+            return false;
+        };
+        let (sel, set) = (m.selector(), crate::display::connected_set());
+        info!(
+            "monitors: {} has no picture beside the others; {} steps down {} -> {}",
+            modeless.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", "),
+            m.name,
+            crate::refresh::hz_text(m.mode.hz),
+            crate::refresh::hz_text(next)
+        );
+        let saved = GolemSettings::change(|g| {
+            g.monitors.caps.entry(set).or_default().insert(sel.clone(), next);
+            g.store();
+            g.displays.clone()
+        });
+        let rule = crate::display::DisplayChoice {
+            mode: crate::display::Mode { hz: next, ..m.mode }.rule(),
+            scale: m.scale,
+            position: saved.get(&sel).and_then(|c| c.position.clone()).or_else(|| Some(format!("{}x{}", m.pos.0.round() as i64, m.pos.1.round() as i64))),
+            transform: saved.get(&sel).and_then(|c| c.transform),
+        };
+        crate::display::apply_choice(&sel, &rule);
+        // The screen with no picture asked again once the pipe is free: its
+        // own rule (or the compositor's own way for one nobody set).
+        use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
+        let armed = self.loop_handle.insert_source(Timer::from_duration(std::time::Duration::from_millis(1200)), move |_, _, _app: &mut App| {
+            let saved = GolemSettings::load().displays;
+            for (name, desc) in &modeless {
+                let sel = if desc.is_empty() { name.clone() } else { format!("desc:{desc}") };
+                match saved.get(&sel) {
+                    Some(rule) => {
+                        crate::display::apply_choice(&sel, rule);
+                    }
+                    None => {
+                        crate::hypr::eval(&format!(
+                            "hl.monitor({{ output = {}, mode = \"preferred\", position = \"auto\", scale = \"auto\" }})",
+                            crate::display::lua_quote(name)
+                        ));
+                    }
+                }
+            }
+            TimeoutAction::Drop
+        });
+        if let Err(e) = armed {
+            tracing::warn!("monitors: cannot ask the screen again ({e})");
+        }
+        true
+    }
+
     pub(crate) fn monitors_plugged(&mut self) {
         use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
         self.monitors_part_twins();
@@ -1469,9 +1939,13 @@ impl App {
         let armed = self.loop_handle.insert_source(Timer::from_duration(std::time::Duration::from_millis(700)), |_, _, app: &mut App| {
             // (A screen plugged in with the lid shut: the built-in goes off.)
             app.monitors_lid();
+            // (…one screen alone with this set: the others go off.)
+            app.monitors_alone_apply();
             // (…with Mirror picked, a screen new to its rules mirrors too.)
             app.monitors_screens_apply();
             app.monitors_keep_arranged();
+            // (…and every screen's desks on it again, showing what it showed.)
+            app.monitors_desks_settle();
             TimeoutAction::Drop
         });
         if let Err(e) = armed {
@@ -1947,6 +2421,31 @@ mod tests {
         assert_eq!(c.mirror_of(), None, "kept, but Extend");
         c.screens = Some("mirror".into());
         assert_eq!(c.mirror_of(), Some("desc:LG 27UL850"));
+    }
+
+    #[test]
+    fn a_window_sent_a_way_goes_to_the_screen_that_way_else_round_them() {
+        // The laptop (1600×1000 at 0,0), the TCL above and to its right
+        // (Max's: 3072×1728 at 1600,-2072).
+        let two = [(0.0, 0.0, 1600.0, 1000.0), (1600.0, -2072.0, 3072.0, 1728.0)];
+        for way in ["right", "up", "left", "down", "next", "prev"] {
+            assert_eq!(send_target(&two, 0, way), Some(1), "{way} from the laptop");
+            assert_eq!(send_target(&two, 1, way), Some(0), "{way} from the TCL");
+        }
+        // Three in a row: left and right are the neighbours, round at the ends.
+        let row = [(0.0, 0.0, 1920.0, 1080.0), (1920.0, 0.0, 1920.0, 1080.0), (3840.0, 0.0, 1920.0, 1080.0)];
+        assert_eq!(send_target(&row, 1, "left"), Some(0));
+        assert_eq!(send_target(&row, 1, "right"), Some(2));
+        assert_eq!(send_target(&row, 2, "right"), Some(0), "no screen to the right: round to the first");
+        assert_eq!(send_target(&row, 0, "prev"), Some(2));
+        assert_eq!(send_target(&row, 0, "sideways"), None);
+        assert_eq!(send_target(&row[..1], 0, "right"), None, "one screen: nowhere");
+    }
+
+    #[test]
+    fn a_set_of_screens_is_the_same_set_whatever_order_they_come_in() {
+        assert_eq!(set_key(["desc:B", "desc:A"]), set_key(["desc:A", "desc:B"]));
+        assert_ne!(set_key(["desc:A", "desc:B"]), set_key(["desc:A", "desc:B", "HDMI-A-1"]));
     }
 
     #[test]

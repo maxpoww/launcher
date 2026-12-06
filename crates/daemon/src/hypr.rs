@@ -1477,6 +1477,7 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                                 .and_then(|d| d.trim().parse::<i64>().ok())
                             {
                                 app.desktop_drop_keys();
+                                app.note_desk_shown(id);
                                 app.on_workspace_changed(id);
                             }
                         }
@@ -1601,6 +1602,11 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                         if name == "focusedmon" {
                             if let Some(mon) = line.split(">>").nth(1).and_then(|d| d.split(',').next()) {
                                 app.screen_focused(mon.trim());
+                            }
+                            // (`focusedmon>>MON,WS`: and the desk it shows.)
+                            let mut fields = line.split(">>").nth(1).unwrap_or("").split(',');
+                            if let (Some(mon), Some(Ok(ws))) = (fields.next(), fields.next().map(|w| w.trim().parse::<i64>())) {
+                                app.note_screen_desk(mon.trim(), ws);
                             }
                         }
                         // A screen plugged in gets the wallpaper too.

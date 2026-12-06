@@ -101,7 +101,7 @@ pub(crate) type Then = Box<dyn FnOnce(&mut App)>;
 /// The globals a dissolve needs, bound once. Any may be missing: then
 /// changes are simply not dissolved.
 pub(crate) struct Veil {
-    layer_shell: LayerShell,
+    pub(crate) layer_shell: LayerShell,
     pub(crate) viewporter: Option<WpViewporter>,
     alpha: Option<WpAlphaModifierV1>,
 }
