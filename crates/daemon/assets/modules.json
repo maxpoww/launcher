@@ -142,9 +142,9 @@
        "recommended": true
       },
       {
-       "name": "gscan2pdf",
+       "name": "scantpaper",
        "what": "scan with text recognition",
-       "pkg": "gscan2pdf"
+       "pkg": "scantpaper"
       }
      ]
     }

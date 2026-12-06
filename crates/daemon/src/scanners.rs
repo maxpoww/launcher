@@ -54,9 +54,12 @@ const NETWORK: Duration = Duration::from_secs(6 * 3600);
 const PATIENCE: Duration = Duration::from_secs(40);
 
 /// The apps that scan: one of these installed and nothing is done.
-const SCAN_APPS: [&str; 8] = [
+const SCAN_APPS: [&str; 10] = [
     "org.gnome.SimpleScan",
     "simple-scan",
+    // gscan2pdf's rewrite (NixOS 26.11 removed gscan2pdf itself).
+    "org.scantpaper",
+    "scantpaper",
     "gscan2pdf",
     "xsane",
     "org.kde.skanlite",
@@ -69,7 +72,7 @@ pub(crate) const APP_ATTR: &str = "simple-scan";
 pub(crate) const APP_ID: &str = "org.gnome.SimpleScan.desktop";
 /// The scanning apps by the program each is run as, for a page that opens
 /// one (Simple Scan first: it takes the scanner to use as its argument).
-pub(crate) const SCAN_PROGRAMS: [&str; 6] = ["simple-scan", "skanpage", "skanlite", "gscan2pdf", "naps2", "xsane"];
+pub(crate) const SCAN_PROGRAMS: [&str; 7] = ["simple-scan", "skanpage", "skanlite", "scantpaper", "gscan2pdf", "naps2", "xsane"];
 
 /// What the last look found, and when.
 static SEEN: Mutex<Option<(Vec<Scanner>, Instant)>> = Mutex::new(None);
