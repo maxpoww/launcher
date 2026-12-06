@@ -222,6 +222,27 @@ panel and HDR mapping): per-screen values, `sheet@eDP-1=D2A850 nits@eDP-1=137`
 Rule for the product: Paper needs a per-screen sheet and brightness, tuned by eye
 on each screen (or measured with the camera against a reference).
 
+Then per screen: the TCL "verdoso" and the laptop "rojizo" (each moved its own way,
+twice), the laptop "more green", both "more brightness", the TCL "less colour
+(less amber)", "less brightness", "a bit more", "slightly less amber". **Max: "i
+like it."** THE PAPER MAX CHOSE (2026-12-06, `reference/paper33-invert-amber.frag`):
+
+    make_paper.py out.frag invert=1 tooth=0 mottle=0 tint=0 \
+      ink=0D0804 contrast=1.55 weight=1.5 spread=0.70 \
+      sheet=DBAA5E nits=179 sheet@eDP-1=CBB95E nits@eDP-1=138
+
+| | TCL (DP-1, HDR, 1405 SDR white) | Laptop (eDP-1, HDR, 1207) |
+|---|---|---|
+| Sheet | #DBAA5E (hue 37°, saturation 57 %) | #CBB95E (hue 50°, saturation 54 %) |
+| Sheet light | ≈ 80 nits | ≈ 67 nits |
+
+Lessons from tuning it: Max adjusts in small words ("un toque", "a little"): steps of
+about 2–3° of hue, 8–10 % of saturation, 12–15 % of brightness read as one step; a
+step back is the midpoint between the last two. Keep hue and brightness fixed when
+asked for "less colour" (lower HSV saturation, re-solve the cap for the same nits),
+and keep the brightness fixed when the hue moves (a greener sheet is a brighter one).
+Keep a new file per step (paperNN.frag): "go back" is then one line.
+
 Tried and left out: a lamp falloff toward the corners (on a mini-LED it reads as
 uneven backlight); fibres (invisible at 0.16 mm pixels, and they cost);
 two-octave value noise (cost). Known limits: a dark interface becomes dark paper
