@@ -31,7 +31,7 @@ use calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::shm::raw::RawPool;
 use tracing::{debug, warn};
 use wayland_client::protocol::wl_buffer::{self, WlBuffer};
-use wayland_client::protocol::wl_output::WlOutput;
+use wayland_client::protocol::wl_output::{self, WlOutput};
 use wayland_client::protocol::wl_shm;
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
 use wayland_protocols_wlr::screencopy::v1::client::zwlr_screencopy_frame_v1::{
@@ -298,6 +298,73 @@ pub(crate) struct Capture {
     dmabuf_offer: Option<(u32, u32, u32)>,
     /// Captured into the GPU buffer, which outlives the frame.
     via_dmabuf: bool,
+    /// How the screen is turned (Max's TCL stands vertical, 2026-12-06): the
+    /// buffer holds the screen's pixels as they go to it — turned — so a row
+    /// "under the bar" is a COLUMN of the buffer there. Read through
+    /// [`Capture::upright_row`].
+    transform: wl_output::Transform,
+}
+
+/// Where pixel (`x`, `y`) of the upright picture lies in a `w` × `h` buffer
+/// holding a screen turned by `t` (and stored bottom-up when `y_invert`).
+/// The same turns the overview's plugin stands its pictures up by (waveview
+/// `turnedOf`, checked on a turned screen in a rig).
+fn turned_xy(t: wl_output::Transform, w: u32, h: u32, y_invert: bool, x: u32, y: u32) -> (u32, u32) {
+    use wl_output::Transform as T;
+    // The upright width: a quarter turn's is the buffer's height.
+    let uw = match t {
+        T::_90 | T::_270 | T::Flipped90 | T::Flipped270 => h,
+        _ => w,
+    };
+    let (bx, by) = match t {
+        T::_90 => (y, uw - 1 - x),
+        T::_180 => (w - 1 - x, h - 1 - y),
+        T::_270 => (w - 1 - y, x),
+        T::Flipped => (w - 1 - x, y),
+        T::Flipped90 => (y, x),
+        T::Flipped180 => (x, h - 1 - y),
+        T::Flipped270 => (w - 1 - y, uw - 1 - x),
+        _ => (x, y),
+    };
+    (bx, if y_invert { h - 1 - by } else { by })
+}
+
+impl Capture {
+    /// The picture's size as the screen stands (a quarter turn swaps the sides).
+    fn upright_size(&self) -> (u32, u32) {
+        use wl_output::Transform as T;
+        match self.transform {
+            T::_90 | T::_270 | T::Flipped90 | T::Flipped270 => (self.height, self.width),
+            _ => (self.width, self.height),
+        }
+    }
+
+    /// Where the upright picture's pixel (`x`, `y`) lies in the buffer.
+    fn buffer_xy(&self, x: u32, y: u32) -> (u32, u32) {
+        turned_xy(self.transform, self.width, self.height, self.y_invert, x, y)
+    }
+
+    /// Row `y` of the picture as the screen stands, top to bottom and left to
+    /// right, whatever the buffer's turn or row order: straight out of the
+    /// buffer for an upright screen, gathered pixel by pixel for a turned one.
+    fn upright_row<'a>(&self, bytes: &'a [u8], y: u32) -> Option<std::borrow::Cow<'a, [u8]>> {
+        let (uw, uh) = self.upright_size();
+        if y >= uh {
+            return None;
+        }
+        if self.transform == wl_output::Transform::Normal {
+            let row = if self.y_invert { self.height - 1 - y } else { y };
+            let start = (row as usize) * (self.stride as usize);
+            return bytes.get(start..start + self.width as usize * 4).map(std::borrow::Cow::Borrowed);
+        }
+        let mut out = Vec::with_capacity(uw as usize * 4);
+        for x in 0..uw {
+            let (bx, by) = self.buffer_xy(x, y);
+            let at = (by as usize) * (self.stride as usize) + (bx as usize) * 4;
+            out.extend_from_slice(bytes.get(at..at + 4)?);
+        }
+        Some(std::borrow::Cow::Owned(out))
+    }
 }
 
 impl App {
@@ -812,6 +879,10 @@ impl App {
             return;
         };
         let output = target.output.clone();
+        let transform = self
+            .output_state
+            .info(&output)
+            .map_or(wl_output::Transform::Normal, |i| i.transform);
         // Declare the capture as ours BEFORE asking for it: Hyprland announces
         // every screencopy session on its event socket, and the OPTIONS Mind
         // would otherwise surface "Screen is being shared" for the bar's own
@@ -833,6 +904,7 @@ impl App {
             shm_offer: None,
             dmabuf_offer: None,
             via_dmabuf: false,
+            transform,
         });
     }
 
@@ -1297,13 +1369,14 @@ impl App {
             return None;
         }
         let card = self.fast_geometry().card;
-        let px = cap.width as f32 / sw;
+        let (uw, uh) = cap.upright_size();
+        let px = uw as f32 / sw;
         let x0 = ((card.x + card.h * 0.5) * px).max(0.0) as usize;
-        let x1 = (((card.x + card.w - card.h * 0.5) * px) as usize).min(cap.width as usize);
+        let x1 = (((card.x + card.w - card.h * 0.5) * px) as usize).min(uw as usize);
         if x1 <= x0 + 4 {
             return None;
         }
-        let rows = [card.y + 7.0, card.y + card.h - 7.0].map(|y| ((y * px).max(0.0) as u32).min(cap.height - 1));
+        let rows = [card.y + 7.0, card.y + card.h - 7.0].map(|y| ((y * px).max(0.0) as u32).min(uh - 1));
         let bytes: &[u8] = if cap.via_dmabuf {
             self.dmabuf.as_ref()?.dumb.bytes()
         } else {
@@ -1311,9 +1384,7 @@ impl App {
         };
         let (mut r, mut g, mut b, mut n) = (0u64, 0u64, 0u64, 0u64);
         for y in rows {
-            let row = if cap.y_invert { cap.height - 1 - y } else { y };
-            let start = (row as usize) * (cap.stride as usize);
-            let Some(rowbytes) = bytes.get(start..start + cap.width as usize * 4) else {
+            let Some(rowbytes) = cap.upright_row(bytes, y) else {
                 continue;
             };
             let step = ((x1 - x0) / 64).max(1);
@@ -1344,7 +1415,10 @@ impl App {
         if cap.width == 0 || cap.height == 0 {
             return None;
         }
-        let width = cap.width as usize;
+        // (The picture as the screen stands: a turned screen's buffer is read
+        // through `upright_row`.)
+        let (uw, uh) = cap.upright_size();
+        let width = uw as usize;
         // Horizontal sampling deliberately skips two zones: the outer ~3% (CSD
         // rounding, the window border, a right-edge scrollbar) AND the central
         // third — where a browser's URL/search field or an app's centred title
@@ -1502,14 +1576,10 @@ impl App {
             _ => None,
         };
 
-        // `sample_y` is physical-from-top; in a y-inverted buffer that maps to a
-        // row counted from the bottom. "Deeper into the window" is +dy from the
-        // top, i.e. a smaller row index when inverted.
-        let base = if cap.y_invert {
-            cap.height.saturating_sub(1).saturating_sub(sample_y)
-        } else {
-            sample_y
-        };
+        // `sample_y` is physical-from-top of the picture as the screen stands;
+        // "deeper into the window" is +dy from the top (`upright_row` takes care
+        // of a y-inverted or turned buffer).
+        let base = sample_y;
 
         let bytes: &[u8] = if cap.via_dmabuf {
             self.dmabuf.as_ref()?.dumb.bytes()
@@ -1540,13 +1610,7 @@ impl App {
             }
             let (mut r, mut g, mut b, mut n) = (0u64, 0u64, 0u64, 0u64);
             for dy in 0u32..=5 {
-                let row = if cap.y_invert {
-                    base.saturating_sub(dy)
-                } else {
-                    (base + dy).min(cap.height - 1)
-                };
-                let start = (row as usize) * (cap.stride as usize);
-                let Some(rowbytes) = bytes.get(start..start + width * 4) else {
+                let Some(rowbytes) = cap.upright_row(bytes, (base + dy).min(uh - 1)) else {
                     continue;
                 };
                 for &x in &cols {
@@ -1587,13 +1651,7 @@ impl App {
         // result rather than the coarse bucket key.
         let mut buckets: ColorHist = ColorHist::new();
         for dy in 0u32..=5 {
-            let row = if cap.y_invert {
-                base.saturating_sub(dy)
-            } else {
-                (base + dy).min(cap.height - 1)
-            };
-            let start = (row as usize) * (cap.stride as usize);
-            let Some(rowbytes) = bytes.get(start..start + width * 4) else {
+            let Some(rowbytes) = cap.upright_row(bytes, (base + dy).min(uh - 1)) else {
                 continue;
             };
             let mut x = outer;
@@ -1891,6 +1949,38 @@ pub(crate) fn preview_colour(pixels: &[u8], screen_aspect: f32, card: f32) -> Op
 #[cfg(test)]
 mod tests {
     use super::clean_cols;
+    use super::turned_xy;
+    use wayland_client::protocol::wl_output::Transform as T;
+
+    #[test]
+    fn a_turned_screens_picture_is_read_upright() {
+        // A 4 × 2 buffer (a landscape panel) holding a screen turned a quarter:
+        // upright it is 2 wide and 4 tall, and every upright pixel is one
+        // buffer pixel, each taken once.
+        for t in [T::Normal, T::_90, T::_180, T::_270, T::Flipped, T::Flipped90, T::Flipped180, T::Flipped270] {
+            for inv in [false, true] {
+                let (w, h) = (4u32, 2u32);
+                let (uw, uh) = match t {
+                    T::_90 | T::_270 | T::Flipped90 | T::Flipped270 => (h, w),
+                    _ => (w, h),
+                };
+                let mut seen = std::collections::HashSet::new();
+                for y in 0..uh {
+                    for x in 0..uw {
+                        let (bx, by) = turned_xy(t, w, h, inv, x, y);
+                        assert!(bx < w && by < h, "{t:?}: ({x},{y}) -> ({bx},{by}) outside");
+                        assert!(seen.insert((bx, by)), "{t:?}: ({bx},{by}) read twice");
+                    }
+                }
+            }
+        }
+        // Upright is upright; a half turn reads from the far corner; a quarter
+        // turn's top-left is the buffer's bottom-left (the plugin's calibration).
+        assert_eq!(turned_xy(T::Normal, 4, 2, false, 1, 0), (1, 0));
+        assert_eq!(turned_xy(T::_180, 4, 2, false, 0, 0), (3, 1));
+        assert_eq!(turned_xy(T::_90, 4, 2, false, 0, 0), (0, 1));
+        assert_eq!(turned_xy(T::_270, 4, 2, false, 0, 0), (3, 0));
+    }
 
     /// With nothing of ours in the way the walk is just "every second column,
     /// outward from the anchor" — in both directions.
