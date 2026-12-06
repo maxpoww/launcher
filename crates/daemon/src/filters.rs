@@ -118,32 +118,17 @@ impl ScreenFilter {
     }
 }
 
-/// When the night is: from dusk to dawn (the sun's place from the time zone,
-/// as the night light's), or between two hours.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum Night {
-    #[default]
-    Sun,
-    Hours,
-}
-
 /// The filters' choices, `filters` in `~/.config/golem/settings.json`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct FilterChoice {
     /// Each screen by its rule selector (`Monitor::selector`).
     pub screens: BTreeMap<String, ScreenFilter>,
-    pub night: Night,
-    /// The night's hours (local), when `night` is `Hours`.
-    pub from: u8,
-    pub until: u8,
-}
-
-impl Default for FilterChoice {
-    fn default() -> Self {
-        Self { screens: BTreeMap::new(), night: Night::Sun, from: 20, until: 7 }
-    }
+    /// When the night begins: an evening hour (local), or None = at dusk (the
+    /// sun's place from the time zone, as the night light's).
+    pub night_from: Option<u8>,
+    /// When it ends: a morning hour, or None = at dawn.
+    pub night_until: Option<u8>,
 }
 
 impl FilterChoice {
@@ -166,12 +151,16 @@ impl FilterChoice {
 /// Civil dusk, as the night light's (`screen.rs`).
 const DUSK_DEG: f64 = -6.0;
 
-/// Whether it is night for the filters at `unix` seconds, the local hour
-/// being `hour` and the sun at `elevation` degrees (None: not known).
+/// Whether it is night for the filters, the local hour being `hour` and the
+/// sun at `elevation` degrees (None: not known — dusk is taken as 20:00 and
+/// dawn as 7:00). The day is cut at noon: after it the night has begun once it
+/// is past its start (an hour, or dusk); before it, it lasts until its end.
 pub(crate) fn is_night(c: &FilterChoice, hour: u8, elevation: Option<f64>) -> bool {
-    match c.night {
-        Night::Sun => elevation.map_or_else(|| crate::notif::in_quiet_hours(hour, 20, 7), |e| e < DUSK_DEG),
-        Night::Hours => crate::notif::in_quiet_hours(hour, c.from, c.until),
+    let dark = |fallback: bool| elevation.map_or(fallback, |e| e < DUSK_DEG);
+    if hour >= 12 {
+        c.night_from.map_or_else(|| dark(hour >= 20), |h| hour >= h)
+    } else {
+        c.night_until.map_or_else(|| dark(hour < 7), |h| hour < h)
     }
 }
 
@@ -712,14 +701,31 @@ mod tests {
     #[test]
     fn the_night_by_the_sun_or_by_hours() {
         let mut c = FilterChoice::default();
-        assert!(is_night(&c, 12, Some(-10.0)));
-        assert!(!is_night(&c, 23, Some(5.0)));
-        c.night = Night::Hours;
-        c.from = 21;
-        c.until = 6;
+        // Dusk to dawn: the sun decides.
+        assert!(is_night(&c, 19, Some(-10.0)));
+        assert!(is_night(&c, 5, Some(-8.0)));
+        assert!(!is_night(&c, 21, Some(2.0)));
+        assert!(is_night(&c, 21, None) && !is_night(&c, 8, None));
+        // 21:00 to 6:00.
+        c.night_from = Some(21);
+        c.night_until = Some(6);
         assert!(is_night(&c, 23, Some(40.0)));
         assert!(is_night(&c, 3, None));
-        assert!(!is_night(&c, 12, Some(-30.0)));
+        assert!(!is_night(&c, 20, Some(-30.0)));
+        assert!(!is_night(&c, 6, Some(-30.0)));
+        // Dusk to 7:00: the evening by the sun, the morning by the clock.
+        c.night_from = None;
+        c.night_until = Some(7);
+        assert!(is_night(&c, 18, Some(-7.0)) && !is_night(&c, 18, Some(3.0)));
+        assert!(is_night(&c, 6, Some(5.0)) && !is_night(&c, 7, Some(-9.0)));
+    }
+
+    #[test]
+    fn the_old_night_keys_read_as_dusk_to_dawn() {
+        // The first build's file (2026-12-06): "night":"sun","from":20,"until":7.
+        let c: FilterChoice = serde_json::from_str(r#"{"screens":{},"night":"sun","from":20,"until":7}"#).unwrap();
+        assert_eq!((c.night_from, c.night_until), (None, None));
+        assert!(c.is_default());
     }
 
     #[test]

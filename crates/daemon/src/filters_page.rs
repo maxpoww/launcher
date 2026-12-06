@@ -7,24 +7,27 @@
 //! - Screen (two or more connected): which screen the page sets. It opens on
 //!   the screen the pointer is on; each screen keeps everything of its own.
 //! - By day · At night: Off · Paper · Black and white each. The same twice is
-//!   "always"; different, the screen changes by itself at dusk and dawn.
-//! - Night (only while some screen differs by night): from dusk to dawn (the
-//!   sun's place from the time zone, as the night light's) or Hours, with From
-//!   and Until.
-//! - Paper on <screen> (while the screen wears Paper by day or at night): Tone
-//!   (red to yellow), Colour (how much), Brightness (the sheet's light) and Ink
-//!   (the letters' weight) as one row of sliders, a notch at "as made"; Dark
-//!   windows as paper; Texture; As made.
+//!   "always"; different, the screen changes by itself at night's edges.
+//! - Night from · Until (only while some screen differs by night): Dusk or an
+//!   evening hour, Dawn or a morning hour (dusk and dawn from the sun's place,
+//!   as the night light's). Two rows, not three: the page does not scroll and
+//!   must fit the laptop's 1000 logical pixels (2026-12-06, the first build's
+//!   Night · From · Until cut Texture off there).
+//! - Paper (while the screen wears it by day or at night): Tone (red to
+//!   yellow), Colour (how much), Brightness (the sheet's light) and Ink (the
+//!   letters' weight) as one row of sliders, a notch at "as made"; then a word
+//!   row whose words switch each on its own — Dark windows as paper, Texture;
+//!   As made.
 //!
 //! Pointer-free: `waverunner-ctl display show filters`, `display pick <group>
 //! <n>` (groups from 0, in the order above; a switch's 0 is on).
 
 use std::sync::Mutex;
 
-use crate::controls::{choice_of, group_of, line_of, on_off_of, slider_of, ControlView, Group};
+use crate::controls::{choice_of, group_of, line_of, slider_of, ControlView, Group};
 use crate::display::GolemSettings;
-use crate::filters::{Kind, Night, PaperTune};
-use crate::i18n::{fill, tr};
+use crate::filters::{Kind, PaperTune};
+use crate::i18n::tr;
 
 /// The screen the page is setting (its selector), while the dock runs.
 static PICKED: Mutex<Option<String>> = Mutex::new(None);
@@ -65,7 +68,6 @@ pub(crate) fn view(view: &mut ControlView) {
         view.subtitle = tr("No screen to set.").to_owned();
         return;
     };
-    let name = list.iter().find(|(s, _)| *s == sel).map_or_else(String::new, |(_, n)| n.clone());
     let f = c.of(&sel);
     view.subtitle = tr("A filter changes how a screen looks: like paper, or in black and white.").to_owned();
     if list.len() > 1 {
@@ -80,24 +82,18 @@ pub(crate) fn view(view: &mut ControlView) {
     view.groups.push(row("At night", "filters-night", f.night));
     // WHEN THE NIGHT IS (one for every screen), while a screen changes by it.
     if c.scheduled() {
-        let when = vec![
-            choice_of(tr("Dusk to dawn"), c.night == Night::Sun, "sun"),
-            choice_of(tr("Hours"), c.night == Night::Hours, "hours"),
-        ];
-        view.groups.push(Group { labelled: true, ..group_of(Some("Night"), "filters-when", when) });
-        if c.night == Night::Hours {
-            let hour = |h: u8| format!("{h}:00");
-            let froms = [18u8, 19, 20, 21, 22, 23].iter().map(|h| choice_of(hour(*h), *h == c.from, h.to_string())).collect();
-            view.groups.push(Group { labelled: true, ..group_of(Some("From"), "filters-from", froms) });
-            let untils = [5u8, 6, 7, 8, 9].iter().map(|h| choice_of(hour(*h), *h == c.until, h.to_string())).collect();
-            view.groups.push(Group { labelled: true, ..group_of(Some("Until"), "filters-until", untils) });
-        }
+        let hour = |h: u8| format!("{h}:00");
+        let mut froms = vec![choice_of(tr("Dusk"), c.night_from.is_none(), "dusk")];
+        froms.extend([19u8, 20, 21, 22, 23].iter().map(|h| choice_of(hour(*h), c.night_from == Some(*h), h.to_string())));
+        view.groups.push(Group { labelled: true, ..group_of(Some("Night from"), "filters-from", froms) });
+        let mut untils = vec![choice_of(tr("Dawn"), c.night_until.is_none(), "dawn")];
+        untils.extend([5u8, 6, 7, 8, 9].iter().map(|h| choice_of(hour(*h), c.night_until == Some(*h), h.to_string())));
+        view.groups.push(Group { labelled: true, ..group_of(Some("Until"), "filters-until", untils) });
     }
     // PAPER ON THIS SCREEN: its own tuning (the panels differ).
     if f.day == Kind::Paper || f.night == Kind::Paper {
         let p = f.paper;
         let made = PaperTune::default();
-        view.groups.push(line_of(fill(tr("Paper on {screen}"), &[("screen", &name)])));
         let slider = |caption: String, key: &'static str, level: u8, made: u8| Group {
             row: true,
             caption: Some(caption),
@@ -108,8 +104,12 @@ pub(crate) fn view(view: &mut ControlView) {
         view.groups.push(slider(format!("{} · {}%", tr("Colour"), p.colour), "filters-colour", p.colour, made.colour));
         view.groups.push(slider(format!("{} · {}%", tr("Brightness"), p.light), "filters-light", p.light, made.light));
         view.groups.push(slider(format!("{} · {}%", tr("Ink"), p.ink), "filters-ink", p.ink, made.ink));
-        view.groups.push(on_off_of(Some("Dark windows as paper"), "filters-dark", p.dark_windows));
-        view.groups.push(on_off_of(Some("Texture"), "filters-texture", p.texture));
+        // (Each word switches on its own, as the Other monitors do.)
+        let also = vec![
+            choice_of(tr("Dark windows as paper"), p.dark_windows, "dark"),
+            choice_of(tr("Texture"), p.texture, "texture"),
+        ];
+        view.groups.push(Group { labelled: true, ..group_of(Some("Also"), "filters-also", also) });
         if p != made {
             view.groups.push(Group { buttons: true, ..group_of(None, "filters-reset", vec![choice_of(tr("As made"), false, "made")]) });
         }
@@ -140,9 +140,8 @@ pub(crate) fn apply(key: &str, value: &str) -> bool {
     GolemSettings::change(|s| {
         let c = &mut s.filters;
         match key {
-            "filters-when" => c.night = if value == "hours" { Night::Hours } else { Night::Sun },
-            "filters-from" => c.from = value.parse::<u8>().map_or(c.from, |h| h % 24),
-            "filters-until" => c.until = value.parse::<u8>().map_or(c.until, |h| h % 24),
+            "filters-from" => c.night_from = value.parse::<u8>().ok().map(|h| h % 24),
+            "filters-until" => c.night_until = value.parse::<u8>().ok().map(|h| h % 24),
             _ => {
                 let f = c.screens.entry(sel.clone()).or_default();
                 match key {
@@ -152,8 +151,8 @@ pub(crate) fn apply(key: &str, value: &str) -> bool {
                     "filters-colour" => f.paper.colour = level.unwrap_or(f.paper.colour),
                     "filters-light" => f.paper.light = level.unwrap_or(f.paper.light),
                     "filters-ink" => f.paper.ink = level.unwrap_or(f.paper.ink),
-                    "filters-dark" => f.paper.dark_windows = value == "on",
-                    "filters-texture" => f.paper.texture = value == "on",
+                    "filters-also" if value == "dark" => f.paper.dark_windows = !f.paper.dark_windows,
+                    "filters-also" if value == "texture" => f.paper.texture = !f.paper.texture,
                     "filters-reset" => f.paper = PaperTune::default(),
                     _ => {}
                 }
