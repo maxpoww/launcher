@@ -78,6 +78,12 @@ within ~6 %. With the luminance cap (§5) at 420 nits the ratio was 0.32/0.30/0.
 per channel, the maths said 0.30. The PQ round trip is exact to 7×10⁻⁷ of a
 10-bit code; the BT.709↔BT.2020 matrices invert each other.
 
+Black and white checked the same way (each colour through the filter against its
+exact grey shown as content, night light at identity): red #D32F2F 1.06/1.10/0.98,
+green #388E3C 1.05/1.04/1.04, blue #1976D2 0.96/0.95/0.95 of the true grey, and
+neutral (the same balance as the real grey). Within ±10 %: red comes out a little
+light, blue a little dark on the HDR panel.
+
 HDR highlights above SDR white (values > 1 after ÷ white) must pass through the
 filter sensibly (paper adds what is above 1 back after its mapping).
 
@@ -117,8 +123,20 @@ between sessions: compare within one run. Laptop screen (3200×2000):
 | Paper v13 | ~565 | +292 |
 | Paper v14 | 764 | +491 |
 
-On the 4K TCL alone, Paper v13 pushed the GPU to 98 % at 1225 MHz with only a video:
-a window dragged at 165 Hz would drop frames. What it was, taken apart:
+Worst case, the whole 4K TCL scrolling at 165 Hz (a full-screen terminal printing
+non-stop, every frame a full repaint):
+
+| Filter | Work (busy × MHz) | Over "no filter" |
+|---|---|---|
+| no filter | 309 / 356 | n/a |
+| Black and white | 519 | +190 |
+| Paper v15 | ~825 (two runs) | +490 |
+| Paper v13 | 1129 | +800, close to the GPU's ceiling |
+
+v15 at the worst moment: ~80 % busy at ~1 GHz of a possible 1.5 GHz, so headroom;
+frames dropped or not was not counted (the debug overlay does not draw on this build).
+With only a video on the TCL, Paper v13 had pushed the GPU to 98 % at 1225 MHz.
+What it was, taken apart:
 
 - **Procedural noise dominated.** Two octaves of value noise (8 float hashes +
   bilinear) cost more than everything else: tooth only 512, 1 octave 662,
