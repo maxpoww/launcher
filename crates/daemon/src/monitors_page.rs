@@ -941,9 +941,13 @@ pub(crate) fn view(view: &mut ControlView) {
         picks.push(choice(tr("Turn back"), false, format!("ccw:{}", p.sel)));
         picks.push(choice(tr("Turn"), false, format!("cw:{}", p.sel)));
     }
-    // (Each screen's name on it: which is which.)
+    // (Each screen's name on it: which is which; the picked one made the
+    // main one — the bar's, the dock's and the desktop's home.)
     if many {
         picks.push(choice(tr("Identify"), false, "identify:"));
+        if !mirrored && Some(&p.sel) != main_sel.as_ref() {
+            picks.push(choice(tr("Make main"), false, format!("main:{}", p.sel)));
+        }
     }
     view.groups.push(Group { screens: shapes, ..crate::controls::group_of(None, "monitors-arrange", picks) });
     // ITS NAME under the drawing, and what it is set to.
@@ -1002,30 +1006,23 @@ pub(crate) fn view(view: &mut ControlView) {
     if let (Some(on), false) = (p.hdr, p.mirror) {
         view.groups.push(Group { labelled: true, ..crate::controls::on_off_of(Some("HDR"), "monitors-hdr", on) });
     }
-    if many {
-        view.groups.push(words("Screens", "monitors-screens", &SCREENS, saved.screens.as_deref().unwrap_or("extend")));
-        if !mirrored {
-            // THE MAIN SCREEN: the bar's, the dock's and the desktop's home,
-            // the one the others are placed from.
-            let mains: Vec<Choice> =
-                screens.iter().filter(|s| !s.mirror).map(|s| choice(s.short.clone(), Some(&s.sel) == main_sel.as_ref(), s.sel.clone())).collect();
-            view.groups.push(Group { labelled: true, ..crate::controls::group_of(Some("Main screen"), "monitors-main", mains) });
-            view.groups.push(words("Options", "monitors-options", &WHERE, options));
-            view.groups.push(words("Dock", "monitors-dock", &WHERE, dock));
-        }
-    }
-    // WHICH SCREENS ARE ON: all, or one alone (the quick switch's "Only …";
-    // shown with a screen turned off too, to turn it on again).
+    // SCREENS: Extend · Mirror · Isolated · Only <the picked one> (that
+    // screen alone, every other one off: Windows' "Show only on"). Shown
+    // whenever two screens are connected — one alone, the other off, too.
     let connected = connected_screens();
     if connected.len() > 1 {
         let alone = alone_now(&saved, &connected);
-        let mut on: Vec<Choice> = vec![choice(tr("All screens"), alone.is_none(), "all")];
-        for m in &connected {
-            let (name, _) = crate::identify::words_of(m);
-            let sel = m.selector();
-            on.push(choice(crate::i18n::fill(tr("Only {name}"), &[("name", &name)]), alone.as_deref() == Some(sel.as_str()), format!("only:{sel}")));
+        let lit = if alone.is_some() { "only" } else { saved.screens.as_deref().unwrap_or("extend") };
+        let mut group = words("Screens", "monitors-screens", &SCREENS, lit);
+        let only_name = alone.as_ref().and_then(|a| connected.iter().find(|m| &m.selector() == a)).map_or_else(|| p.short.clone(), |m| crate::identify::words_of(m).0);
+        group.choices.push(choice(crate::i18n::fill(tr("Only {name}"), &[("name", &only_name)]), alone.is_some(), "only"));
+        view.groups.push(group);
+    }
+    if many {
+        if !mirrored {
+            view.groups.push(words("Options", "monitors-options", &WHERE, options));
+            view.groups.push(words("Dock", "monitors-dock", &WHERE, dock));
         }
-        view.groups.push(Group { labelled: true, ..crate::controls::group_of(Some("Screens on"), "monitors-alone", on) });
     }
     // (With another screen to go to — or the built-in OFF just now, shut,
     // the TV the one screen on: when this is wanted most.)
@@ -1081,6 +1078,7 @@ impl App {
             return;
         }
         let main = crate::launcher_prefs::main_screen(&monitors).unwrap_or(0);
+        let (mut main_changed, mut alone_changed) = (false, false);
         // A TURN is tried (`TurnTrial`): what was there before is kept
         // aside — before a first turn, not a second one on top.
         let turning = key == "monitors-arrange" && (value.starts_with("cw:") || value.starts_with("ccw:"));
@@ -1118,6 +1116,14 @@ impl App {
                     let (verb, sel) = value.split_once(':').unwrap_or((value, ""));
                     match verb {
                         "pick" => c.picked = Some(sel.to_owned()),
+                        // (The screen that would be the main one anyway is no
+                        // choice: nothing kept, as nothing chosen.)
+                        "main" => {
+                            let own: Vec<Monitor> = monitors.iter().filter(|m| !m.mirror).cloned().collect();
+                            let auto = crate::launcher_prefs::main_screen_of(&own, None).map(|i| own[i].selector());
+                            c.main = (auto.as_deref() != Some(sel)).then(|| sel.to_owned());
+                            main_changed = true;
+                        }
                         "cw" | "ccw" => {
                             if let Some(i) = screens.iter().position(|s| s.sel == sel) {
                                 let (b, rot) = turned(screens[i].drawn(), screens[i].rot, if verb == "cw" { 90 } else { -90 });
@@ -1133,7 +1139,19 @@ impl App {
                         _ => {}
                     }
                 }
-                "monitors-screens" => c.screens = (value != "extend").then(|| value.to_owned()),
+                // (Only: the picked screen alone, the Screens kept as they were.)
+                "monitors-screens" if value == "only" => {
+                    let connected = connected_screens();
+                    let sels: Vec<String> = connected.iter().map(Monitor::selector).collect();
+                    let shown = crate::display::monitors_shown();
+                    let pick = picked(&page_screens(&shown, c), c).map(|p| p.sel.clone());
+                    c.alone = pick.filter(|s| sels.contains(s)).map(|s| Alone { set: set_key(sels.iter().map(String::as_str)), screen: s });
+                    alone_changed = true;
+                }
+                "monitors-screens" => {
+                    c.screens = (value != "extend").then(|| value.to_owned());
+                    alone_changed = c.alone.take().is_some();
+                }
                 "monitors-alone" => {
                     let connected = connected_screens();
                     let sels: Vec<String> = connected.iter().map(Monitor::selector).collect();
@@ -1141,17 +1159,11 @@ impl App {
                         set: set_key(sels.iter().map(String::as_str)),
                         screen: s.to_owned(),
                     });
+                    alone_changed = true;
                 }
                 "monitors-options" => c.options = (value != "main").then(|| value.to_owned()),
                 "monitors-dock" => c.dock = (value != "follows").then(|| value.to_owned()),
                 "monitors-lid" => c.lid_keeps_built_in = value == "off",
-                // (The screen that would be the main one anyway is no
-                // choice: nothing kept, as nothing chosen.)
-                "monitors-main" => {
-                    let own: Vec<Monitor> = monitors.iter().filter(|m| !m.mirror).cloned().collect();
-                    let auto = crate::launcher_prefs::main_screen_of(&own, None).map(|i| own[i].selector());
-                    c.main = (auto.as_deref() != Some(value)).then(|| value.to_owned());
-                }
                 _ => return,
             }
             g.store();
@@ -1160,16 +1172,16 @@ impl App {
         if key == "monitors-lid" {
             self.monitors_lid();
         }
-        if key == "monitors-alone" {
+        if alone_changed {
             self.monitors_alone_apply();
         }
-        if key == "monitors-main" {
+        if main_changed {
             // The bar, the desktop and the deck go to it; the others are
             // placed from it (it stays where it stands).
             self.sync_parts_home();
             self.monitors_arrange();
         }
-        if key == "monitors-screens" {
+        if key == "monitors-screens" && value != "only" {
             self.monitors_screens_apply();
         }
         if arranged {
@@ -1687,7 +1699,11 @@ impl App {
         };
         let (target, desk) = (&screens[to].name, screens[to].desk);
         info!("monitors: window {addr} sent {way}, to {target} (desk {desk})");
-        let lua = format!("hl.dispatch(hl.dsp.window.move({{ workspace = \"{desk}\", window = \"address:{addr}\" }}))");
+        // (The keyboard said again after the move: the move alone left the
+        // window without it now and then — rig, 2026-12-06.)
+        let lua = format!(
+            "hl.dispatch(hl.dsp.window.move({{ workspace = \"{desk}\", window = \"address:{addr}\" }})) hl.dispatch(hl.dsp.focus({{ window = \"address:{addr}\" }}))"
+        );
         if !crate::hypr::eval_ok(&lua) {
             tracing::warn!("monitors: the window did not go: {lua}");
         }

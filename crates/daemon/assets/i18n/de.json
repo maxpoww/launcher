@@ -2770,7 +2770,6 @@
  "Windows and desks": "Fenster und Arbeitsflächen",
  "Up|way": "Oben",
  "Identify": "Identifizieren",
- "Screens on": "Eingeschaltete Bildschirme",
- "All screens": "Alle",
- "Only {name}": "Nur {name}"
+ "Only {name}": "Nur {name}",
+ "Make main": "Zum Hauptbildschirm machen"
 }

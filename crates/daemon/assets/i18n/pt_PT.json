@@ -2734,7 +2734,6 @@
  "Buttons": "Botões",
  "Pointer": "Ponteiro",
  "Identify": "Identificar",
- "Screens on": "Ecrãs ligados",
- "All screens": "Todos",
- "Only {name}": "Só {name}"
+ "Only {name}": "Só {name}",
+ "Make main": "Tornar principal"
 }

@@ -2302,7 +2302,33 @@ impl Panel {
                 }
             }
         }
-        y + area.h + 10.0 * s
+        let below = y + area.h + 10.0 * s;
+        // THE DRAWING'S ACTIONS after the corners (Identify, Make main): words
+        // at the right of the line under it, where the picked screen's name
+        // stands centred — the page no taller for them.
+        let first_action = n + if g.choices.len() >= n + 2 && !mirrored { 2 } else { 0 };
+        let (letter, gap, h) = (7.4 * s, 22.0 * s, 26.0 * s);
+        let mut x = fw - 2.0 * MARGIN * s;
+        for (k, c) in g.choices.iter().enumerate().skip(first_action).rev() {
+            let w = c.text.chars().count().max(1) as f32 * letter + 4.0 * s;
+            x -= w;
+            out.chips.push(Chip {
+                rect: Rect::new(x, below, w, h),
+                text: c.text.clone(),
+                on: false,
+                action: PanelAction::Pick { group, index: k as u8 },
+                image: None,
+                swatch: Vec::new(),
+                seg: false,
+                palette: false,
+                cell: false,
+                icon: None,
+                hint: None,
+                style: Style::Word { big: false },
+            });
+            x -= gap;
+        }
+        below
     }
 
     /// A press at `pos` on a screen of the drawing (not on a corner): it is

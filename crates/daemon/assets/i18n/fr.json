@@ -2770,7 +2770,6 @@
  "Windows and desks": "Fenêtres et bureaux",
  "Up|way": "Haut",
  "Identify": "Identifier",
- "Screens on": "Écrans allumés",
- "All screens": "Tous",
- "Only {name}": "Seulement {name}"
+ "Only {name}": "Seulement {name}",
+ "Make main": "Rendre principal"
 }

@@ -34,6 +34,9 @@ const SHOWN: Duration = Duration::from_millis(2800);
 /// The plate, in logical pixels.
 const PLATE_W: u32 = 420;
 const PLATE_H: u32 = 168;
+/// Where it stands from the screen's top left corner, logical pixels.
+const MARGIN_TOP: i32 = 64;
+const MARGIN_LEFT: i32 = 48;
 /// Its corner, its words (the name, the line under it), logical pixels.
 const RADIUS: f64 = 28.0;
 const NAME_PX: f32 = 46.0;
@@ -158,8 +161,10 @@ impl App {
             let (words, note) = words_of(m);
             let surface = self.compositor.create_surface(&self.qh);
             let layer = self.veil.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, Some(NAMESPACE), Some(&output));
-            // (No anchor: in the middle of the screen.)
-            layer.set_anchor(Anchor::empty());
+            // (In the top left corner, under the bar: the middle is where
+            // Controls opens.)
+            layer.set_anchor(Anchor::TOP | Anchor::LEFT);
+            layer.set_margin(MARGIN_TOP, 0, 0, MARGIN_LEFT);
             layer.set_size(PLATE_W, PLATE_H);
             layer.set_exclusive_zone(-1);
             layer.set_keyboard_interactivity(KeyboardInteractivity::None);
