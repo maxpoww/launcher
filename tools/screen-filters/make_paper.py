@@ -102,6 +102,15 @@ vec3 filterLinear(vec3 c, vec2 pxRaw) {{
                               filter=body)
     # Ink spread: in the signal, before decoding (min is the same in any monotone encoding).
     spread = float(p["spread"])
+    if float(p["invert"]) > 0.5:
+        # Inverted, the ink is what is LIGHT in the signal (light letters on a dark
+        # window become dark letters on the sheet): spread the light, on dark.
+        spread_body = f"""    float darkAround = 1.0 - smoothstep(0.40, 0.60, max(max(dark.r, dark.g), dark.b));
+    src.rgb = mix(src.rgb, max(src.rgb, around), {spread:.3f} * darkAround);"""
+    else:
+        # Only dark on light: on a dark page the light letters are not ink (they would thin).
+        spread_body = f"""    float lightAround = smoothstep(0.45, 0.75, max(max(around.r, around.g), around.b));
+    src.rgb = mix(src.rgb, min(src.rgb, dark), {spread:.3f} * lightAround);"""
     if spread > 0:
         # Four reads: the four neighbours give both the darkest (the spread) and
         # the surroundings' lightness (the gate) — eight reads cost twice.
@@ -112,9 +121,7 @@ vec3 filterLinear(vec3 c, vec2 pxRaw) {{
     vec3 n3 = texture(tex, v_texcoord + vec2(0.0, one.y)).rgb, n4 = texture(tex, v_texcoord - vec2(0.0, one.y)).rgb;
     vec3 dark = min(min(n1, n2), min(n3, n4));
     vec3 around = max(max(n1, n2), max(n3, n4));
-    // Only dark on light: on a dark page the light letters are not ink (they would thin).
-    float lightAround = smoothstep(0.45, 0.75, max(max(around.r, around.g), around.b));
-    src.rgb = mix(src.rgb, min(src.rgb, dark), {spread:.3f} * lightAround);""")
+{spread_body}""")
     nits = float(p["nits"])
     if nits > 0:
         text = text.replace("vec3 enc = hdr ? nitsToPq(TO_2020 * outLin * white)",

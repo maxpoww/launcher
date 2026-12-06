@@ -199,6 +199,15 @@ most paper-like picture of the whole night, photographed on the TCL, but it turn
 photos and video into negatives. The right route is Paper mode switching Standard
 to its light look (the terminal and every app that follows the palette flip, and
 pictures stay pictures); inversion only as an explicit choice.
+⚠ Anything done to the signal BEFORE the inversion turns over with it: the ink
+spread (min of the neighbours, gated on light surroundings) thinned the inverted
+letters. Inverted, it takes the MAX, gated on dark surroundings (`make_paper.py`
+does it by itself when `invert=1`).
+
+Max's morning tuning of the inverted sheet (2026-12-06): texture off ("así está
+mejor"), then "bajá el blanco, más ámbar, menos brillo" twice and "el texto más
+oscuro": sheet #EDBC78 → #E9B262 → #E6A852, white cap 420 → 340 → 280 nits (the
+sheet 232 → 170 → 127 nits), ink #1C140D → #120A05, spread 0.35 → 0.45 (fixed).
 
 Tried and left out: a lamp falloff toward the corners (on a mini-LED it reads as
 uneven backlight); fibres (invisible at 0.16 mm pixels, and they cost);
