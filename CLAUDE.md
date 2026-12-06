@@ -642,6 +642,16 @@ The big daemon files are cohesive but long — go straight to the function:
   the dock holds; apps on the fast card get NVIDIA's offload variables at launch (`gpu_exec`).
   Pointer-free: `waverunner-ctl debug-gear <open net|bt|gear|disk|cpu|ram|gpu|bat>`, then
   `detail|hotspot|files|page <about|health|clean|drive|folder|card|app|system>|close|…`.
+- `charge_limit.rs` — THE BATTERY'S CHARGE LIMIT (the Battery page's "Stop charging at 80%", Controls → Battery;
+  2026-12-05, Max's Lenovo never showed the switch). Two kinds of battery: a stop threshold
+  (`charge_control_end_threshold`: ThinkPad, ASUS, Framework) or charge types offering `Long_Life` (Lenovo IdeaPad/Yoga
+  conservation mode, `ideapad_laptop`). UPower is asked first, as GNOME does (`EnableChargeThreshold`; polkit lets the
+  active session's owner in; UPower keeps the choice across restarts); where it cannot (no daemon, or a threshold battery
+  with no `CHARGE_LIMIT` — NixOS lacks UPower's hwdb, so every threshold battery on Golem today) the threshold file is
+  written (Golem's `desktop/care.nix` hands it to the owner). The switch shows what the BATTERY says, UPower's word only
+  for one that says neither; a change is read back (UPower answers "done" for a charge type it could not write).
+  `sys::battery_dir` skips `scope` Device (a mouse's hidpp battery). Tests run a made-up UPower on a private bus
+  (`dbus-daemon` on PATH, else skipped; its policy must allow receiving, or the bus never answers the hello).
 - `golem_page.rs` + `diary.rs` — Controls → GOLEM (2026-11-25; the build plan's A0, Max: "How Golem is seen — never a
   Clippy": not a chat, a page). A page of the gear's engine hosted by the panel (`PageKind::Golem`, the tile beside
   Updates, symbol `ctl-golem`): NEEDS YOU (a version waiting for a restart, an update failing for a week — the system's

@@ -3298,14 +3298,10 @@ fn kind_key(mime: &str) -> &'static str {
     }
 }
 
-/// The battery's charge limit, where the kernel offers one: whether it is
-/// held at 80%.
+/// The battery's charge limit, where it can be set: whether it is held at 80%
+/// (`charge_limit` knows both kinds of battery and asks UPower).
 fn charge_limit() -> Option<bool> {
-    let dir = std::fs::read_dir("/sys/class/power_supply").ok()?;
-    dir.flatten().find_map(|d| {
-        let v = std::fs::read_to_string(d.path().join("charge_control_end_threshold")).ok()?;
-        Some(v.trim().parse::<u32>().ok()? < 100)
-    })
+    crate::charge_limit::read(&crate::sys::battery_dir()?)
 }
 
 // ------------------------------------------------------------------ apply
@@ -3671,19 +3667,14 @@ pub(crate) fn apply(key: &str, value: &str, zone: &mut ZonePick) -> Applied {
     Applied::Done
 }
 
-/// Hold the battery at 80%, or let it fill (the gear box's own switch: the
-/// system hands the file to the owner, see Golem's `desktop/care.nix`).
+/// Hold the battery at 80%, or let it fill (the gear box's own switch;
+/// `charge_limit` logs how it went, the read after the pick shows it).
 fn set_charge_limit(on: bool) {
-    let Ok(dir) = std::fs::read_dir("/sys/class/power_supply") else {
-        return;
-    };
-    for d in dir.flatten() {
-        let f = d.path().join("charge_control_end_threshold");
-        if f.exists() {
-            if let Err(e) = std::fs::write(&f, if on { "80" } else { "100" }) {
-                warn!("controls: charge limit: {e}");
-            }
+    match crate::sys::battery_dir() {
+        Some(dir) => {
+            crate::charge_limit::set(&dir, on);
         }
+        None => warn!("controls: a charge limit asked with no battery"),
     }
 }
 

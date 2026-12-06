@@ -1207,12 +1207,12 @@ impl App {
                 });
             }
         }
-        if b.limit_writable {
+        if let Some(held) = b.limit {
             items.push(Item::Toggle {
                 hit: sys(SysHit::ChargeLimit),
                 label: tr("Stop charging at 80%").into(),
                 hint: tr("Keeps the battery healthy for more years").into(),
-                on: b.limit.is_some_and(|l| l <= 80),
+                on: held,
             });
         }
         items.extend(self.idle_rows());
@@ -2161,14 +2161,13 @@ impl App {
                 self.settings.save();
             }
             SysHit::ChargeLimit => {
-                let on = self
-                    .gear
-                    .pages
-                    .live
-                    .battery
-                    .as_ref()
-                    .is_some_and(|b| b.limit.is_some_and(|l| l <= 80));
-                self.sys_send(SysCommand::ChargeLimit(!on));
+                let held = self.gear.pages.live.battery.as_ref().and_then(|b| b.limit) == Some(true);
+                // Lit at once; the worker's reading after the change says what
+                // the battery took.
+                if let Some(b) = self.gear.pages.live.battery.as_mut() {
+                    b.limit = Some(!held);
+                }
+                self.sys_send(SysCommand::ChargeLimit(!held));
             }
             SysHit::ScreenOff(secs) => {
                 self.settings.screen_off_secs = self.idle_choice(secs, true);

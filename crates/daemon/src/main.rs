@@ -196,6 +196,7 @@ mod oom_watch;
 mod stats;
 mod surface;
 mod sys;
+mod charge_limit;
 mod phone_pill;
 mod drive_pill;
 mod power_pill;

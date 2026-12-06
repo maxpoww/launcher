@@ -98,9 +98,9 @@ pub(crate) struct Battery {
     pub(crate) full_wh: f32,
     pub(crate) design_wh: f32,
     pub(crate) cycles: Option<u32>,
-    /// The charge limit, where the hardware has one, and whether we may set it.
-    pub(crate) limit: Option<u8>,
-    pub(crate) limit_writable: bool,
+    /// Whether the battery is held short of full, where that can be set
+    /// (`charge_limit`); `None` where it cannot.
+    pub(crate) limit: Option<bool>,
 }
 
 /// The readings that move.
@@ -348,13 +348,14 @@ fn run(events: &Sender<SysEvent>, rx: &mpsc::Receiver<SysCommand>) {
                     crate::power_mode::picked(&mode);
                 }
             }
-            Some(SysCommand::ChargeLimit(on)) => {
-                if let Some(path) = battery_dir().map(|d| d.join("charge_control_end_threshold")) {
-                    if let Err(e) = std::fs::write(&path, if on { "80" } else { "100" }) {
-                        warn!("sys: setting the charge limit: {e}");
-                    }
+            Some(SysCommand::ChargeLimit(on)) => match battery_dir() {
+                // (How it went is logged there; the reading after this says
+                // what the battery took.)
+                Some(dir) => {
+                    crate::charge_limit::set(&dir, on);
                 }
-            }
+                None => warn!("sys: a charge limit asked with no battery"),
+            },
             Some(SysCommand::Clean(what)) => {
                 let before = fs_free(&home());
                 clean(&what);
@@ -783,12 +784,19 @@ pub(crate) fn task_name(comm: &str) -> String {
     }
 }
 
-fn battery_dir() -> Option<PathBuf> {
+/// The machine's battery. A mouse's or a headset's (`scope` Device: Logitech's
+/// hidpp_battery_*, which has a capacity too) is never it, wherever it falls in
+/// the folder's order.
+pub(crate) fn battery_dir() -> Option<PathBuf> {
     std::fs::read_dir("/sys/class/power_supply")
         .ok()?
         .filter_map(|e| e.ok())
         .map(|e| e.path())
-        .find(|p| read(p.join("type")).as_deref() == Some("Battery") && p.join("capacity").exists())
+        .find(|p| {
+            read(p.join("type")).as_deref() == Some("Battery")
+                && p.join("capacity").exists()
+                && !read(p.join("scope")).is_some_and(|s| s.eq_ignore_ascii_case("Device"))
+        })
 }
 
 fn read_battery() -> Option<Battery> {
@@ -819,7 +827,6 @@ fn read_battery() -> Option<Battery> {
         };
         (left / watts * 60.0) as u32
     });
-    let limit_path = d.join("charge_control_end_threshold");
     Some(Battery {
         pct: read_num(d.join("capacity")).unwrap_or(0),
         charging,
@@ -829,11 +836,7 @@ fn read_battery() -> Option<Battery> {
         full_wh,
         design_wh,
         cycles: read_num::<u32>(d.join("cycle_count")).filter(|c| *c > 0),
-        limit: read_num(&limit_path),
-        limit_writable: std::fs::OpenOptions::new()
-            .write(true)
-            .open(&limit_path)
-            .is_ok(),
+        limit: crate::charge_limit::read(&d),
     })
 }
 
