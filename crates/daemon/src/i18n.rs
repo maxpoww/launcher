@@ -351,12 +351,19 @@ mod tests {
     /// The string literals handed to `tr(…)` / `tr_dyn(…)` in a source text.
     fn tr_literals(src: &str) -> Vec<String> {
         let mut found = Vec::new();
-        for marker in ["tr(\"", "tr_dyn(\"", "trc(\""] {
+        for marker in ["tr(", "tr_dyn(", "trc("] {
             let mut rest = src;
             while let Some(at) = rest.find(marker) {
                 // (`str(`, `attr(`…: only the whole word.)
                 let whole = !rest[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_');
-                let body = &rest[at + marker.len()..];
+                // The literal may stand on the next line: rustfmt breaks a
+                // long call (`tr(⏎ "…",⏎ )`), and a key written so was never
+                // seen here (2026-12-08: the phone's camera line had no
+                // Spanish, and this test passed).
+                let Some(body) = rest[at + marker.len()..].trim_start().strip_prefix('"') else {
+                    rest = &rest[at + marker.len()..];
+                    continue;
+                };
                 let mut text = String::new();
                 let mut chars = body.chars();
                 let mut closed = false;
@@ -377,7 +384,11 @@ mod tests {
                 }
                 // Only `tr("…")` with nothing after the literal: a call that
                 // goes on (`tr("a" …`) is not a plain key.
-                if whole && closed && chars.as_str().trim_start().starts_with(')') && !text.contains("\\u{") {
+                // (…and its own comma before the closing parenthesis, as
+                // rustfmt leaves it on a broken call.)
+                let after = chars.as_str().trim_start();
+                let after = after.strip_prefix(',').map_or(after, str::trim_start);
+                if whole && closed && after.starts_with(')') && !text.contains("\\u{") {
                     found.push(text);
                 }
                 rest = &rest[at + marker.len()..];

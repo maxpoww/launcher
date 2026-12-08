@@ -2736,5 +2736,8 @@
  "Pointer": "Ponteiro",
  "Identify": "Identificar",
  "Only {name}": "Só {name}",
- "Make main": "Tornar principal"
+ "Make main": "Tornar principal",
+ "The dock cannot draw: no usable graphics. Standard keeps trying.": "A dock não consegue desenhar: não há gráficos utilizáveis. O Standard continua a tentar.",
+ "The dock is back.": "A dock voltou.",
+ "Its camera could not be used (this needs Android 12 or newer).": "Não foi possível usar a câmara dele (é preciso Android 12 ou mais recente)."
 }

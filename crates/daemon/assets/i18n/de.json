@@ -2772,5 +2772,8 @@
  "Up|way": "Oben",
  "Identify": "Identifizieren",
  "Only {name}": "Nur {name}",
- "Make main": "Zum Hauptbildschirm machen"
+ "Make main": "Zum Hauptbildschirm machen",
+ "The dock cannot draw: no usable graphics. Standard keeps trying.": "Das Dock kann nicht zeichnen: keine nutzbare Grafik. Standard versucht es weiter.",
+ "The dock is back.": "Das Dock ist zurück.",
+ "Its camera could not be used (this needs Android 12 or newer).": "Die Kamera konnte nicht verwendet werden (dafür ist Android 12 oder neuer nötig)."
 }

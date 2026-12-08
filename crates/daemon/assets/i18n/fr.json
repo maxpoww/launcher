@@ -2772,5 +2772,8 @@
  "Up|way": "Haut",
  "Identify": "Identifier",
  "Only {name}": "Seulement {name}",
- "Make main": "Rendre principal"
+ "Make main": "Rendre principal",
+ "The dock cannot draw: no usable graphics. Standard keeps trying.": "Le dock ne peut pas s’afficher : aucune carte graphique utilisable. Standard continue d’essayer.",
+ "The dock is back.": "Le dock est de retour.",
+ "Its camera could not be used (this needs Android 12 or newer).": "Sa caméra n’a pas pu être utilisée (il faut Android 12 ou plus récent)."
 }

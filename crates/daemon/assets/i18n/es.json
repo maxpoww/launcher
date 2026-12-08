@@ -2813,5 +2813,8 @@
  "Night from": "Noche desde",
  "Dusk": "Atardecer",
  "Dawn": "Amanecer",
- "Also": "Además"
+ "Also": "Además",
+ "The dock cannot draw: no usable graphics. Standard keeps trying.": "El dock no puede dibujar: no hay gráficos utilizables. Standard sigue intentando.",
+ "The dock is back.": "El dock volvió.",
+ "Its camera could not be used (this needs Android 12 or newer).": "No se pudo usar su cámara (hace falta Android 12 o más nuevo)."
 }

@@ -2772,5 +2772,8 @@
  "Up|way": "Su",
  "Identify": "Identifica",
  "Only {name}": "Solo {name}",
- "Make main": "Rendi principale"
+ "Make main": "Rendi principale",
+ "The dock cannot draw: no usable graphics. Standard keeps trying.": "Il dock non può disegnare: nessuna grafica utilizzabile. Standard continua a provare.",
+ "The dock is back.": "Il dock è tornato.",
+ "Its camera could not be used (this needs Android 12 or newer).": "Non è stato possibile usare la sua fotocamera (serve Android 12 o successivo)."
 }

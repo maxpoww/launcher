@@ -4549,9 +4549,9 @@ impl App {
     fn renderer_retry(&mut self, pw: u32, ph: u32, scale: f32) {
         self.renderer_fails += 1;
         if self.renderer_fails == 1 {
-            hypr::notify_user(
-                "Golem shell: no usable GPU — the dock is unavailable, retrying in the background",
-            );
+            // (In the owner's language, under the system's name: it said
+            // "Golem shell: no usable GPU…" in English until 2026-12-08.)
+            hypr::notify_user(crate::i18n::tr("The dock cannot draw: no usable graphics. Standard keeps trying."));
         }
         if self.renderer_retry_pending {
             return;
@@ -4578,7 +4578,7 @@ impl App {
                         app.renderer = Some(renderer);
                         app.upload_pkg_icons();
                         info!("renderer recovered after {} failures", app.renderer_fails);
-                        hypr::notify_user("Golem shell: display recovered");
+                        hypr::notify_user(crate::i18n::tr("The dock is back."));
                         app.draw();
                     }
                     Err(e) => {
