@@ -203,6 +203,27 @@ pub(crate) fn slept_between(boot_step: Duration, mono_step: Duration) -> bool {
 }
 
 impl App {
+    /// THE LID, LOOKED AT AFTER EVERY WAKE (Max, 2026-12-08: "second time i
+    /// come back from sleep and my pc dont reconoice my build in monitor").
+    /// The lid shut with another screen on turns the built-in off; a lid
+    /// opened while the machine was asleep or hibernated sends no switch
+    /// event (the compositor's libinput does not report what changed while it
+    /// was suspended), so the built-in stayed off with the lid open — twice
+    /// after a hibernation, until the other screen was unplugged. Looked at
+    /// now, and again as the screens come back from the sleep.
+    pub(crate) fn lid_after_wake(&mut self) {
+        self.monitors_lid();
+        for secs in [1, 4] {
+            let again = self.loop_handle.insert_source(Timer::from_duration(Duration::from_secs(secs)), |_, _, app: &mut App| {
+                app.monitors_lid();
+                TimeoutAction::Drop
+            });
+            if let Err(e) = again {
+                warn!("battery: cannot look at the lid again after the wake ({e})");
+            }
+        }
+    }
+
     /// React to a Brain snapshot's battery state. Called from `on_brain`.
     pub(crate) fn check_battery(&mut self, ctx: &ContextState) {
         // Wake detection first: time asleep since the last snapshot.
@@ -245,6 +266,7 @@ impl App {
                 self.battery_suspend_armed = false;
             }
             info!("battery: woke at {pct}% ({alarm:?})");
+            self.lid_after_wake();
         }
 
         // One notification on entering the ladder (not on every state walk).
