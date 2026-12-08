@@ -218,8 +218,11 @@ pub const PENDING_INSTALL_CAP: usize = 8;
 /// The Install section's storefront: household names shown before any
 /// query is typed, best-known first. Attrs missing from the index
 /// (renames, channel drift) are skipped silently.
-const RECOMMENDED: [&str; 25] = [
-    "firefox",
+///
+/// Not Firefox: it stood first until 2026-12-08, on a system whose own
+/// browser, Seam, IS Firefox — the first thing the row offered was the app
+/// the person already had. (Typed, it is still found.)
+const RECOMMENDED: [&str; 24] = [
     "chromium",
     "brave",
     "vlc",
@@ -2257,11 +2260,13 @@ mod tests {
         let pkgs = vec![
             entry("gimp".into(), "gimp".into(), "2".into(), ""),
             entry("firefox".into(), "firefox".into(), "128".into(), ""),
+            entry("vlc".into(), "vlc".into(), "3".into(), ""),
         ];
         let hits = recommended_hits(&pkgs);
         let attrs: Vec<&str> = hits.iter().map(|p| p.attr.as_str()).collect();
-        // List order (firefox before gimp), everything absent skipped.
-        assert_eq!(attrs, vec!["firefox", "gimp"]);
+        // List order (vlc before gimp), everything absent skipped — and no
+        // Firefox: Seam is Firefox, the row does not offer what is there.
+        assert_eq!(attrs, vec!["vlc", "gimp"]);
     }
 
     #[test]
