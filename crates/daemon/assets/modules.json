@@ -1529,11 +1529,6 @@
        "name": "Webex",
        "what": "Cisco meetings",
        "pkg": "webex"
-      },
-      {
-       "name": "Jitsi Meet",
-       "what": "free open meetings",
-       "pkg": "jitsi-meet-electron"
       }
      ]
     },
@@ -2032,11 +2027,6 @@
        "what": "3D, effects and editing",
        "pkg": "blender",
        "needs": "gpu"
-      },
-      {
-       "name": "Natron",
-       "what": "compositing",
-       "pkg": "natron"
       },
       {
        "name": "Glaxnimate",
@@ -2840,12 +2830,6 @@
        "name": "Godot",
        "what": "open game engine",
        "pkg": "godot"
-      },
-      {
-       "name": "Unity Hub",
-       "what": "Unity game engine",
-       "pkg": "unityhub",
-       "needs": "gpu"
       }
      ]
     },
@@ -3085,11 +3069,6 @@
        "name": "Electrum",
        "what": "Bitcoin wallet",
        "pkg": "electrum"
-      },
-      {
-       "name": "Exodus",
-       "what": "multi-coin wallet",
-       "pkg": "exodus"
       }
      ]
     }
@@ -3373,12 +3352,6 @@
      ]
     }
    ]
-  },
-  {
-   "name": "Coming soon",
-   "layer": 2,
-   "keywords": "coming soon",
-   "groups": []
   }
  ]
 }

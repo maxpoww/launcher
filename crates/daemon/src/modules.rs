@@ -670,17 +670,19 @@ mod tests {
     #[test]
     fn the_built_in_catalog_reads_and_is_whole() {
         let c: Catalog = serde_json::from_str(BUILT_IN).expect("modules.json parses");
-        assert_eq!(c.modules.len(), 26, "25 modules and a Coming soon spot");
+        // 25 modules. (A 26th pill, "Coming soon", held a place with nothing
+        // behind it until 2026-12-08: an empty page and a button that did
+        // nothing. A module enters the catalog when it has programs.)
+        assert_eq!(c.modules.len(), 25);
         let mut layers = [0; 3];
         for m in &c.modules {
             layers[m.layer as usize] += 1;
             for p in m.groups.iter().flat_map(|g| &g.programs) {
                 assert!(p.pkg.is_some() != p.web.is_some(), "{} / {}: one source", m.name, p.name);
             }
-            let real = m.name != "Coming soon";
-            assert!(!real || m.groups.iter().flat_map(|g| &g.programs).any(|p| p.recommended), "{}: something recommended", m.name);
+            assert!(m.groups.iter().flat_map(|g| &g.programs).any(|p| p.recommended), "{}: something recommended", m.name);
         }
-        assert_eq!(layers, [5, 8, 13]);
+        assert_eq!(layers, [5, 8, 12]);
     }
 
     #[test]
