@@ -1742,10 +1742,14 @@ impl App {
                 hint: tr("Lets your phone and other devices reach this computer").into(),
                 on: detail.is_some_and(|d| d.home),
             });
+            // No hint (2026-12-08). It read "Golem holds big downloads on
+            // this network", and nothing of Standard's reads the mark: it is
+            // NetworkManager's own, for the apps that ask it. A promise goes
+            // back under the switch when the updater keeps it.
             items.push(Item::Toggle {
                 hit: Hit::NetMetered,
                 label: tr("Metered").into(),
-                hint: tr("Golem holds big downloads on this network").into(),
+                hint: String::new(),
                 on: detail.is_some_and(|d| d.metered),
             });
             items.push(Item::Toggle {
