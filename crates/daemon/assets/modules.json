@@ -102,7 +102,7 @@
       {
        "name": "Outlook",
        "what": "Microsoft mail online",
-       "web": "https://outlook.office.com"
+       "web": "https://outlook.live.com/mail"
       },
       {
        "name": "Google Calendar",
@@ -798,7 +798,7 @@
       {
        "name": "Todoist",
        "what": "tasks",
-       "web": "https://app.todoist.com"
+       "web": "https://todoist.com"
       },
       {
        "name": "Errands",

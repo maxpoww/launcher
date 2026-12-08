@@ -3595,7 +3595,7 @@ impl Panel {
         let (mut captions, mut rows, mut cy) = (Vec::new(), Vec::new(), 0.0);
         for g in &m.groups {
             let progs: Vec<&'static crate::modules::Program> =
-                g.programs.iter().filter(|p| crate::modules::machine().can(p.needs)).collect();
+                g.programs.iter().filter(|p| p.offered()).collect();
             if progs.is_empty() {
                 continue;
             }

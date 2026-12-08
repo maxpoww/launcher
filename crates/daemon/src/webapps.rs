@@ -221,7 +221,7 @@ pub fn slug_of(name: &str) -> String {
 }
 
 /// `$XDG_CONFIG_HOME/webapps.list` (falling back to `~/.config`).
-fn catalog_path() -> PathBuf {
+pub(crate) fn catalog_path() -> PathBuf {
     config_dir().join("webapps.list")
 }
 

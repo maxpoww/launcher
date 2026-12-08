@@ -104,13 +104,53 @@ impl Program {
     pub fn in_recommended(&self) -> bool {
         self.recommended && self.placement == Placement::Editorial
     }
+
+    /// Whether the Modules page offers it at all: the machine can run it,
+    /// and — a web program — it can be installed here (`web_in`). A program
+    /// that cannot is not shown: a switch that does nothing after Apply is
+    /// worse than no switch.
+    pub fn offered(&self) -> bool {
+        machine().can(self.needs) && (self.pkg.is_some() || self.web.as_deref().is_none_or(web_here))
+    }
 }
 
 impl Module {
-    /// Its programs this machine can run, in order.
+    /// Its programs offered on this machine, in order.
     pub fn programs(&self) -> impl Iterator<Item = &Program> {
-        self.groups.iter().flat_map(|g| g.programs.iter()).filter(|p| machine().can(p.needs))
+        self.groups.iter().flat_map(|g| g.programs.iter()).filter(|p| p.offered())
     }
+}
+
+/// Whether a web program can be installed where this webapp catalog is the
+/// system's: the catalog carries its address (`webapp_slug`). 51 of the 103
+/// web programs of the modules were not in StandardOS's list on 2026-12-08:
+/// their switches did nothing after Apply, without a word. They are offered
+/// again by themselves the day the list gains them. With no catalog at all
+/// (the dock outside StandardOS) nothing is known, and nothing is hidden.
+fn web_in(url: &str, catalog: &[crate::webapps::WebappEntry]) -> bool {
+    catalog.is_empty() || webapp_slug(url, catalog).is_some()
+}
+
+/// [`web_in`] for the system's catalog, read again only when the file is
+/// another one (its real path: a rebuild swaps the link, and a file in the
+/// store has no time of its own).
+#[cfg(not(test))]
+fn web_here(url: &str) -> bool {
+    type Seen = Option<(Option<std::path::PathBuf>, Vec<crate::webapps::WebappEntry>)>;
+    static SEEN: std::sync::Mutex<Seen> = std::sync::Mutex::new(None);
+    let now = std::fs::canonicalize(crate::webapps::catalog_path()).ok();
+    let mut seen = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if seen.as_ref().is_none_or(|(was, _)| *was != now) {
+        *seen = Some((now, crate::webapps::load_catalog()));
+    }
+    seen.as_ref().is_some_and(|(_, catalog)| web_in(url, catalog))
+}
+
+/// (The tests' catalog is the built-in one, whole, whatever the machine
+/// that runs them has in its home.)
+#[cfg(test)]
+fn web_here(_: &str) -> bool {
+    true
 }
 
 /// The catalog: the system's copy if it reads, else the built-in one.
@@ -683,6 +723,25 @@ mod tests {
             assert!(m.groups.iter().flat_map(|g| &g.programs).any(|p| p.recommended), "{}: something recommended", m.name);
         }
         assert_eq!(layers, [5, 8, 12]);
+    }
+
+    /// A web program is offered where the webapps' catalog carries its
+    /// address — the page, or the site — and everywhere when there is no
+    /// catalog to ask.
+    #[test]
+    fn a_web_program_is_offered_only_where_it_can_be_installed() {
+        let entry = |slug: &str, url: &str| crate::webapps::WebappEntry {
+            name: slug.to_owned(),
+            slug: slug.to_owned(),
+            url: url.to_owned(),
+            icon: String::new(),
+            recommended: false,
+        };
+        let catalog = [entry("youtube", "https://www.youtube.com"), entry("github", "https://github.com")];
+        assert!(web_in("https://www.youtube.com", &catalog));
+        assert!(web_in("https://youtube.com/feed", &catalog), "the same site");
+        assert!(!web_in("https://scratch.mit.edu", &catalog), "not in the catalog: its switch would do nothing");
+        assert!(web_in("https://scratch.mit.edu", &[]), "no catalog: nothing is hidden");
     }
 
     #[test]
