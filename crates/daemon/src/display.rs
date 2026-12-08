@@ -2021,6 +2021,8 @@ impl App {
             // 0 among the connected screens); the window sent to another
             // screen (`send left|right|up|down|next|prev`).
             (Some("identify"), None) => self.identify_screens(),
+            // The rotate key (`monitors_turn_here`): `turn`, `turn cw|ccw`.
+            (Some("turn"), way) => self.monitors_turn_here(way),
             (Some("switch"), None) => self.monitors_switch(),
             (Some("send"), Some(way)) => self.monitors_send(way),
             (Some("alone"), Some(which)) => {

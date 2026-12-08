@@ -490,6 +490,31 @@ fn real_mm(m: &Monitor, logical: (f64, f64)) -> (f64, f64) {
     }
 }
 
+/// THE ROTATE KEY's way from `rot` (the screen's turn now, degrees) to the
+/// turn it goes to, as the page's quarter turns: `way` None = landscape ↔
+/// portrait (to `portrait`, the side it was last turned to), "cw"/"ccw" = a
+/// quarter turn. None: not a way.
+pub(crate) fn turn_steps(rot: u16, way: Option<&str>, portrait: u16) -> Option<(u16, Vec<&'static str>)> {
+    let to = match way {
+        None if rot.is_multiple_of(180) => portrait,
+        None => 0,
+        Some("cw") => (rot + 90) % 360,
+        Some("ccw") => (rot + 270) % 360,
+        Some(_) => return None,
+    };
+    let steps = match (i32::from(to) - i32::from(rot)).rem_euclid(360) {
+        0 => vec![],
+        90 => vec!["cw"],
+        180 => vec!["cw", "cw"],
+        _ => vec!["ccw"],
+    };
+    Some((to, steps))
+}
+
+/// The portrait side each screen was last turned to by the key (90 or 270),
+/// for the next landscape → portrait.
+static LAST_PORTRAIT: std::sync::Mutex<BTreeMap<String, u16>> = std::sync::Mutex::new(BTreeMap::new());
+
 /// A quarter turn (`by` 90 clockwise, -90 back) of a screen about its
 /// middle: its new box.
 pub(crate) fn turned(b: Box2, rot: u16, by: i32) -> (Box2, u16) {
@@ -1782,6 +1807,41 @@ impl App {
         true
     }
 
+    /// THE ROTATE KEY (Max, 2026-12-08, after the TCL turned out to report
+    /// no orientation: its "Screen Orientation" answers 0° standing on its
+    /// side too). The screen the keyboard and the pointer are on, turned at
+    /// once and kept: the key is the choice and, pressed again, turns it
+    /// back, so no seconds to keep it (the page's arrows have those). It turns
+    /// as the page's arrows do: about its middle, the others moved clear, its
+    /// place and turn saved. `way` None: landscape ↔ portrait (`turn_steps`);
+    /// "cw"/"ccw": a quarter turn.
+    pub(crate) fn monitors_turn_here(&mut self, way: Option<&str>) {
+        let shown = crate::display::monitors_shown();
+        let Some(sel) = shown.iter().find(|m| m.focused).map(Monitor::selector) else {
+            tracing::warn!("monitors: turn: no screen has the focus");
+            return;
+        };
+        let saved = GolemSettings::load().monitors;
+        let Some(rot) = page_screens(&shown, &saved).iter().find(|s| s.sel == sel).map(|s| s.rot) else {
+            return;
+        };
+        let portrait = LAST_PORTRAIT.lock().ok().and_then(|l| l.get(&sel).copied()).unwrap_or(90);
+        let Some((to, steps)) = turn_steps(rot, way, portrait) else {
+            tracing::warn!("monitors: turn {way:?}: cw, ccw or nothing");
+            return;
+        };
+        for verb in &steps {
+            self.monitors_pick("monitors-arrange", &format!("{verb}:{sel}"));
+        }
+        if to % 180 == 90 {
+            if let Ok(mut l) = LAST_PORTRAIT.lock() {
+                l.insert(sel.clone(), to);
+            }
+        }
+        self.monitors_turn_keep();
+        info!("monitors: {sel} turned {rot}° -> {to}° by the key");
+    }
+
     /// The turn being tried goes back: the choices from before, on the
     /// screens again (false: none).
     pub(crate) fn monitors_turn_back(&mut self) -> bool {
@@ -2201,6 +2261,22 @@ mod tests {
         assert!(!b.overlaps(&LAPTOP));
         let gap = (b.x - (LAPTOP.x + LAPTOP.w)).max(LAPTOP.x - (b.x + b.w)).max(b.y - (LAPTOP.y + LAPTOP.h)).max(LAPTOP.y - (b.y + b.h));
         assert!((gap - ISOLATED_GAP).abs() < 1.0, "a gap apart");
+    }
+
+    #[test]
+    fn the_rotate_key_goes_between_landscape_and_portrait() {
+        // Landscape → the portrait side last used (first time: clockwise).
+        assert_eq!(turn_steps(0, None, 90), Some((90, vec!["cw"])));
+        assert_eq!(turn_steps(0, None, 270), Some((270, vec!["ccw"])));
+        // Portrait → back upright, the short way.
+        assert_eq!(turn_steps(90, None, 90), Some((0, vec!["ccw"])));
+        assert_eq!(turn_steps(270, None, 90), Some((0, vec!["cw"])));
+        // Upside down counts as landscape.
+        assert_eq!(turn_steps(180, None, 90), Some((90, vec!["ccw"])));
+        // A quarter turn each way, round.
+        assert_eq!(turn_steps(270, Some("cw"), 90), Some((0, vec!["cw"])));
+        assert_eq!(turn_steps(0, Some("ccw"), 90), Some((270, vec!["ccw"])));
+        assert_eq!(turn_steps(0, Some("up"), 90), None);
     }
 
     #[test]
