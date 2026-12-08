@@ -96,3 +96,14 @@ icon_theme = "Papirus-Dark"
 [options]
 link_unfurl = false   # fetch a copied link's title and picture (off: no network)
 ```
+
+## License
+
+**GPL-3.0-or-later.** Copyright © 2026 Max Power. See [LICENSE](LICENSE).
+
+The same license as [StandardOS](https://github.com/maxpoww/StandardOS), which
+this is the shell of: you may use, study, share and modify it, and whoever
+ships a modified version passes those same freedoms on. The code under
+`third_party/` keeps its own licenses.
+
+A security problem is reported in private: see [SECURITY.md](SECURITY.md).
