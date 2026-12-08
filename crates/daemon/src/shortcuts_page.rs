@@ -15,27 +15,40 @@ use crate::i18n::tr;
 
 /// What a shortcut does and its keys, under a heading (a `None` what).
 /// The keys are written as they are read aloud, Super first. The essentials
-/// only: the panel does not scroll, and a line a shortcut is what fits.
+/// only: the panel does not scroll, and a line a shortcut is what fits —
+/// so two neighbours share a line where both are one word (`|` between their
+/// words, each said in the owner's language on its own; `·` between their
+/// keys, in the same order).
+///
+/// It follows the manual's table (docs/manual/guide/18-shortcuts.md), which
+/// follows the binds. Until 2026-12-08 it said "Screenshot of a region" for
+/// the Print key (it takes the whole screen; its preview cuts a part) and
+/// had no line for fast launch, Ask Golem, Sleep, the stage or Alt+Tab.
 const SHORTCUTS: &[(&str, &str)] = &[
     ("StandardOS", ""),
     ("Open the dock's box", "Super (tap)"),
-    ("Quick controls", "Super + H"),
-    ("Terminal", "Super + E"),
-    ("Files", "Super + F"),
+    ("Fast launch an app | Quick controls", "Super + J · H"),
+    ("Ask Golem", "Super + G"),
+    ("Terminal | Files", "Super + E · F"),
     ("Voice to text (hold to dictate)", "Super + Space"),
     ("The card: clipboard · emoji · memory", "Super + . , /"),
-    ("Screenshot of a region", "Print Screen"),
-    ("Lock the screen", "Super + L"),
+    ("Screenshot", "Print Screen"),
+    ("Lock the screen | Sleep", "Super + L · Esc"),
     ("Windows", ""),
     ("Close the window", "Super + Q"),
     ("Float or tile the window", "Super + Z"),
-    ("Overview of every window", "Super + R"),
-    ("Next window", "Super + Tab"),
+    ("Overview of every window | Stage mode", "Super + R · Enter"),
+    ("Next window", "Super + Tab · Alt + Tab"),
     ("Move the focus", "Super + W A S D"),
     ("Workspaces", ""),
     ("Go to a workspace", "Super + 1…9"),
     ("Send the window to a workspace", "Super + Shift + 1…9"),
 ];
+
+/// The words of a line: each part between `|` in the owner's language.
+fn words(what: &'static str) -> String {
+    what.split(" | ").map(tr).collect::<Vec<_>>().join(" · ")
+}
 
 /// The page: a heading is a centred line, a shortcut a line of its own —
 /// the keys, then what they do (nothing is picked here).
@@ -47,7 +60,7 @@ pub(crate) fn view(view: &mut ControlView) {
         } else {
             // The keys as the keyboard of the language names them ("Super +
             // Espacio"); most combinations are the same everywhere.
-            view.groups.push(line_of(format!("{}  ·  {}", tr(keys), tr(what))));
+            view.groups.push(line_of(format!("{}  ·  {}", tr(keys), words(what))));
         }
     }
 }
@@ -68,6 +81,14 @@ mod tests {
             }
         }
         assert_eq!(headings, 3);
+        // The page does not scroll: eighteen lines is what it held when it
+        // was drawn (2026-11-06). A new shortcut shares a line or takes one.
+        assert_eq!(SHORTCUTS.len(), 18);
+        // Two neighbours on a line: as many keys as words.
+        for (what, keys) in SHORTCUTS.iter().filter(|(w, _)| w.contains(" | ")) {
+            assert_eq!(what.split(" | ").count(), keys.split(" · ").count(), "{what}: {keys}");
+        }
+        assert_eq!(words("Terminal | Files"), "Terminal · Files");
         let mut v = ControlView { label: "Shortcuts", ..Default::default() };
         view(&mut v);
         assert_eq!(v.groups.len(), SHORTCUTS.len());
