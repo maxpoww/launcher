@@ -490,16 +490,23 @@ fn real_mm(m: &Monitor, logical: (f64, f64)) -> (f64, f64) {
     }
 }
 
-/// THE ROTATE KEY's way from `rot` (the screen's turn now, degrees) to the
-/// turn it goes to, as the page's quarter turns: `way` None = landscape ↔
-/// portrait (to `portrait`, the side it was last turned to), "cw"/"ccw" = a
-/// quarter turn. None: not a way.
+/// THE ROTATE KEYS' way from `rot` (the screen's turn now, degrees) to the
+/// turn it goes to, as the page's quarter turns. `way`: "up", "right",
+/// "down", "left" = the way the monitor itself was turned (Super+Ctrl+the
+/// arrow; Max, 2026-12-08: "the arrows choose the direction"): right =
+/// turned clockwise, its top now pointing right (the page's clockwise, 90);
+/// None = landscape ↔ portrait (to `portrait`, the side it was last turned
+/// to); "cw"/"ccw" = a quarter turn. None: not a way.
 pub(crate) fn turn_steps(rot: u16, way: Option<&str>, portrait: u16) -> Option<(u16, Vec<&'static str>)> {
     let to = match way {
         None if rot.is_multiple_of(180) => portrait,
         None => 0,
         Some("cw") => (rot + 90) % 360,
         Some("ccw") => (rot + 270) % 360,
+        Some("up") => 0,
+        Some("right") => 90,
+        Some("down") => 180,
+        Some("left") => 270,
         Some(_) => return None,
     };
     let steps = match (i32::from(to) - i32::from(rot)).rem_euclid(360) {
@@ -1813,8 +1820,9 @@ impl App {
     /// once and kept: the key is the choice and, pressed again, turns it
     /// back, so no seconds to keep it (the page's arrows have those). It turns
     /// as the page's arrows do: about its middle, the others moved clear, its
-    /// place and turn saved. `way` None: landscape ↔ portrait (`turn_steps`);
-    /// "cw"/"ccw": a quarter turn.
+    /// place and turn saved. `way`: an arrow ("up", "right", "down", "left":
+    /// the way the monitor was turned), None (landscape ↔ portrait) or
+    /// "cw"/"ccw" (`turn_steps`).
     pub(crate) fn monitors_turn_here(&mut self, way: Option<&str>) {
         let shown = crate::display::monitors_shown();
         let Some(sel) = shown.iter().find(|m| m.focused).map(Monitor::selector) else {
@@ -2276,7 +2284,14 @@ mod tests {
         // A quarter turn each way, round.
         assert_eq!(turn_steps(270, Some("cw"), 90), Some((0, vec!["cw"])));
         assert_eq!(turn_steps(0, Some("ccw"), 90), Some((270, vec!["ccw"])));
-        assert_eq!(turn_steps(0, Some("up"), 90), None);
+        // The arrows: the way the monitor was turned, whatever it was before.
+        assert_eq!(turn_steps(0, Some("right"), 90), Some((90, vec!["cw"])));
+        assert_eq!(turn_steps(0, Some("left"), 90), Some((270, vec!["ccw"])));
+        assert_eq!(turn_steps(90, Some("left"), 90), Some((270, vec!["cw", "cw"])));
+        assert_eq!(turn_steps(270, Some("up"), 90), Some((0, vec!["cw"])));
+        assert_eq!(turn_steps(0, Some("down"), 90), Some((180, vec!["cw", "cw"])));
+        assert_eq!(turn_steps(90, Some("right"), 90), Some((90, vec![])));
+        assert_eq!(turn_steps(0, Some("sideways"), 90), None);
     }
 
     #[test]
