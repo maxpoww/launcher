@@ -156,13 +156,17 @@ struct Still {
     px: (u32, u32),
     format: wl_shm::Format,
     y_invert: bool,
+    /// How its screen is turned: the capture holds the pixels as they go to
+    /// the screen — turned — and the still must say so to be shown upright
+    /// (Max's TCL stands vertical, 2026-12-06).
+    transform: wl_output::Transform,
     layer: Option<LayerSurface>,
     viewport: Option<WpViewport>,
     alpha: Option<WpAlphaModifierSurfaceV1>,
 }
 
 impl Still {
-    fn new(output: WlOutput, new_scale: Option<f64>, frame: ZwlrScreencopyFrameV1) -> Self {
+    fn new(output: WlOutput, new_scale: Option<f64>, frame: ZwlrScreencopyFrameV1, transform: wl_output::Transform) -> Self {
         Self {
             output,
             new_scale,
@@ -174,6 +178,7 @@ impl Still {
             px: (0, 0),
             format: wl_shm::Format::Xrgb8888,
             y_invert: false,
+            transform,
             layer: None,
             viewport: None,
             alpha: None,
@@ -285,7 +290,8 @@ impl App {
                 // Ours, not a screen share (see `start_options_capture`).
                 options_engine::begin_self_capture();
                 let frame = mgr.capture_output(0, &output, &self.qh, Shot);
-                Still::new(output, new_scale, frame)
+                let transform = self.output_state.info(&output).map_or(wl_output::Transform::Normal, |i| i.transform);
+                Still::new(output, new_scale, frame, transform)
             })
             .collect();
         self.dissolve = Some(Dissolve { id, then: Some(then), phase: Phase::Preparing, stills });
@@ -497,8 +503,11 @@ impl App {
         let alpha = alpha.get_surface(surface, &qh, ());
         alpha.set_multiplier(u32::MAX);
         surface.set_buffer_scale(1);
-        if s.y_invert {
-            surface.set_buffer_transform(wl_output::Transform::Flipped180);
+        // A turned screen's capture is turned (and maybe stored bottom-up):
+        // the compositor is told which, and stands it up.
+        let turn = crate::screencopy::buffer_transform(s.transform, s.y_invert);
+        if turn != wl_output::Transform::Normal {
+            surface.set_buffer_transform(turn);
         }
         surface.attach(Some(buffer), 0, 0);
         surface.damage_buffer(0, 0, s.px.0 as i32, s.px.1 as i32);

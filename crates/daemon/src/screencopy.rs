@@ -329,6 +329,26 @@ fn turned_xy(t: wl_output::Transform, w: u32, h: u32, y_invert: bool, x: u32, y:
     (bx, if y_invert { h - 1 - by } else { by })
 }
 
+/// The `wl_surface` buffer transform that shows a capture of a screen turned
+/// by `t` (stored bottom-up when `y_invert`) upright: the compositor undoes
+/// exactly the turn the buffer carries. Without the flip it is the screen's
+/// own turn; with it, the one whose turn is "`t`, then upside down" — found
+/// by [`turned_xy`] itself, so the two can never disagree.
+pub(crate) fn buffer_transform(t: wl_output::Transform, y_invert: bool) -> wl_output::Transform {
+    use wl_output::Transform as T;
+    if !y_invert {
+        return t;
+    }
+    let quarter = |t: T| matches!(t, T::_90 | T::_270 | T::Flipped90 | T::Flipped270);
+    let (w, h) = (3u32, 2u32);
+    let (uw, uh) = if quarter(t) { (h, w) } else { (w, h) };
+    [T::Normal, T::_90, T::_180, T::_270, T::Flipped, T::Flipped90, T::Flipped180, T::Flipped270]
+        .into_iter()
+        .filter(|&b| quarter(b) == quarter(t))
+        .find(|&b| (0..uh).all(|y| (0..uw).all(|x| turned_xy(b, w, h, false, x, y) == turned_xy(t, w, h, true, x, y))))
+        .unwrap_or(t)
+}
+
 impl Capture {
     /// The picture's size as the screen stands (a quarter turn swaps the sides).
     fn upright_size(&self) -> (u32, u32) {
@@ -1949,7 +1969,7 @@ pub(crate) fn preview_colour(pixels: &[u8], screen_aspect: f32, card: f32) -> Op
 #[cfg(test)]
 mod tests {
     use super::clean_cols;
-    use super::turned_xy;
+    use super::{buffer_transform, turned_xy};
     use wayland_client::protocol::wl_output::Transform as T;
 
     #[test]
@@ -1980,6 +2000,19 @@ mod tests {
         assert_eq!(turned_xy(T::_180, 4, 2, false, 0, 0), (3, 1));
         assert_eq!(turned_xy(T::_90, 4, 2, false, 0, 0), (0, 1));
         assert_eq!(turned_xy(T::_270, 4, 2, false, 0, 0), (3, 0));
+    }
+
+    #[test]
+    fn a_still_of_a_turned_screen_is_shown_upright() {
+        // No flip: the screen's own turn. Upside down: an upright screen's
+        // still is Hyprland's old `Flipped180`, and every turn finds one.
+        assert_eq!(buffer_transform(T::_90, false), T::_90);
+        assert_eq!(buffer_transform(T::Normal, true), T::Flipped180);
+        for t in [T::Normal, T::_90, T::_180, T::_270, T::Flipped, T::Flipped90, T::Flipped180, T::Flipped270] {
+            let b = buffer_transform(t, true);
+            assert_ne!(b, t, "{t:?}: upside down must change the turn");
+            assert_eq!(buffer_transform(b, true), t, "{t:?}: flipping twice is no flip");
+        }
     }
 
     /// With nothing of ours in the way the walk is just "every second column,
