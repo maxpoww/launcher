@@ -83,6 +83,33 @@ fn status_path() -> PathBuf {
     config_dir().join("apply-status.json")
 }
 
+/// Where the system says which listed programs its last build left out
+/// (`$XDG_DATA_HOME/golem/apps-skipped`, a name a line; StandardOS writes it
+/// with the owner's home: system/home/app-list.nix, system/machine/lists.nix).
+fn skipped_path() -> PathBuf {
+    std::env::var("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".local/share"))
+        .join("golem/apps-skipped")
+}
+
+/// Whether `attr` is one of the names in the system's skipped list.
+fn skipped_in(list: &str, attr: &str) -> bool {
+    list.lines().map(str::trim).any(|l| l == attr)
+}
+
+/// THE REBUILD WENT WELL AND THE PROGRAM IS NOT THERE (2026-12-08). A name
+/// nixpkgs no longer has, or a program it refuses to build today (marked
+/// insecure or broken upstream), is skipped by the system with a warning, so
+/// that one program never stops every other one and the whole update. The
+/// rebuild then succeeds, and the dock said "ready" for a program that never
+/// came: Modules showed its switch on, the box no tile. The system names
+/// what it skipped; a program on that list did NOT install, whatever the
+/// rebuild's status says. (An older system writes no list: nothing changes.)
+fn was_skipped(attr: &str) -> bool {
+    std::fs::read_to_string(skipped_path()).is_ok_and(|list| skipped_in(&list, attr))
+}
+
 /// A valid nixpkgs attr token — the same charset the helper enforces, so
 /// waverunner never writes a line the helper would silently drop.
 fn is_valid_attr(s: &str) -> bool {
@@ -192,18 +219,31 @@ pub fn apply_install(attr: &str) -> bool {
         // trigger). Fast-true only when a successful run postdates the
         // list; otherwise join/re-trigger and block like a normal install.
         if applied_since_list_write() {
+            if was_skipped(attr) {
+                info!("{attr} is in the package list, and the system skips it today: not installed");
+                return false;
+            }
             info!("{attr} already in package list and applied; treating as installed");
             return true;
         }
         info!("{attr} declared but not yet applied; ensuring rebuild");
-        return wait_for_apply(now_epoch());
+        return wait_for_apply(now_epoch()) && !was_skipped(attr);
     }
     let since = now_epoch();
     attrs.push(attr.to_owned());
     info!("declaratively installing {attr} (nixos-rebuild switch)…");
     write_list(&attrs);
     if wait_for_apply(since) {
-        return true;
+        if !was_skipped(attr) {
+            return true;
+        }
+        // Built, and left out: the line goes, as after a failed run, so the
+        // list says what is there (and the program does not arrive by
+        // itself on some later day, unasked).
+        warn!("{attr} was skipped by the system (not in nixpkgs, or refused today); taking it off the list");
+        let reverted: Vec<String> = list_attrs().into_iter().filter(|a| a != attr).collect();
+        write_list(&reverted);
+        return false;
     }
     // Rebuild failed / timed out: drop the line again so the list matches
     // the (reverted) system state.
@@ -306,13 +346,38 @@ pub fn apply_batch(ops: &[BatchOp]) -> Vec<bool> {
         }
         write_list(&reverted);
     }
-    actions
+    let mut results: Vec<bool> = actions
         .iter()
         .map(|a| match a {
             BatchAction::Fast(v) => *v,
             BatchAction::Ride => ok,
         })
-        .collect()
+        .collect();
+    // Built, and some left out (see `was_skipped`): those did not install.
+    // Their lines go in one write, as a failed run's do.
+    if ok {
+        let skipped = std::fs::read_to_string(skipped_path()).unwrap_or_default();
+        let left_out = mark_skipped(ops, &mut results, &skipped);
+        if !left_out.is_empty() {
+            warn!("skipped by the system (not in nixpkgs, or refused today): {}; taking them off the list", left_out.join(", "));
+            let reverted: Vec<String> = list_attrs().into_iter().filter(|a| !left_out.contains(a)).collect();
+            write_list(&reverted);
+        }
+    }
+    results
+}
+
+/// The installs of a batch the system left out: their results turn false,
+/// and their names come back (the lines to take off the list).
+fn mark_skipped(ops: &[BatchOp], results: &mut [bool], skipped: &str) -> Vec<String> {
+    let mut left_out = Vec::new();
+    for (op, result) in ops.iter().zip(results.iter_mut()) {
+        if op.install && *result && skipped_in(skipped, &op.attr) {
+            *result = false;
+            left_out.push(op.attr.clone());
+        }
+    }
+    left_out
 }
 
 /// Remove `attr` from the list and block until the rebuild finishes.
@@ -382,7 +447,7 @@ fn applied_since_list_write() -> bool {
 /// the single-threaded loop and starves IPC + the very completion event
 /// that would clear it — Golem changes.md #37/#40).
 pub fn is_installed(attr: &str) -> bool {
-    list_attrs().iter().any(|a| a == attr) && applied_since_list_write()
+    list_attrs().iter().any(|a| a == attr) && applied_since_list_write() && !was_skipped(attr)
 }
 
 /// Whether the startup reconcile (F13) has anything to prove: a non-empty
@@ -594,6 +659,35 @@ fn wait_for_apply(since: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The system's list of what it left out is a name a line, whole names
+    /// only: "logseq" on it says nothing about "logseq-extra".
+    #[test]
+    fn a_program_the_system_skipped_is_not_installed() {
+        let list = "logseq\nkdePackages.glaxnimate\n  sublime4  \n\n";
+        assert!(skipped_in(list, "logseq"));
+        assert!(skipped_in(list, "kdePackages.glaxnimate"));
+        assert!(skipped_in(list, "sublime4"), "spaces around a name are not the name");
+        assert!(!skipped_in(list, "logseq-extra"));
+        assert!(!skipped_in(list, "glaxnimate"));
+        assert!(!skipped_in("", "logseq"), "no list (an older system): nothing is skipped");
+    }
+
+    /// A batch that built: the installs the system left out are not done,
+    /// and theirs are the lines to take off the list. A removal is never
+    /// "skipped", nor an install that already failed.
+    #[test]
+    fn a_batch_says_which_of_its_programs_did_not_come() {
+        let op = |attr: &str, install| BatchOp { attr: attr.to_owned(), install };
+        let ops = [op("vlc", true), op("logseq", true), op("sublime4", false), op("natron", true)];
+        let mut results = [true, true, true, false];
+        let left_out = mark_skipped(&ops, &mut results, "logseq\nsublime4\nnatron\n");
+        assert_eq!(left_out, ["logseq"]);
+        assert_eq!(results, [true, false, true, false]);
+        let mut all = [true, true, true, true];
+        assert!(mark_skipped(&ops, &mut all, "").is_empty(), "no list: every result stands");
+        assert_eq!(all, [true; 4]);
+    }
 
     #[test]
     fn valid_attr_charset() {
