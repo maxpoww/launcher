@@ -17,6 +17,17 @@
 //! While it follows, `GolemSettings::wallpaper` holds the picture that was
 //! made (so the login's restore, the box's mark and Dynamic all keep working
 //! with no knowledge of any of this) and `wallpaper_follows` says why.
+//!
+//! NO WALLPAPER CHOSEN ([`Unchosen`]; Max's decision 12, 2026-12-08: a new
+//! install came up the compositor's bare grey — "que arranque con Sigue tus
+//! colores"). A desktop with none saved and none following wears its
+//! colours: with a palette in use the wallpaper FOLLOWS from then on, as a
+//! pick of the first tile; under Dynamic — what a new desktop starts with,
+//! wearing Standard's own palette while it has no picture to make its
+//! colours from — the screen shows that palette's picture, SHOWN AND NEVER
+//! SAVED (saved, it would be the picture Dynamic makes its colours from, and
+//! the default palette would no longer be Standard's own, to the letter).
+//! The first wallpaper chosen ends either, as always.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -66,6 +77,28 @@ pub(crate) fn can_follow(c: &ColorChoice) -> bool {
 /// A pick of the first tile that has nothing to do: Dynamic is in use.
 pub(crate) fn is_idle_tile(path: &str) -> bool {
     is_tile(path) && !can_follow(&crate::palette::choice())
+}
+
+/// What a desktop with no wallpaper chosen does about it (the module's note).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unchosen {
+    /// A wallpaper was chosen, or it follows already: nothing to do.
+    No,
+    /// A palette is in use: the wallpaper follows it from now.
+    Follows,
+    /// Dynamic with no picture: Standard's own palette's picture, shown and
+    /// not saved.
+    StandIn,
+}
+
+/// Which of the three, from what is saved (`wallpaper`, `follows`) and
+/// whether the palette in use is one a picture can be made of.
+pub(crate) fn unchosen(wallpaper: Option<&str>, follows: bool, can_follow: bool) -> Unchosen {
+    match (wallpaper.is_some() || follows, can_follow) {
+        (true, _) => Unchosen::No,
+        (false, true) => Unchosen::Follows,
+        (false, false) => Unchosen::StandIn,
+    }
 }
 
 /// The palette `id` was chosen: Dynamic ends following (the last picture
@@ -123,11 +156,92 @@ pub(crate) fn start() {
 }
 
 /// The palette (or the shell's look) changed: when the wallpaper follows,
-/// the picture is made again. Cheap when it does not.
+/// the picture is made again. Cheap when it does not. With NO WALLPAPER
+/// CHOSEN: a palette just picked is followed from now, and the stand-in
+/// takes the new look.
 pub(crate) fn refresh() {
-    if GolemSettings::load().wallpaper_follows {
-        make_again();
+    match unchosen_now() {
+        Unchosen::No => {
+            if GolemSettings::load().wallpaper_follows {
+                make_again();
+            }
+        }
+        Unchosen::Follows => start(),
+        Unchosen::StandIn => stand_in_again(),
     }
+}
+
+fn unchosen_now() -> Unchosen {
+    let s = GolemSettings::load();
+    unchosen(s.wallpaper.as_deref(), s.wallpaper_follows, can_follow(&crate::palette::choice()))
+}
+
+/// At the dock's start, before the wallpaper is put back: a desktop that
+/// wears a palette and never chose a wallpaper follows its colours from now
+/// (the login's restore then makes the picture: `login_picture`).
+pub(crate) fn follow_if_unchosen() {
+    if unchosen_now() != Unchosen::Follows {
+        return;
+    }
+    let _one = one();
+    GolemSettings::change(|s| {
+        if s.wallpaper.is_none() && !s.wallpaper_follows {
+            info!("wallpaper: none was ever chosen: it follows the colours");
+            s.wallpaper_follows = true;
+            s.store();
+        }
+    });
+}
+
+/// The stand-in picture on the screens now: a turn of the look that gives
+/// the same picture puts nothing up again.
+static STAND_IN_UP: Mutex<Option<String>> = Mutex::new(None);
+
+/// `controls::show_stand_in` put `picture` up.
+pub(crate) fn stand_in_up(picture: &str) {
+    *STAND_IN_UP.lock().unwrap_or_else(|e| e.into_inner()) = Some(picture.to_owned());
+}
+
+/// The picture a desktop with no wallpaper chosen shows under Dynamic:
+/// Standard's own palette, in the look the wallpaper has now, made for the
+/// screen. `None`: a wallpaper is chosen (or follows), or the picture could
+/// not be made — the bare grey stands, as before.
+pub(crate) fn stand_in_picture() -> Option<String> {
+    if unchosen_now() != Unchosen::StandIn {
+        return None;
+    }
+    let (w, h) = screen_size()?;
+    let png = crate::palette_card::ensure_wall(&crate::palette::swatch_standing_in(), w, h)?;
+    Some(png.to_string_lossy().into_owned())
+}
+
+/// The look turned with no wallpaper chosen: the stand-in in the new look,
+/// off every loop.
+fn stand_in_again() {
+    let spawned = std::thread::Builder::new().name("wall-stand-in".into()).spawn(|| {
+        let Some(picture) = stand_in_picture() else {
+            return;
+        };
+        if STAND_IN_UP.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(picture.as_str()) {
+            return;
+        }
+        crate::controls::show_stand_in(&picture, true);
+    });
+    if let Err(e) = spawned {
+        warn!("wallpaper: no thread for the picture of Standard's colours: {e}");
+    }
+}
+
+/// The size the pictures are made for. (The compositor may be a moment from
+/// answering at the very start.)
+fn screen_size() -> Option<(u32, u32)> {
+    for _ in 0..10 {
+        if let Some(size) = crate::display::wallpaper_size() {
+            return Some(size);
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    None
 }
 
 /// Another wallpaper is being picked: following ends first, then `pick` puts
@@ -215,16 +329,7 @@ pub(crate) fn login_picture() -> Option<String> {
         return None;
     }
     let swatch = crate::palette::swatch_in_use()?;
-    // (The compositor may be a moment from answering at the very start.)
-    let mut size = None;
-    for _ in 0..10 {
-        size = crate::display::wallpaper_size();
-        if size.is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(300));
-    }
-    let (w, h) = size?;
+    let (w, h) = screen_size()?;
     let made = crate::palette_card::ensure_wall(&swatch, w, h)?.to_string_lossy().into_owned();
     if s.wallpaper.as_deref() != Some(made.as_str()) {
         let _one = one();
@@ -245,6 +350,25 @@ mod tests {
 
     fn following() -> GolemSettings {
         GolemSettings { wallpaper: Some("/cache/palette-walls/a-2560x1600.png".into()), wallpaper_follows: true, ..Default::default() }
+    }
+
+    /// Max's decision 12 (2026-12-08): a desktop nobody chose a wallpaper
+    /// for is not a bare grey.
+    #[test]
+    fn a_desktop_with_no_wallpaper_chosen_wears_its_colours() {
+        // A palette in use: the wallpaper follows it.
+        assert_eq!(unchosen(None, false, true), Unchosen::Follows);
+        // Dynamic (a new install): Standard's own picture, shown, not saved.
+        assert_eq!(unchosen(None, false, false), Unchosen::StandIn);
+        // The owner's picture stands, under any palette.
+        assert_eq!(unchosen(Some("/home/ana/Pictures/Wallpapers/sea.jpg"), false, true), Unchosen::No);
+        assert_eq!(unchosen(Some("/home/ana/Pictures/Wallpapers/sea.jpg"), false, false), Unchosen::No);
+        // Following already (its picture may not be made yet).
+        assert_eq!(unchosen(None, true, true), Unchosen::No);
+        // Dynamic chosen while following keeps the last picture: chosen.
+        let mut s = following();
+        assert!(after_palette(&mut s, DYNAMIC_ID));
+        assert_eq!(unchosen(s.wallpaper.as_deref(), s.wallpaper_follows, false), Unchosen::No);
     }
 
     #[test]

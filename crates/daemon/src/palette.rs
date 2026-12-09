@@ -847,6 +847,14 @@ pub(crate) fn swatch_in_use() -> Option<Vec<Rgb>> {
     palette_of(id).map(|p| swatch(&p, c.levels_now(Surface::Wall).dark))
 }
 
+/// The swatch of Standard's own palette in the look the wallpaper has now:
+/// what a desktop under Dynamic wears while there is no picture to make its
+/// colours from (`dynamic_palette`), so what its screen shows with no
+/// wallpaper chosen (`wall_follow::stand_in_picture`).
+pub(crate) fn swatch_standing_in() -> Vec<Rgb> {
+    swatch(&golem(), choice().levels_now(Surface::Wall).dark)
+}
+
 /// The general Dark toggle is gone (Max, 2026-10-18): each row — apps, web,
 /// icons, shell — has its own Dark/Light. A row that used to follow the
 /// general one takes, once, the look it was showing, so an update changes

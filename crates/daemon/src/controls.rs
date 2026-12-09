@@ -3721,6 +3721,10 @@ pub(crate) fn reassert_wallpaper() {
         }
         let s = GolemSettings::load();
         let Some(picture) = crate::wall_follow::login_picture().or(s.wallpaper) else {
+            // (No wallpaper chosen: the new screen wears the stand-in too.)
+            if let Some(stand_in) = crate::wall_follow::stand_in_picture() {
+                show_stand_in(&stand_in, false);
+            }
             return;
         };
         if !std::path::Path::new(&picture).is_file() {
@@ -3743,9 +3747,39 @@ pub(crate) fn reassert_wallpaper() {
 /// (`reassert_wallpaper`).
 const SCREENS_REST: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// Put up the picture a desktop with NO WALLPAPER CHOSEN wears under Dynamic
+/// (`wall_follow::stand_in_picture`): as it is — no tinted copy, it is the
+/// palette's own picture — and never over a pick on its way. Nothing is
+/// saved: the day a wallpaper is chosen, this one is simply gone.
+pub(crate) fn show_stand_in(picture: &str, fade: bool) {
+    let _one = WALLPAPER_ONE.lock().unwrap_or_else(|e| e.into_inner());
+    if WALLPAPER_WANT.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+        info!("controls: no wallpaper was chosen: Standard's colours on the screen");
+        if show_wallpaper(picture, fade) {
+            crate::wall_follow::stand_in_up(picture);
+        }
+    }
+}
+
+/// Wait for the picture program to answer: it is started beside the dock, so
+/// a few tries may pass first.
+fn wallpaper_tool_ready() {
+    if let Some(tool) = wallpaper_tool() {
+        for _ in 0..40 {
+            if run(tool, &["query"]) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    }
+}
+
 pub(crate) fn reassert() {
     // (The mice plugged in now get the mouse's speed too, 2026-11-09.)
     crate::input_page::remember_mice();
+    // NO WALLPAPER WAS EVER CHOSEN and the desktop wears a palette: the
+    // wallpaper follows it from now (`wall_follow::Unchosen`).
+    crate::wall_follow::follow_if_unchosen();
     let s = GolemSettings::load();
     // THE STANDARD's switches (Accessibility, Tiles' dimming) onto the
     // tokens before the first surfaces and the palette's push.
@@ -3760,9 +3794,6 @@ pub(crate) fn reassert() {
     }
     // The system's look is the Apps row's (no general toggle since 2026-10-18).
     let apps_dark = s.colors.as_ref().and_then(|c| c.apps_dark).or(s.dark);
-    if apps_dark.is_none() && s.language.is_none() && s.time_zone.is_none() && s.wallpaper.is_none() {
-        return;
-    }
     let spawned = std::thread::Builder::new().name("controls-reassert".into()).spawn(move || {
         if let Some(dark) = apps_dark {
             assert_dark(dark);
@@ -3775,17 +3806,17 @@ pub(crate) fn reassert() {
         // the cache lost it, or the screen is another size than it was).
         let picture = crate::wall_follow::login_picture().or_else(|| s.wallpaper.clone());
         // The session starts with no picture at all (the compositor's bare
-        // grey): the owner's goes up as soon as the picture program answers
-        // — it is started beside us, so a few tries may pass first.
-        if let Some(picture) = &picture {
-            if let Some(tool) = wallpaper_tool() {
-                for _ in 0..40 {
-                    if run(tool, &["query"]) {
-                        break;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(200));
-                }
+        // grey): the owner's goes up as soon as the picture program answers.
+        // With none chosen, under Dynamic: Standard's own colours' picture.
+        let Some(picture) = &picture else {
+            if let Some(stand_in) = crate::wall_follow::stand_in_picture() {
+                wallpaper_tool_ready();
+                show_stand_in(&stand_in, false);
             }
+            return;
+        };
+        {
+            wallpaper_tool_ready();
             if std::path::Path::new(picture).is_file() {
                 // (The Colours slider of the Wallpaper page: a still wears
                 // its tinted copy, made if it is missing. The setting stays
