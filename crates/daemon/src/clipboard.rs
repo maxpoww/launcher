@@ -4511,16 +4511,15 @@ impl App {
     /// `now`: back at once, no easing (a picture is about to be taken).
     pub(crate) fn clip_long_show(&mut self, out: bool, now: bool) {
         self.clip.hold_deadline = None;
-        // (Folding leaves it out under a hand that is on it — the card's own
-        // hover —, but never while a screenshot is being taken.)
-        let hand = !now && !self.capture_long_shut() && matches!(self.options_hover, Some(PillId::Clipboard | PillId::ClipboardBox));
-        self.clip.peek_reveal = out || hand;
+        // (A hand on the card's pill no longer holds it out: the hand brings
+        // the card's strip — `card/strip.rs` —, which takes over as it goes.)
+        self.clip.peek_reveal = out;
         if now && !out {
-            self.clip.peek_reveal = false;
             self.clip.peek_t = 0.0;
         }
         self.clip.last = None;
         self.schedule_clip_frame();
+        self.update_card_strip_reveal();
     }
 
     /// A thumbnail arrived from the worker: put it in the bar's icon array
@@ -4806,10 +4805,15 @@ impl App {
         if self.capture_preview_out() {
             self.capture_hang_sync();
         }
+        // (THE CARD'S STRIP is the pill's hover now — `card/strip.rs`, Max
+        // 2026-12-09: the card's buttons out of it as the gear's readings.
+        // The long pill comes out under the hand only while it is the
+        // capture's: a screenshot's preview, the held Print key's sign.)
+        self.update_card_strip_reveal();
         let on = matches!(
             self.options_hover,
             Some(PillId::Clipboard | PillId::ClipboardBox)
-        );
+        ) && self.capture_long_out();
         // (Held shut while a screenshot is being taken: `capture_shot.rs`.)
         if on && self.capture_long_shut() {
             return;

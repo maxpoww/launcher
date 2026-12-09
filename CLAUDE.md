@@ -533,6 +533,16 @@ The big daemon files are cohesive but long — go straight to the function:
   as its slot opens. THE WHEEL opens the box on the page of what the hand is on — the gear's over the gear, a reading's
   over its slot (`stats_wheel_page` → the click's `stats_page_at`; Max, 2026-11-26). The open box's band keeps today's figures beside the tinted symbols (`band_w`, `stats_centres`).
   Rig: a nested compositor + `vptr.py` (real pointer moves), see scratchpad `gprig/`.
+- `card/strip.rs` — THE CARD'S STRIP (Max, 2026-12-09: "que la píldora de la tarjeta pase a verse como se ve y funcionar
+  como funciona la píldora del engranaje"): the hand on the card's pill (`PillId::Clipboard`, or the long one under it) slides
+  ONE STRIP out of it (`PillId::CardStrip`), the gear's readout's twin with the gear's numbers (`stats.rs`' slot pitch, air,
+  `OPEN_AFTER`, rates, lit wash, type): a slot per button of the card's head in its order (`view::Foot::ALL`, its symbol
+  `Foot::strip_icon` measured from the font, its name `strip_name`; Memory's slot says the window's PROJECT and its status
+  when it has one — `card_project_words`, what the old long pill said on hover). Rest 0.3 s on a symbol = it opens with its
+  name and lights; a click (or the wheel, the gear's sign) = the card out under the bar on that page (`card_banner` +
+  `card_show`), the page showing again = away; held out while the card hangs from the bar (the other symbols at `AWAY`).
+  The long pill comes out under the hand only while it is the capture's now. Rig: `card strip [out|in|<n>|rest <n>]`.
+  Next (after the ISO): the card's own head drawn as this strip; the title bar's card button = this (despues-del-iso.md).
 - `moments.rs` — THE GEAR'S MOMENTS (Max, 2026-11-29/30; study Doc "Gear moments: study", mockup
   https://claude.ai/artifact/8zTkEbTpZQaJuZHwzoWHzP): when something happens the GEAR'S OWN PILL CHANGES INTO that
   reading's for a few seconds and folds back — one body on `animation::Glide` (two MORPH_RATE approaches in series: no

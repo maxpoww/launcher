@@ -620,7 +620,7 @@ pub(crate) fn group_of(id: PillId) -> PillGroup {
         PillId::Power | PillId::PowerSleep | PillId::PowerRestart => PillGroup::Settings,
         // (So do the capture tool's.)
         PillId::Capture | PillId::CaptureCtl(_) => PillGroup::Settings,
-        PillId::Clipboard | PillId::ClipboardBox | PillId::ClipCopyLink => PillGroup::Clipboard,
+        PillId::Clipboard | PillId::ClipboardBox | PillId::ClipCopyLink | PillId::CardStrip => PillGroup::Clipboard,
         // (The terminal's pill stands with the card's.)
         PillId::TermPill | PillId::TermTab(_) | PillId::TermTabClose(_) => PillGroup::Clipboard,
         // (The sleep timer's stand by the gear too.)
@@ -935,6 +935,8 @@ fn draw_z(id: PillId) -> u8 {
         // first (emerging from behind), then the small fixed glyph pill on top.
         PillId::ClipboardBox => 10,
         PillId::ClipCopyLink => 10,
+        // (The card's strip comes out from behind its pill, as the gear's.)
+        PillId::CardStrip => 10,
         PillId::Clipboard => 11,
         // The round power pill over the two that come out from behind it, the
         // first over the second; all under the gear's readout.
@@ -1067,6 +1069,10 @@ pub(crate) enum PillId {
     /// The "copy link" pill that slides out from behind the small clipboard pill
     /// when the focused app is a browser; a click copies its current page URL.
     ClipCopyLink,
+    /// THE CARD'S STRIP (`card/strip.rs`): the card's buttons, out of its
+    /// pill to the right while the hand is on it — the gear's readout's
+    /// twin. Listed only while it is out, like the readout.
+    CardStrip,
     Window,
     /// The sunset prompt's [turn on] pill, nested inside the window pill's
     /// right end while the module is asking (see "Sunset prompt" above).
@@ -1621,7 +1627,7 @@ fn presence(id: PillId) -> Presence {
             stage: true,
         },
         // The clipboard serves the window you're working in, not the map.
-        PillId::Clipboard | PillId::ClipboardBox | PillId::ClipCopyLink => DESKTOP_ONLY,
+        PillId::Clipboard | PillId::ClipboardBox | PillId::ClipCopyLink | PillId::CardStrip => DESKTOP_ONLY,
         // The gear keeps its edge in every arrangement: settings are about the
         // shell itself, so they are not a thing the overview or the stage
         // replaces (and its place cannot drift, which is the point of it).
@@ -2121,6 +2127,17 @@ impl App {
         // its right moves over with it, as it does for the copy-link pill.)
         let dictating = self.card_dictate_extra();
         {
+            // THE CARD'S STRIP first, so the pill draws over the end it
+            // comes out of (the gear's readout's way): listed only while out.
+            if self.card_strip_out() {
+                pills.push(Pill {
+                    id: PillId::CardStrip,
+                    rect: self.card_strip_geom(),
+                    text: String::new(),
+                    family: None,
+                    glyph_color: None,
+                });
+            }
             pills.push(Pill {
                 id: PillId::ClipboardBox,
                 rect: self.clip_geom(left_start, y, ph),
@@ -2720,6 +2737,15 @@ impl App {
                         | PillId::ClipCopyLink
                         | PillId::Settings
                         | PillId::SettingsStats
+                )
+            });
+        }
+        // The card's strip over what stands after its pill (the gear's rule).
+        if self.card_strip_covering() {
+            clear_under(&mut pills, self.card_strip_geom(), |id| {
+                matches!(
+                    id,
+                    PillId::Clipboard | PillId::ClipboardBox | PillId::CardStrip | PillId::Settings | PillId::SettingsStats
                 )
             });
         }
@@ -4478,7 +4504,7 @@ impl App {
             // The gear's readout holds its size under the pointer for the same
             // reason the asking module does: it is a panel that slid out, and a
             // panel that also grows on hover reads as two animations arguing.
-            let hovered = hovered && pill.id != PillId::SettingsStats;
+            let hovered = hovered && pill.id != PillId::SettingsStats && pill.id != PillId::CardStrip;
             let rect = if hovered && module_t <= 0.001 && self.options_sticky.is_none() {
                 hover_grow(rect)
             } else {
@@ -4514,6 +4540,8 @@ impl App {
             // as it opens (`stats.rs`).
             if pill.id == PillId::SettingsStats {
                 self.push_stats_grounds(scene, rect, bright, a, shadow_a, hover_wash, rest_wash);
+            } else if pill.id == PillId::CardStrip {
+                self.push_card_strip_ground(scene, rect, bright, a, shadow_a, rest_wash);
             } else {
                 push_neumorph(scene, rect, radius, bright, shadow_a * (1.0 - module_t));
                 let base = if hovered { hover_wash } else { rest_wash };
@@ -5911,6 +5939,15 @@ impl App {
                 ) || self.stats.open) =>
             {
                 self.stats_axis(value as f32);
+            }
+            // Scroll over the card's strip: the card out on the page under the
+            // hand, or back (`card/strip.rs`).
+            wl_pointer::Event::Axis {
+                axis: WEnum::Value(wl_pointer::Axis::VerticalScroll),
+                value,
+                ..
+            } if !self.options_hidden && self.options_hover == Some(PillId::CardStrip) => {
+                self.card_strip_axis(value as f32);
             }
             // Scroll over the clipboard OPTION: open / browse the clip history.
             wl_pointer::Event::Axis {
@@ -7327,6 +7364,8 @@ impl App {
                     self.card_pill_click();
                 }
             }
+            // A slot of the card's strip: the card out on its page.
+            Some(PillId::CardStrip) => self.card_strip_click(),
             // Copy the focused browser's current page URL to the clipboard.
             Some(PillId::ClipCopyLink) => self.copy_active_link(),
             // A dynamic OPTION control from the Mind — run its action.

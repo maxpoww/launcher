@@ -199,7 +199,7 @@ pub(crate) fn talk_mic(list: Rect) -> Rect {
 const GLYPH_UP: &str = "\u{f062}";
 
 impl Foot {
-    const ALL: [Foot; FEET] = [
+    pub(super) const ALL: [Foot; FEET] = [
         Foot::Talk,
         Foot::Emoji,
         Foot::Pinned,
@@ -228,6 +228,39 @@ impl Foot {
 
     fn round(self) -> bool {
         !matches!(self, Foot::Memory)
+    }
+
+    /// Its symbol on the bar's strip (`strip.rs`), as the gear's readings
+    /// carry theirs: the glyph, its factor on the readings' `ICON_PX` and its
+    /// ink's width as a share of the size drawn. MEASURED from the font
+    /// (JetBrainsMono Nerd Font Mono, 2026-12-09) and normalised on AREA as
+    /// the readings are — the drive's ~165 px² at 19 px the reference; the
+    /// tall ones (the microphone, the pin) held a little under their rule,
+    /// the flat ones (the camera, the brain) a little under theirs, as the
+    /// gear's bluetooth and battery are. The microphone is md-microphone
+    /// (fa-microphone, the head's, is half the others' size in this font);
+    /// MEMORY, a word in the head, is md-brain here.
+    pub(super) fn strip_icon(self) -> (&'static str, f32, f32) {
+        match self {
+            Foot::Talk => ("\u{f036c}", 0.92, 0.600),
+            Foot::Emoji => (self.word(), 1.10, 0.599),
+            Foot::Pinned => (self.word(), 0.95, 0.599),
+            Foot::Clipboard => (self.word(), 1.05, 0.600),
+            Foot::Translate => (self.word(), 1.12, 0.600),
+            Foot::Dictionary => (self.word(), 1.04, 0.599),
+            Foot::Captures => (self.word(), 1.14, 0.599),
+            Foot::Memory => ("\u{f09d1}", 1.12, 0.599),
+        }
+    }
+
+    /// What its slot says when it opens: the page's name, in the shell's
+    /// language (Memory's is its word in the head: the page calls its list
+    /// "Sessions").
+    pub(super) fn strip_name(self) -> &'static str {
+        match self {
+            Foot::Memory => self.word(),
+            _ => self.page().title().unwrap_or_default(),
+        }
     }
 
     /// Its icon (the round ones have one), with its measures.

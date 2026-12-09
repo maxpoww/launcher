@@ -56,6 +56,7 @@ mod hand;
 pub(crate) mod model;
 mod place;
 mod project;
+mod strip;
 mod view;
 mod voice;
 
@@ -568,6 +569,8 @@ const SESSION_FILE: &str = "waverunner-card.json";
 /// The card's state on the loop.
 #[derive(Default)]
 pub(crate) struct Card {
+    /// THE STRIP the bar's card pill brings out (`strip.rs`).
+    strip: strip::Strip,
     pub items: Vec<Item>,
     next_id: u64,
     loaded: bool,
@@ -4494,7 +4497,11 @@ impl App {
         self.after_ms(380, |app| {
             let on_pill = matches!(
                 app.options_hover,
-                Some(crate::options::PillId::Clipboard | crate::options::PillId::ClipboardBox)
+                Some(
+                    crate::options::PillId::Clipboard
+                        | crate::options::PillId::ClipboardBox
+                        | crate::options::PillId::CardStrip
+                )
             );
             let busy = app.card.ptr.is_some()
                 || app.card.dnd_over
@@ -4553,16 +4560,8 @@ impl App {
             .and_then(|a| self.card.wins.get(a))
             .and_then(|w| w.session);
         let showing = self.card.page == Page::Session && self.card.open == session;
-        // (A PROJECT says how it stands: its name and its status's first
-        // line — the window an agent works on it in tells it at a glance.)
-        let past = session.and_then(|id| self.card.memory.iter().find(|p| p.id == id));
-        if let Some(past) = past.filter(|p| p.project.is_some()) {
-            let items = if showing { &self.card.items[..] } else { &past.items[..] };
-            if let Some(status) = items.first().filter(|it| model::is_status(it)) {
-                let line = status.body.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
-                let name = past.name.as_deref().unwrap_or("");
-                return format!("{name} · {line}").chars().take(90).collect();
-            }
+        if let Some(words) = self.card_project_words() {
+            return words;
         }
         let last = if showing && session.is_some() {
             self.card.items.last()
@@ -4586,6 +4585,22 @@ impl App {
                 .collect(),
             None => tr("Nothing kept yet · scroll down for the card").to_owned(),
         }
+    }
+
+    /// A PROJECT says how it stands: its name and its status's first line —
+    /// the window an agent works on it in tells it at a glance (the card's
+    /// pill said it; its strip's Memory slot says it now, `strip.rs`).
+    pub(crate) fn card_project_words(&self) -> Option<String> {
+        let addr = self.card.active.as_deref().or(self.card.host.as_deref());
+        let session = addr.and_then(|a| self.card.wins.get(a)).and_then(|w| w.session);
+        let showing = self.card.page == Page::Session && self.card.open == session;
+        let past = session.and_then(|id| self.card.memory.iter().find(|p| p.id == id))?;
+        past.project.as_ref()?;
+        let items = if showing { &self.card.items[..] } else { &past.items[..] };
+        let status = items.first().filter(|it| model::is_status(it))?;
+        let line = status.body.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+        let name = past.name.as_deref().unwrap_or("");
+        Some(format!("{name} · {line}").chars().take(90).collect())
     }
 
     /// The master switch: the card on for every window, or off for all.
@@ -6725,6 +6740,8 @@ impl App {
                 String::new()
             }
             "carry" => self.card_carry(rest),
+            // `strip [out|in|<n>|rest <n>]`: the pill's strip (`strip.rs`).
+            "strip" => self.card_strip_verb(rest),
             // `banner open|close|click|words`: the bar's card pill, without
             // a pointer.
             "banner" => match rest {
