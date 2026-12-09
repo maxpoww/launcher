@@ -2669,6 +2669,13 @@ impl App {
     /// click all read this, so a displaced `[X]` is still hit-tested as `[X]`.
     /// With no leader held and nothing easing home this is bit-identical to
     /// [`Self::options_pills_resting`] — at rest, nothing changed.
+    /// Whether `id` is on the bar this frame, after everything that stands
+    /// over another took its place (`clear_under`): what draws apart from
+    /// the pills' own pass asks this before it draws.
+    pub(crate) fn options_pill_laid_out(&self, id: PillId) -> bool {
+        self.options_pills().iter().any(|p| p.id == id)
+    }
+
     fn options_pills(&self) -> Vec<Pill> {
         let mut pills = self.options_pills_resting();
         let off = self.lead_offsets(&pills);
@@ -4541,7 +4548,7 @@ impl App {
             if pill.id == PillId::SettingsStats {
                 self.push_stats_grounds(scene, rect, bright, a, shadow_a, hover_wash, rest_wash);
             } else if pill.id == PillId::CardStrip {
-                self.push_card_strip_ground(scene, rect, bright, a, shadow_a, rest_wash);
+                self.push_card_strip(scene, rect, bright, a, shadow_a, rest_wash);
             } else {
                 push_neumorph(scene, rect, radius, bright, shadow_a * (1.0 - module_t));
                 let base = if hovered { hover_wash } else { rest_wash };

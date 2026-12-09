@@ -135,6 +135,8 @@ impl App {
         self.sync_options_input();
         self.draw_options();
         self.dictate_frames();
+        // (The pill is the dictation's now: its strip goes; back after.)
+        self.update_card_strip_reveal();
     }
 
     /// ESCAPE cancels while what was said is written out. The dock has no

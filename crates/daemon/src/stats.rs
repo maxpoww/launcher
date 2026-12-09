@@ -1614,6 +1614,14 @@ impl App {
         if t < 0.001 {
             return;
         }
+        // (Its pill off the bar this frame — something stands over that
+        // stretch: the card hung in the bar's row, the capture tool's pills
+        // — its readings go too, or they are drawn with no ground over what
+        // took the place: the readout coming out over the card's head as
+        // the card rolled up, 2026-12-09. The bar's layout is the one judge.)
+        if !self.options_pill_laid_out(PillId::SettingsStats) {
+            return;
+        }
         let rect = self.stats_geom();
         let s = self.options_scale();
         let readings = self.stats_readings();

@@ -2532,8 +2532,6 @@ impl App {
         self.push_module_box(&mut scene);
         // The gear's stats readout, over the pill the layout drew for it.
         self.push_stats_child(&mut scene);
-        // …and the card's strip, over the pill the layout drew for it.
-        self.push_card_strip_child(&mut scene);
         // A hover tooltip for the icon-only OPTION pills (discoverability).
         self.push_options_tooltip(&mut scene);
         crate::options::shell_halos(&mut scene);

@@ -66,6 +66,9 @@ pub(crate) struct Strip {
     sym: Option<(usize, Instant)>,
     /// The slot rested on long enough: open (or opening).
     opened: Option<usize>,
+    /// What the bar's hover was at the last look (`update_card_strip_reveal`
+    /// acts on a CHANGE of it).
+    last_hover: Option<PillId>,
     /// How far each slot is open, 0 (its symbol) → 1 (its name out).
     g: [f32; FEET],
     /// What each slot says open, as it was measured (`measure_card_strip`).
@@ -175,7 +178,11 @@ impl App {
     /// is something else's (a screenshot's preview, the Print key's sign, a
     /// dictation written out) or the old clipboard box is open.
     fn card_strip_allowed(&self) -> bool {
-        !self.capture_long_out() && !self.capture_long_shut() && !self.clip.expanded && self.card_dictate_extra() < 0.5
+        !self.capture_long_out()
+            && !self.capture_long_shut()
+            && !self.clip.expanded
+            && self.card.dictate_show.is_none()
+            && self.card_dictate_extra() < 0.5
     }
 
     /// Recompute whether the strip should be out (every place the bar's hover
@@ -183,6 +190,20 @@ impl App {
     /// pill or on the strip holds it — crossing from one to the other is
     /// transit — and so does the card hanging from the bar.
     pub(crate) fn update_card_strip_reveal(&mut self) {
+        // THE HAND LANDED ON ANOTHER PILL while the card hangs from the bar:
+        // it went elsewhere, and the card goes back now. (The card's own
+        // leave does not cover it: the card came out UNDER a hand that did
+        // not move — a click on the strip — so it was never entered, and
+        // the hand going straight to the gear left it hanging, the gear's
+        // readout drawn over its head; found in the rig, 2026-12-09.)
+        let hover = self.options_hover;
+        if hover != self.card.strip.last_hover {
+            self.card.strip.last_hover = hover;
+            let ours = matches!(hover, Some(PillId::Clipboard | PillId::ClipboardBox | PillId::CardStrip));
+            if hover.is_some() && !ours && self.card_banner_open() {
+                self.card_banner(false);
+            }
+        }
         // (The pill's long one rests under it, the same rect, and is listed
         // first: the hand on the round pill is often said to be on it.)
         let hand = matches!(self.options_hover, Some(PillId::Clipboard | PillId::ClipboardBox | PillId::CardStrip));
@@ -195,10 +216,21 @@ impl App {
                 self.measure_card_strip();
                 self.schedule_card_strip_frame();
             }
-        } else if self.card.strip.reveal && self.card.strip.hold_deadline.is_none() {
-            // (Something else took the pill: away at once.)
-            let delay = if self.card_strip_allowed() { LEAVE_HOLD } else { Duration::ZERO };
-            self.schedule_card_strip_collapse(delay);
+        } else if self.card.strip.reveal {
+            // The hold is for the hand crossing AIR (off the bar, a gap). On
+            // another pill it has gone somewhere — the gear's readout comes
+            // out over this stretch (Max, 2026-12-09: "si tengo expandidos los
+            // botones de la card y me muevo hacia el gear, los íconos se
+            // sobreponen por medio segundo") — and so does something else
+            // taking the pill (a screenshot's preview, a dictation): away at
+            // once.
+            let now = self.options_hover.is_some() || !self.card_strip_allowed();
+            let pending_later = self.card.strip.hold_deadline.is_some_and(|d| d > Instant::now());
+            if now && (self.card.strip.hold_deadline.is_none() || pending_later) {
+                self.schedule_card_strip_collapse(Duration::ZERO);
+            } else if self.card.strip.hold_deadline.is_none() {
+                self.schedule_card_strip_collapse(LEAVE_HOLD);
+            }
         }
         self.update_card_strip_symbol();
     }
@@ -370,10 +402,17 @@ impl App {
         }
     }
 
-    /// The strip's ground: one pill, the slot opening lighter as it opens —
-    /// the gear's (`push_stats_grounds`, its box shut).
+    /// The strip, drawn by the bar's own pass over its pills (`options.rs`):
+    /// its ground — one pill, the slot opening lighter as it opens (the
+    /// gear's `push_stats_grounds`, its box shut) — and its symbols and the
+    /// open slot's name, IN THE SAME PLACE: a strip something took off the
+    /// bar (`clear_under`: the gear's readout coming out over it, the card
+    /// hung in the bar's row, the capture tool's pills) or a bar not showing
+    /// it (the overview, a full screen) draws nothing at all. Its words were
+    /// drawn apart at first, after every pill, and stayed on the bar over
+    /// the gear's readout for as long as the strip took to fold.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn push_card_strip_ground(
+    pub(crate) fn push_card_strip(
         &self,
         scene: &mut Scene,
         rect: Rect,
@@ -392,7 +431,8 @@ impl App {
             border: 0.0,
         });
         let wash = stats_lit_wash(bright);
-        for (p, g) in self.card_strip_slots(rect).iter().zip(self.card.strip.g.iter()) {
+        let slots = self.card_strip_slots(rect);
+        for (p, g) in slots.iter().zip(self.card.strip.g.iter()) {
             if *g > 0.001 {
                 scene.rects.push(RectInst {
                     rect: *p,
@@ -403,25 +443,11 @@ impl App {
                 });
             }
         }
-    }
-
-    /// The strip's symbols and the open slot's name, over the ground the
-    /// layout drew (called with the gear's, `frame.rs`).
-    pub(crate) fn push_card_strip_child(&self, scene: &mut Scene) {
-        let t = self.card.strip.t;
-        if t < 0.001 {
-            return;
-        }
-        // (Not while the bar has given its place to something over it.)
-        if !self.card_strip_drawn() {
-            return;
-        }
         // The symbols come in on the BACK half of the slide, as the gear's.
-        let a = ((t - 0.5) / 0.5).clamp(0.0, 1.0);
+        let a = a * ((self.card.strip.t - 0.5) / 0.5).clamp(0.0, 1.0);
         if a < 0.01 {
             return;
         }
-        let rect = self.card_strip_geom();
         let s = self.options_scale();
         let ink = self.options_text_color();
         let band_h = self.options_pill_h();
@@ -430,7 +456,7 @@ impl App {
         let ty = rect.y + (band_h - line) / 2.0;
         let half = self.card_strip_slot_w() / 2.0;
         let showing = self.card_strip_page();
-        for (i, (p, f)) in self.card_strip_slots(rect).iter().zip(Foot::ALL.iter()).enumerate() {
+        for (i, (p, f)) in slots.iter().zip(Foot::ALL.iter()).enumerate() {
             let (glyph, scale, ink_w) = f.strip_icon();
             let a = match showing {
                 Some(page) if page != f.page() => a * AWAY,
@@ -468,18 +494,6 @@ impl App {
                     clip: Some(*p),
                 });
             }
-        }
-    }
-
-    /// Whether the layout kept the strip this frame (the card hung in the
-    /// bar's row takes that stretch: its own head stands there).
-    fn card_strip_drawn(&self) -> bool {
-        match self.card_banner_in_bar() {
-            Some((from, to)) => {
-                let r = self.card_strip_geom();
-                r.x + r.w <= from || r.x >= to
-            }
-            None => true,
         }
     }
 
