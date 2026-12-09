@@ -2409,8 +2409,7 @@
       {
        "name": "Zotero",
        "what": "references and citations",
-       "pkg": "zotero",
-       "recommended": true
+       "pkg": "zotero"
       },
       {
        "name": "JabRef",
@@ -2830,6 +2829,12 @@
        "name": "Godot",
        "what": "open game engine",
        "pkg": "godot"
+      },
+      {
+       "name": "Unity Hub",
+       "what": "Unity game engine",
+       "pkg": "unityhub",
+       "needs": "gpu"
       }
      ]
     },
