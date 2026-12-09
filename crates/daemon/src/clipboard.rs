@@ -2928,7 +2928,11 @@ impl App {
             if value.abs() < crate::options::SCROLL_DEADZONE {
                 return;
             }
-            self.card_banner(value < 0.0);
+            // (The gear's sign, the owner's natural scrolling read — the
+            // strip beside it answers the same way, `card/strip.rs`; it was
+            // the raw sign, the other way round with natural scrolling off.)
+            let delta = if self.config.input.natural_scroll { value } else { -value };
+            self.card_banner(delta < 0.0);
             return;
         }
         let delta = if self.config.input.natural_scroll {

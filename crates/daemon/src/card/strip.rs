@@ -69,6 +69,10 @@ pub(crate) struct Strip {
     /// What the bar's hover was at the last look (`update_card_strip_reveal`
     /// acts on a CHANGE of it).
     last_hover: Option<PillId>,
+    /// Out because the card hangs from the bar (not for a hand), and
+    /// whether the card stood in the bar's row over it then.
+    by_card: bool,
+    hid: bool,
     /// How far each slot is open, 0 (its symbol) → 1 (its name out).
     g: [f32; FEET],
     /// What each slot says open, as it was measured (`measure_card_strip`).
@@ -208,6 +212,24 @@ impl App {
         // first: the hand on the round pill is often said to be on it.)
         let hand = matches!(self.options_hover, Some(PillId::Clipboard | PillId::ClipboardBox | PillId::CardStrip));
         let held = self.card_banner_open() && self.card_strip_allowed();
+        let by_card = self.card.strip.by_card;
+        self.card.strip.by_card = held && !hand;
+        if held {
+            self.card.strip.hid = self.card_banner_in_bar().is_some();
+        }
+        // THE CARD WENT AND NO HAND HOLDS THE STRIP: it was out only for the
+        // card, so it goes with it — at once. Hidden under a card that stood
+        // in the bar's row, it is simply shut (it would have shown whole for
+        // the hold's length, then slid in: found in review, 2026-12-09).
+        if by_card && !held && !hand && self.card.strip.reveal {
+            if self.card.strip.hid {
+                self.card_strip_shut_now();
+            } else {
+                self.schedule_card_strip_collapse(Duration::ZERO);
+            }
+            self.update_card_strip_symbol();
+            return;
+        }
         if (hand && self.card_strip_allowed()) || held {
             self.card.strip.hold_deadline = None;
             if !self.card.strip.reveal {
@@ -260,6 +282,20 @@ impl App {
             });
         }
         self.schedule_card_strip_frame();
+    }
+
+    /// Shut with no motion (it was out of sight).
+    fn card_strip_shut_now(&mut self) {
+        let st = &mut self.card.strip;
+        st.hold_deadline = None;
+        st.reveal = false;
+        st.t = 0.0;
+        st.g = [0.0; FEET];
+        st.sym = None;
+        st.opened = None;
+        st.last = None;
+        self.draw_options();
+        self.sync_options_input();
     }
 
     fn schedule_card_strip_collapse(&mut self, delay: Duration) {

@@ -542,6 +542,13 @@ The big daemon files are cohesive but long — go straight to the function:
   name and lights; a click (or the wheel, the gear's sign) = the card out under the bar on that page (`card_banner` +
   `card_show`), the page showing again = away; held out while the card hangs from the bar (the other symbols at `AWAY`).
   The long pill comes out under the hand only while it is the capture's now. Rig: `card strip [out|in|<n>|rest <n>]`.
+  RULES the rig and a review taught (2026-12-09): its symbols are drawn IN the bar's pill pass (`push_card_strip`), so a
+  strip something took off the bar draws nothing; it covers only while it is on the bar and never what comes out over it
+  (moments, live, capture, power, timer pills); the hold (`LEAVE_HOLD`, 0.5 s) is for crossing air — the hand on another
+  pill folds it at once, and folds a card hung from the bar too (that card came out under a still hand and never got a
+  leave); out only for the hung card, it goes with it (shut at once if it was under the card); listed AFTER the pill so
+  a click where they overlap is the pill's. The gear's readings draw only while its readout is laid out
+  (`options_pill_laid_out`).
   Next (after the ISO): the card's own head drawn as this strip; the title bar's card button = this (despues-del-iso.md).
 - `moments.rs` — THE GEAR'S MOMENTS (Max, 2026-11-29/30; study Doc "Gear moments: study", mockup
   https://claude.ai/artifact/8zTkEbTpZQaJuZHwzoWHzP): when something happens the GEAR'S OWN PILL CHANGES INTO that

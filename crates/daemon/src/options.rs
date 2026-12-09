@@ -2127,17 +2127,6 @@ impl App {
         // its right moves over with it, as it does for the copy-link pill.)
         let dictating = self.card_dictate_extra();
         {
-            // THE CARD'S STRIP first, so the pill draws over the end it
-            // comes out of (the gear's readout's way): listed only while out.
-            if self.card_strip_out() {
-                pills.push(Pill {
-                    id: PillId::CardStrip,
-                    rect: self.card_strip_geom(),
-                    text: String::new(),
-                    family: None,
-                    glyph_color: None,
-                });
-            }
             pills.push(Pill {
                 id: PillId::ClipboardBox,
                 rect: self.clip_geom(left_start, y, ph),
@@ -2153,6 +2142,21 @@ impl App {
                 family: Some(NERD),
                 glyph_color: None,
             });
+            // THE CARD'S STRIP, listed only while out and AFTER the pill: the
+            // pointer takes the first pill under it, and where the strip
+            // still lies over the pill (coming out, folding back) the hand is
+            // the pill's — a click there toggles the card, it does not open
+            // a page (found in review, 2026-12-09). It is drawn UNDER the pill
+            // all the same (`draw_z`), out of it as the gear's readout is.
+            if self.card_strip_out() {
+                pills.push(Pill {
+                    id: PillId::CardStrip,
+                    rect: self.card_strip_geom(),
+                    text: String::new(),
+                    family: None,
+                    glyph_color: None,
+                });
+            }
 
             // Copy-link pill: slides out from behind the small clipboard pill to
             // its right when the focused app is a browser (has a copyable URL).
@@ -2747,12 +2751,28 @@ impl App {
                 )
             });
         }
-        // The card's strip over what stands after its pill (the gear's rule).
-        if self.card_strip_covering() {
+        // The card's strip over what stands after its pill (the gear's rule)
+        // — only while it is ON the bar (not where this situation leaves it
+        // out, the overview; not where something took its place first), and
+        // never over what comes out over IT: the gear's moments and live
+        // pills, the capture tool's pills, the power and timer pills.
+        if self.card_strip_covering() && pills.iter().any(|p| p.id == PillId::CardStrip) {
             clear_under(&mut pills, self.card_strip_geom(), |id| {
                 matches!(
                     id,
-                    PillId::Clipboard | PillId::ClipboardBox | PillId::CardStrip | PillId::Settings | PillId::SettingsStats
+                    PillId::Clipboard
+                        | PillId::ClipboardBox
+                        | PillId::CardStrip
+                        | PillId::Settings
+                        | PillId::SettingsStats
+                        | PillId::Moment
+                        | PillId::Live(_)
+                        | PillId::Capture
+                        | PillId::CaptureCtl(_)
+                        | PillId::Power
+                        | PillId::PowerSleep
+                        | PillId::PowerRestart
+                        | PillId::Timer
                 )
             });
         }

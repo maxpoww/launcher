@@ -4632,6 +4632,8 @@ impl App {
         // (The card from the bar was another window's: it is over.)
         if self.card.banner.is_some() && self.card.host.as_deref() != Some(addr) {
             self.card.banner = None;
+            // (Its strip was out for it: it goes too — `strip.rs`.)
+            self.update_card_strip_reveal();
         }
         self.card.active = Some(addr.to_owned());
         if self.card.follows(addr) {
@@ -4663,6 +4665,7 @@ impl App {
         // place is over — left, the card stood there with nothing to fold it.)
         if self.card.banner.is_some_and(|b| b.closing) {
             self.card.banner = None;
+            self.update_card_strip_reveal();
         }
         // The text is wrapped to the card's width, which is the window's.
         let before = self.card.width();
@@ -4701,6 +4704,9 @@ impl App {
         // (The long pill it hung from has its own ground again: the bar is
         // drawn afresh once the card is gone.)
         let hung = self.card.banner.take().is_some();
+        if hung {
+            self.update_card_strip_reveal();
+        }
         self.card_keys(false);
         self.card_drop_keys();
         self.card_voice_quiet();
