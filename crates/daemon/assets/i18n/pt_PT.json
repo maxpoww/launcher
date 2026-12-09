@@ -2739,5 +2739,11 @@
  "Make main": "Tornar principal",
  "The dock cannot draw: no usable graphics. Standard keeps trying.": "A dock não consegue desenhar: não há gráficos utilizáveis. O Standard continua a tentar.",
  "The dock is back.": "A dock voltou.",
- "Its camera could not be used (this needs Android 12 or newer).": "Não foi possível usar a câmara dele (é preciso Android 12 ou mais recente)."
+ "Its camera could not be used (this needs Android 12 or newer).": "Não foi possível usar a câmara dele (é preciso Android 12 ou mais recente).",
+ "Charging · {pct}%": "A carregar · {pct}%",
+ "Closed {app} to free memory": "{app} foi fechada para libertar memória",
+ "Plugged in · {pct}%": "Ligado · {pct}%",
+ "A filter changes how a screen looks: like paper, or in black and white.": "Um filtro muda o aspeto de um ecrã: como papel, ou a preto e branco.",
+ "The night light rests on this screen while it wears Paper.": "A luz noturna descansa neste ecrã enquanto ele usa Papel.",
+ "filters filter screen paper reading e-ink eink kindle sepia amber black white grey gray greyscale grayscale monochrome shader night schedule eyes": "filtros filtro ecrã papel leitura tinta eletrónica e-ink kindle sépia âmbar preto branco cinzento escala de cinzentos monocromático shader noite horário olhos"
 }
