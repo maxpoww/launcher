@@ -49,7 +49,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info};
 
-use crate::window_memory::Place;
+use crate::window_memory::{for_screen, is_tall, Place};
 use crate::{hypr, App};
 
 /// How much of a parked window shows, in from the right edge (logical px).
@@ -371,6 +371,7 @@ impl App {
             y: f64::from(s.y) - mon.y,
             w: f64::from(s.w),
             h: f64::from(s.h),
+            tall: is_tall(mon.w, mon.h),
         };
         let ws = s.workspace;
         let slot = self.side.place(
@@ -428,6 +429,7 @@ impl App {
                     y: f64::from(s.y) - mon.y,
                     w: f64::from(s.w),
                     h: f64::from(s.h),
+                    tall: is_tall(mon.w, mon.h),
                 };
                 p.out = false;
                 p.called = false;
@@ -583,18 +585,25 @@ impl App {
         for (addr, s) in found {
             let small = parked_size(&s);
             let home = if small {
-                self.window_memory.place_of(&s.class).unwrap_or(Place {
-                    x: ux - mon.x + (uw - default.0 as f64) / 2.0,
-                    y: uy - mon.y + (uh - default.1 as f64) / 2.0,
-                    w: default.0 as f64,
-                    h: default.1 as f64,
-                })
+                // (The app's place as it stands on this screen: turned on
+                // one of the other shape — `window_memory::for_screen`.)
+                self.window_memory.place_of(&s.class).map_or(
+                    Place {
+                        x: ux - mon.x + (uw - default.0 as f64) / 2.0,
+                        y: uy - mon.y + (uh - default.1 as f64) / 2.0,
+                        w: default.0 as f64,
+                        h: default.1 as f64,
+                        tall: is_tall(mon.w, mon.h),
+                    },
+                    |p| for_screen(p, mon.w, mon.h),
+                )
             } else {
                 Place {
                     x: f64::from(s.x) - mon.x,
                     y: f64::from(s.y) - mon.y,
                     w: f64::from(s.w),
                     h: f64::from(s.h),
+                    tall: is_tall(mon.w, mon.h),
                 }
             };
             let want = Some(slot_at_y(s.y, mon));
@@ -957,7 +966,7 @@ mod tests {
     fn parked(addr: &str) -> Parked {
         Parked {
             addr: addr.into(),
-            home: Place { x: 1.0, y: 2.0, w: 3.0, h: 4.0 },
+            home: Place { x: 1.0, y: 2.0, w: 3.0, h: 4.0, tall: false },
             out: false,
             called: false,
             stubborn: false,

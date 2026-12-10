@@ -252,6 +252,7 @@ impl App {
     /// them, so nothing knows which hand it was: the card steps away, a window
     /// of the side is watched for leaving it.
     pub(crate) fn window_lifted(&mut self, addr: &str) {
+        self.window_memory_lifted(addr);
         self.card_window_lifted(addr);
         self.side_drag_began(addr, false);
     }

@@ -1055,6 +1055,9 @@ pub struct ClientGeometry {
     pub screen: (f64, f64),
     /// That screen's size (logical px), when Hyprland told which it is.
     pub screen_size: Option<(f64, f64)>,
+    /// What layer surfaces took out of that screen (left, top, right,
+    /// bottom; `MonitorInfo::reserved`).
+    pub screen_reserved: (f64, f64, f64, f64),
     /// An X11 client's window, through XWayland.
     pub xwayland: bool,
 }
@@ -1108,6 +1111,7 @@ pub fn client_geometries() -> Vec<ClientGeometry> {
                 focus_rank: c["focusHistoryID"].as_i64().unwrap_or(i64::MAX),
                 screen: mon.as_ref().map_or((0.0, 0.0), |m| (m.x, m.y)),
                 screen_size: mon.as_ref().map(|m| (m.w, m.h)),
+                screen_reserved: mon.as_ref().map_or((0.0, 0.0, 0.0, 0.0), |m| m.reserved),
                 xwayland: c["xwayland"].as_bool().unwrap_or(false),
                 staged: c["tags"]
                     .as_array()
@@ -1470,6 +1474,13 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                         if name.starts_with("fullscreen") || name.starts_with("movewindow") {
                             app.side_state_changed();
                         }
+                        // `movewindowv2>>ADDR,WSID,WSNAME` / `moveworkspacev2>>…`
+                        // — a window or a whole desk carried to another space,
+                        // maybe on a screen of the other shape: its width and
+                        // height switch with it (`window_memory.rs`).
+                        if name == "movewindowv2" || name == "moveworkspacev2" {
+                            app.windows_follow_screens();
+                        }
                         // `workspacev2>>ID,NAME` — the space changed. Hand back
                         // the window that was left there, if the way in didn't
                         // (see [`crate::focus_cycle`]).
@@ -1607,6 +1618,9 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                             if let Some(mon) = line.split(">>").nth(1).and_then(|d| d.split(',').next()) {
                                 app.screen_focused(mon.trim());
                             }
+                            // …and the next window opens there: sized for
+                            // that screen's shape (`window_memory.rs`).
+                            app.windows_follow_screens();
                             // (`focusedmon>>MON,WS`: and the desk it shows.)
                             let mut fields = line.split(">>").nth(1).unwrap_or("").split(',');
                             if let (Some(mon), Some(Ok(ws))) = (fields.next(), fields.next().map(|w| w.trim().parse::<i64>())) {
@@ -3518,7 +3532,8 @@ pub fn set_float_rule(on: bool) {
     // `center = true` DOES respect the reserved area — measured at
     // y = 302 on a 1250-tall output under a 28px bar, i.e. centred in the
     // usable 1222, not in the whole screen.
-    let size = match float_size() {
+    let said = float_size();
+    let size = match said {
         Some((w, h)) => format!("size = {{ {w}, {h} }}, center = true, "),
         None => String::new(),
     };
@@ -3531,7 +3546,26 @@ pub fn set_float_rule(on: bool) {
     // Two rules, one dispatch: every app's own windows, not its menus and
     // dialogs (`MATCH_OWN`), and the X11 twin (`MATCH_X11_MAIN`). They float
     // only what they size: what they leave out is floating already.
-    dispatch_checked(&float_rules_lua(&size, on));
+    let ok = dispatch_checked(&float_rules_lua(&size, on));
+    if let Ok(mut last) = FLOAT_SAID.lock() {
+        *last = (ok && on).then_some(said).flatten();
+    }
+}
+
+/// The size the floating mode's rule last carried (`set_float_rule`), while on.
+static FLOAT_SAID: std::sync::Mutex<Option<(i64, i64)>> = std::sync::Mutex::new(None);
+
+/// The floating mode's size is a share of the FOCUSED screen — where the
+/// next window opens — so it is said again when the focus is on a screen of
+/// another size or shape than the one it was said for: a window opening on a
+/// vertical screen comes in tall (Max, 2026-12-10). Only while the mode is on.
+pub fn float_rule_follow_focus() {
+    let Some(size) = float_size() else {
+        return;
+    };
+    if FLOAT_SAID.lock().is_ok_and(|last| *last != Some(size)) {
+        set_float_rule(true);
+    }
 }
 
 /// The floating mode's two rules as one Lua call (`set_float_rule`).

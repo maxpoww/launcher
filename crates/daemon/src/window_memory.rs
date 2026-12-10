@@ -31,6 +31,14 @@
 //! - **Another screen.** Places are kept relative to the monitor, and every
 //!   rule fits them back into the monitor's usable area (shrunk if the screen
 //!   is smaller, pulled back on screen) — re-declared when monitors change.
+//! - **A vertical screen.** A window's width and height switch with the
+//!   screen it is on (Max, 2026-12-10: "the size should switch depending on
+//!   the monitor they are"): a place put on a horizontal screen opens turned
+//!   on a vertical one and back, and an open window turns when its screen
+//!   does — turned on the Monitors page or by the rotate key, a drag or the
+//!   keyboard carrying it across, a screen plugged in or out. Turned, a
+//!   window keeps its centre, takes the swapped size, and is pulled back on
+//!   screen. Never while it is in hand: a drag turns it where it is let go.
 //! - Only while Golem is a floating window manager: tiling places nothing.
 
 use std::collections::HashMap;
@@ -61,6 +69,14 @@ const CASCADE: f64 = 30.0;
 /// How many steps the cascade walks before giving up and using the place as
 /// it is: a desk with that many corners taken is past helping.
 const MAX_STEPS: usize = 64;
+/// How long a window taken in hand (`window_lifted`) is left unturned with no
+/// word of it being put down: a drag whose end never reached us does not
+/// keep it so for ever.
+const IN_HAND_FOR: Duration = Duration::from_secs(60);
+/// The most rule text said to the compositor in one go (`sync_place_rules`):
+/// a screen of the other shape focused re-declares every app's rule, and one
+/// socket round-trip each was dozens of them on the dock's own loop.
+const RULES_PER_SAY: usize = 3500;
 /// How often open windows' geometry is re-read as a backstop. A pointer drag
 /// is reported the moment it ends (the plugin's `window-placed`); this tick
 /// only catches what has no pointer — a keyboard or scripted move.
@@ -78,6 +94,34 @@ pub(crate) struct Place {
     pub y: f64,
     pub w: f64,
     pub h: f64,
+    /// Put on a VERTICAL screen (taller than wide): on a screen of the other
+    /// shape it opens turned (`turned`). Left out of the file when false, so
+    /// a place from before reads as one put on a horizontal screen — every
+    /// one was.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tall: bool,
+}
+
+/// Whether a screen `w`×`h` is a vertical one: taller than it is wide.
+pub(crate) fn is_tall(w: f64, h: f64) -> bool {
+    h > w
+}
+
+/// `place` for a screen of the other shape: width and height switched about
+/// its centre (a fit pulls it back on screen).
+pub(crate) fn turned(place: Place) -> Place {
+    let (cx, cy) = (place.x + place.w / 2.0, place.y + place.h / 2.0);
+    Place { x: cx - place.h / 2.0, y: cy - place.w / 2.0, w: place.h, h: place.w, tall: !place.tall }
+}
+
+/// `place` as it stands on a screen `w`×`h`: as it is on one of its own
+/// shape, turned on the other.
+pub(crate) fn for_screen(place: Place, w: f64, h: f64) -> Place {
+    if place.tall == is_tall(w, h) {
+        place
+    } else {
+        turned(place)
+    }
 }
 
 /// One open window, as last seen.
@@ -92,6 +136,9 @@ struct Seen {
     workspace: i64,
     /// An X11 client's window: its closing teaches nothing (`remember_window_closed`).
     x11: bool,
+    /// The shape of screen its size is for — vertical (`true`) or not. A
+    /// window whose screen is of the other shape now is turned (`track_windows`).
+    tall: Option<bool>,
 }
 
 /// Window memory: the places, saved, and what is open now.
@@ -104,6 +151,9 @@ pub(crate) struct WindowMemory {
     declared: HashMap<String, String>,
     path: Option<PathBuf>,
     ticking: bool,
+    /// The window in hand — a drag of it begun and not yet put down — and
+    /// since when: it is turned for its screen only once it is let go.
+    in_hand: Option<(String, std::time::Instant)>,
 }
 
 /// Whether a window at `place` (relative to its screen's top-left) stands on
@@ -250,13 +300,15 @@ fn class_regex(class: &str) -> String {
     out.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-/// Fit a place into a monitor's usable area — shrunk to fit, then pulled
-/// fully on screen — and cascade it clear of `taken`, the monitor-relative
+/// Fit a place into a monitor's usable area — turned first for a screen of
+/// the other shape (`for_screen`), shrunk to fit, then pulled fully on
+/// screen — and cascade it clear of `taken`, the monitor-relative
 /// top-left corners of the windows already on the workspace: a step
 /// down-right for as long as the corner is within a step of a taken one,
 /// wrapping to the top edge off the bottom and to the left edge off the
 /// right. Returns monitor-relative `(x, y, w, h)`.
 pub(crate) fn fit(place: Place, taken: &[(f64, f64)], mon: &hypr::MonitorInfo) -> (f64, f64, f64, f64) {
+    let place = for_screen(place, mon.w, mon.h);
     let (l, t, r, b) = mon.reserved;
     let (ux, uy) = (l, t);
     let (uw, uh) = ((mon.w - l - r).max(1.0), (mon.h - t - b).max(1.0));
@@ -286,11 +338,83 @@ pub(crate) fn fit(place: Place, taken: &[(f64, f64)], mon: &hypr::MonitorInfo) -
     (x0, y0, w, h)
 }
 
+/// `rules` in batches of no more than `most` bytes of text each (a rule
+/// longer than that alone in its own).
+fn batches(rules: Vec<(String, String)>, most: usize) -> Vec<Vec<(String, String)>> {
+    let mut out: Vec<Vec<(String, String)>> = Vec::new();
+    let mut size = 0;
+    for rule in rules {
+        let len = rule.1.len() + 1;
+        match out.last_mut() {
+            Some(last) if size + len <= most => {
+                size += len;
+                last.push(rule);
+            }
+            _ => {
+                size = len;
+                out.push(vec![rule]);
+            }
+        }
+    }
+    out
+}
+
+/// The screen window `c` is on, as `fit` takes it: `w`×`h`, the reserved
+/// edges Hyprland told for it.
+fn screen_of(c: &hypr::ClientGeometry, w: f64, h: f64) -> hypr::MonitorInfo {
+    hypr::MonitorInfo {
+        x: c.screen.0,
+        y: c.screen.1,
+        w,
+        h,
+        reserved: c.screen_reserved,
+        active_ws: c.workspace,
+        scale: 1.0,
+        name: String::new(),
+    }
+}
+
+/// The Lua that turns window `c` to `to` (monitor-relative `(x, y, w, h)`,
+/// fit by `fit`): resized, then put so the size it really took — a window
+/// may refuse one (Seam's YouTube wants 856 px across) — sits about the same
+/// centre, kept inside its screen's usable area.
+fn turn_lua(addr: &str, c: &hypr::ClientGeometry, to: (f64, f64, f64, f64)) -> String {
+    let (x, y, w, h) = to;
+    let Some((sw, sh)) = c.screen_size else {
+        return String::new();
+    };
+    let (l, t, r, b) = c.screen_reserved;
+    let (ox, oy) = c.screen;
+    let (cx, cy) = (ox + x + w / 2.0, oy + y + h / 2.0);
+    let (ux0, uy0, ux1, uy1) = (ox + l, oy + t, ox + sw - r, oy + sh - b);
+    format!(
+        "do \
+           local a = \"address:{addr}\" \
+           hl.dispatch(hl.dsp.window.resize({{ x = {w:.0}, y = {h:.0}, window = a }})) \
+           local win = hl.get_window(a) \
+           local gw, gh = {w:.0}, {h:.0} \
+           if win and win.size then gw, gh = win.size.x, win.size.y end \
+           local nx = math.max({ux0:.0}, math.min({cx:.0} - gw / 2, {ux1:.0} - gw)) \
+           local ny = math.max({uy0:.0}, math.min({cy:.0} - gh / 2, {uy1:.0} - gh)) \
+           hl.dispatch(hl.dsp.window.move({{ x = math.floor(nx + 0.5), y = math.floor(ny + 0.5), window = a }})) \
+         end "
+    )
+}
+
 impl App {
     /// Re-read every open window's geometry; note the ones fit to remember,
-    /// and where every floating one stands.
+    /// and where every floating one stands. A window whose screen is of the
+    /// other shape than the one its size is for is turned on the way
+    /// (`turn_lua`): its screen turned, or it was carried to another.
     pub(crate) fn track_windows(&mut self) {
+        let in_hand = self
+            .window_memory
+            .in_hand
+            .as_ref()
+            .filter(|(_, since)| since.elapsed() < IN_HAND_FOR)
+            .map(|(addr, _)| addr.clone());
         let mut open = HashMap::new();
+        let mut turns = String::new();
         for c in hypr::client_geometries() {
             let on_desk = c.floating && !c.special;
             // A window parked on the side (`side.rs`) is small and at the edge:
@@ -300,7 +424,10 @@ impl App {
             // window let out and closed at once was remembered parked).
             // (On its OWN screen: a window on the second one is kept
             // where it is there, not against the focused one.)
-            let here = Place { x: c.x - c.screen.0, y: c.y - c.screen.1, w: c.w, h: c.h };
+            let parked = self.side.in_column(&c.address);
+            let mut here = Place { x: c.x - c.screen.0, y: c.y - c.screen.1, w: c.w, h: c.h, tall: false };
+            let screen_tall = c.screen_size.map(|(w, h)| is_tall(w, h));
+            here.tall = screen_tall.unwrap_or(false);
             // …and only where it is mostly ON that screen: a window the
             // overview carries is parked far off it (`on_its_screen`); what
             // is kept for it is where it stood before.
@@ -309,9 +436,39 @@ impl App {
                 && !c.staged
                 && c.w >= MIN_W
                 && c.h >= MIN_H
-                && !self.side.in_column(&c.address)
+                && !parked
                 && on_its_screen(here, c.screen_size);
             let prev = self.window_memory.seen.remove(&c.address);
+            let was_tall = prev.as_ref().and_then(|p| p.tall);
+            // The shape its size is for. A tile's size is the layout's, for
+            // the screen it is on; a window that cannot be turned now (in
+            // hand, maximized, staged, parked, minimized, carried by the
+            // overview) keeps the one it had, to be judged when it can be;
+            // one seen for the first time was made for where it opened.
+            let turnable = fit_to_keep && in_hand.as_deref() != Some(c.address.as_str());
+            let tiled = !c.floating && !c.special;
+            let tall = match (screen_tall, was_tall) {
+                (Some(now), Some(was)) if turnable && now != was => {
+                    if let Some((sw, sh)) = c.screen_size {
+                        let to = fit(Place { tall: was, ..here }, &[], &screen_of(&c, sw, sh));
+                        info!(
+                            "window memory: {} ({}) turned for its {} screen: {}x{} -> {}x{}",
+                            c.address,
+                            c.class,
+                            if now { "vertical" } else { "horizontal" },
+                            c.w,
+                            c.h,
+                            to.2,
+                            to.3
+                        );
+                        turns.push_str(&turn_lua(&c.address, &c, to));
+                        here = Place { x: to.0, y: to.1, w: to.2, h: to.3, tall: now };
+                    }
+                    Some(now)
+                }
+                (now, was) if turnable || tiled => now.or(was),
+                (now, was) => was.or(now),
+            };
             let place = if fit_to_keep { Some(here) } else { prev.and_then(|p| p.place) };
             open.insert(
                 c.address,
@@ -321,10 +478,34 @@ impl App {
                     corner: on_desk.then_some((here.x, here.y)),
                     workspace: c.workspace,
                     x11: c.xwayland,
+                    tall,
                 },
             );
         }
         self.window_memory.seen = open;
+        if !turns.is_empty() {
+            hypr::dispatch(&format!("(function() {turns}return hl.dsp.no_op() end)()"));
+        }
+    }
+
+    /// A drag of window `addr` began: it is in hand, and is not turned for
+    /// a screen it passes over — only for the one it is put down on.
+    pub(crate) fn window_memory_lifted(&mut self, addr: &str) {
+        self.window_memory.in_hand = Some((addr.to_owned(), std::time::Instant::now()));
+    }
+
+    /// The screens may have changed under the windows — one turned, one
+    /// plugged in or out, a window or a desk carried to another, the focus
+    /// gone to another: the floating mode's size and every app's place are
+    /// said again for the screen the next window opens on, and every open
+    /// window whose screen is of another shape now is turned for it.
+    pub(crate) fn windows_follow_screens(&mut self) {
+        if !self.settings.floating {
+            return;
+        }
+        hypr::float_rule_follow_focus();
+        self.track_windows();
+        self.sync_place_rules();
     }
 
     /// Keep the geometry fresh while Golem floats (a slow tick: moves without
@@ -356,6 +537,10 @@ impl App {
     /// A pointer drag of a window just ended: where it landed is its app's
     /// place now, and every rule is re-judged against where it stands.
     pub(crate) fn remember_window_placed(&mut self, addr: &str) {
+        // Put down: turned for the screen it is on from now (`track_windows`).
+        if self.window_memory.in_hand.as_ref().is_some_and(|(a, _)| a == addr) {
+            self.window_memory.in_hand = None;
+        }
         if !self.settings.floating {
             return;
         }
@@ -377,6 +562,9 @@ impl App {
     /// A window closed: where it was is its app's place now, and the corner
     /// it took is free again.
     pub(crate) fn remember_window_closed(&mut self, addr: &str) {
+        if self.window_memory.in_hand.as_ref().is_some_and(|(a, _)| a == addr) {
+            self.window_memory.in_hand = None;
+        }
         let Some(gone) = self.window_memory.seen.remove(addr) else {
             return;
         };
@@ -429,18 +617,30 @@ impl App {
             .map(|m| self.window_memory.corners_on(m.active_ws))
             .unwrap_or_default();
         let classes: Vec<String> = self.window_memory.places.keys().cloned().collect();
-        let mut changed = 0;
+        let mut news: Vec<(String, String)> = Vec::new();
         for class in classes {
             let lua = self.place_rule_lua(&class, mon.as_ref(), &taken);
-            if self.window_memory.declared.get(&class) == Some(&lua) {
+            if self.window_memory.declared.get(&class) != Some(&lua) {
+                news.push((class, lua));
+            }
+        }
+        let changed = news.len();
+        // Said a few at a time (`RULES_PER_SAY`): a screen of the other shape
+        // focused changes nearly every rule. Remembered as sent only when the
+        // compositor said ok — a rule lost on the socket is said again at the
+        // next sync, not assumed; and a batch refused is said again one by
+        // one, so one app's rule cannot keep the others from being said.
+        for batch in batches(news, RULES_PER_SAY) {
+            let all: String = batch.iter().map(|(_, lua)| format!("{lua} ")).collect();
+            if hypr::dispatch_checked(&format!("(function() {all}return hl.dsp.no_op() end)()")) {
+                self.window_memory.declared.extend(batch);
                 continue;
             }
-            // Remembered as sent only when the compositor said ok: a rule lost
-            // on the socket is said again at the next sync, not assumed.
-            if hypr::dispatch_checked(&format!("(function() {lua} return hl.dsp.no_op() end)()")) {
-                self.window_memory.declared.insert(class, lua);
+            for (class, lua) in batch {
+                if hypr::dispatch_checked(&format!("(function() {lua} return hl.dsp.no_op() end)()")) {
+                    self.window_memory.declared.insert(class, lua);
+                }
             }
-            changed += 1;
         }
         if changed > 0 {
             debug!("window memory: {changed} rule(s) re-declared");
@@ -482,10 +682,10 @@ mod tests {
 
     #[test]
     fn a_place_fits_the_screen() {
-        let p = Place { x: 300.0, y: 200.0, w: 900.0, h: 600.0 };
+        let p = Place { x: 300.0, y: 200.0, w: 900.0, h: 600.0, tall: false };
         assert_eq!(fit(p, &[], &mon()), (300.0, 200.0, 900.0, 600.0), "as left");
         // A bigger screen's place on a smaller one: shrunk, then on screen.
-        let big = Place { x: 2400.0, y: 900.0, w: 2600.0, h: 1500.0 };
+        let big = Place { x: 2400.0, y: 900.0, w: 2600.0, h: 1500.0, tall: false };
         let (x, y, w, h) = fit(big, &[], &mon());
         assert_eq!((w, h), (2000.0, 1222.0), "no bigger than the usable area");
         assert_eq!((x, y), (0.0, 28.0), "and pulled fully on screen, under the bar");
@@ -493,23 +693,23 @@ mod tests {
 
     #[test]
     fn a_taken_corner_steps_the_place_down_right() {
-        let p = Place { x: 300.0, y: 200.0, w: 900.0, h: 600.0 };
+        let p = Place { x: 300.0, y: 200.0, w: 900.0, h: 600.0, tall: false };
         let taken = [(300.0, 200.0), (330.0, 230.0), (1000.0, 1000.0)];
         assert_eq!(fit(p, &taken, &mon()), (360.0, 260.0, 900.0, 600.0), "two steps past two windows");
         // Nearly there counts as there.
         assert_eq!(fit(p, &[(310.0, 190.0)], &mon()), (330.0, 230.0, 900.0, 600.0));
         // Off the bottom the walk wraps to the top edge, under the bar.
-        let low = Place { x: 300.0, y: 640.0, w: 900.0, h: 600.0 };
+        let low = Place { x: 300.0, y: 640.0, w: 900.0, h: 600.0, tall: false };
         assert_eq!(fit(low, &[(300.0, 640.0)], &mon()), (330.0, 28.0, 900.0, 600.0));
         // A window that fills the width can only walk down.
-        let wide = Place { x: 0.0, y: 28.0, w: 2000.0, h: 600.0 };
+        let wide = Place { x: 0.0, y: 28.0, w: 2000.0, h: 600.0, tall: false };
         assert_eq!(fit(wide, &[(0.0, 28.0)], &mon()), (0.0, 58.0, 2000.0, 600.0));
     }
 
     #[test]
     fn a_window_off_its_screen_is_no_place() {
         let screen = Some((2000.0, 1250.0));
-        let at = |x: f64, y: f64| Place { x, y, w: 800.0, h: 500.0 };
+        let at = |x: f64, y: f64| Place { x, y, w: 800.0, h: 500.0, tall: false };
         // where windows are put
         assert!(on_its_screen(at(300.0, 200.0), screen));
         assert!(on_its_screen(at(1700.0, 900.0), screen)); // a corner hanging off: ~ a quarter in
@@ -519,8 +719,8 @@ mod tests {
         assert!(!on_its_screen(at(-750.0, 200.0), screen));
         assert!(!on_its_screen(at(300.0, 1240.0), screen));
         // nonsense
-        assert!(!on_its_screen(Place { x: f64::NAN, y: 0.0, w: 800.0, h: 500.0 }, screen));
-        assert!(!on_its_screen(Place { x: 0.0, y: 0.0, w: 0.0, h: 500.0 }, screen));
+        assert!(!on_its_screen(Place { x: f64::NAN, y: 0.0, w: 800.0, h: 500.0, tall: false }, screen));
+        assert!(!on_its_screen(Place { x: 0.0, y: 0.0, w: 0.0, h: 500.0, tall: false }, screen));
         // its screen unknown: only the far-off is refused
         assert!(on_its_screen(at(1900.0, 200.0), None));
         assert!(!on_its_screen(at(-20000.0, -20000.0), None));
@@ -529,11 +729,11 @@ mod tests {
     #[test]
     fn a_parked_place_is_never_adopted() {
         let mut memory = WindowMemory::default();
-        memory.adopt("foot", Place { x: -20000.0, y: -20000.0, w: 800.0, h: 500.0 }, "placed");
+        memory.adopt("foot", Place { x: -20000.0, y: -20000.0, w: 800.0, h: 500.0, tall: false }, "placed");
         assert_eq!(memory.place_of("foot"), None);
-        let good = Place { x: 300.0, y: 200.0, w: 800.0, h: 500.0 };
+        let good = Place { x: 300.0, y: 200.0, w: 800.0, h: 500.0, tall: false };
         memory.adopt("foot", good, "placed");
-        memory.adopt("foot", Place { x: -20000.0, y: -20000.0, w: 800.0, h: 500.0 }, "placed");
+        memory.adopt("foot", Place { x: -20000.0, y: -20000.0, w: 800.0, h: 500.0, tall: false }, "placed");
         assert_eq!(memory.place_of("foot"), Some(good));
     }
 
@@ -562,5 +762,82 @@ mod tests {
         let off = place_rules("jetbrains-studio", None);
         assert_eq!(off.matches("enabled = false").count(), 2);
         assert!(!off.contains("move"));
+    }
+
+    fn vertical() -> hypr::MonitorInfo {
+        hypr::MonitorInfo { w: 1250.0, h: 2000.0, ..mon() }
+    }
+
+    #[test]
+    fn a_place_turns_on_a_screen_of_the_other_shape() {
+        let wide = Place { x: 300.0, y: 200.0, w: 900.0, h: 600.0, tall: false };
+        // On a vertical screen: width and height switched about its centre.
+        assert_eq!(fit(wide, &[], &vertical()), (450.0, 50.0, 600.0, 900.0));
+        // On a horizontal one, as it was.
+        assert_eq!(fit(wide, &[], &mon()), (300.0, 200.0, 900.0, 600.0));
+        // A place put on a vertical screen opens turned on a horizontal one…
+        let tall = Place { x: 100.0, y: 300.0, w: 700.0, h: 1100.0, tall: true };
+        assert_eq!(fit(tall, &[], &mon()), (0.0, 500.0, 1100.0, 700.0), "turned and pulled on screen");
+        assert_eq!(fit(tall, &[], &vertical()), (100.0, 300.0, 700.0, 1100.0), "as it was");
+        // …and turned twice is where it started.
+        assert_eq!(turned(turned(wide)), wide);
+        // Too long for the screen turned: shrunk to it, under the bar.
+        let long = Place { x: 0.0, y: 28.0, w: 1900.0, h: 1000.0, tall: false };
+        let (x, y, w, h) = fit(long, &[], &vertical());
+        assert_eq!((w, h), (1000.0, 1900.0));
+        assert!(x >= 0.0 && y >= 28.0 && y + h <= 2000.0, "{x} {y}");
+        // A square screen is a horizontal one.
+        assert!(!is_tall(1000.0, 1000.0) && is_tall(999.0, 1000.0));
+    }
+
+    #[test]
+    fn places_from_before_read_as_horizontal_and_stay_written_so() {
+        let old: Place = serde_json::from_str(r#"{"x":1.0,"y":2.0,"w":3.0,"h":4.0}"#).unwrap();
+        assert!(!old.tall);
+        assert_eq!(serde_json::to_string(&old).unwrap(), r#"{"x":1.0,"y":2.0,"w":3.0,"h":4.0}"#);
+        let tall = Place { tall: true, ..old };
+        assert!(serde_json::to_string(&tall).unwrap().ends_with(r#""tall":true}"#));
+    }
+
+    #[test]
+    fn rules_are_said_a_few_at_a_time() {
+        let rule = |n: usize| (format!("app{n}"), "x".repeat(1000));
+        let rules: Vec<_> = (0..7).map(rule).collect();
+        let sizes: Vec<usize> = batches(rules, RULES_PER_SAY).iter().map(Vec::len).collect();
+        assert_eq!(sizes, vec![3, 3, 1], "every rule said, none over the limit");
+        // A rule longer than a batch goes alone.
+        let big = vec![(String::from("a"), "x".repeat(5000)), rule(1)];
+        assert_eq!(batches(big, RULES_PER_SAY).iter().map(Vec::len).collect::<Vec<_>>(), vec![1, 1]);
+        assert!(batches(Vec::new(), RULES_PER_SAY).is_empty());
+    }
+
+    #[test]
+    fn a_turn_is_resized_then_kept_inside_the_usable_area() {
+        let c = hypr::ClientGeometry {
+            address: "0xabc".into(),
+            class: "foot".into(),
+            x: 1300.0,
+            y: 228.0,
+            w: 900.0,
+            h: 600.0,
+            floating: true,
+            fullscreen: false,
+            special: false,
+            staged: false,
+            workspace: 3,
+            focus_rank: 0,
+            screen: (1000.0, 0.0),
+            screen_size: Some((1250.0, 2000.0)),
+            screen_reserved: (0.0, 28.0, 0.0, 0.0),
+            xwayland: false,
+        };
+        let here = Place { x: 300.0, y: 228.0, w: 900.0, h: 600.0, tall: false };
+        let to = fit(here, &[], &screen_of(&c, 1250.0, 2000.0));
+        assert_eq!(to, (450.0, 78.0, 600.0, 900.0));
+        let lua = turn_lua("0xabc", &c, to);
+        assert!(lua.contains("hl.dsp.window.resize({ x = 600, y = 900, window = a })"), "{lua}");
+        // The centre, global: 1000 + 450 + 300, 78 + 450; the usable area 1000..2250 × 28..2000.
+        assert!(lua.contains("math.min(1750 - gw / 2, 2250 - gw)") && lua.contains("math.max(1000,"), "{lua}");
+        assert!(lua.contains("math.min(528 - gh / 2, 2000 - gh)") && lua.contains("math.max(28,"), "{lua}");
     }
 }

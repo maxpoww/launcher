@@ -2165,12 +2165,16 @@ impl App {
                 // The layers on the screens moved with them, once the
                 // compositor has moved the screens.
                 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
+                // …and the windows on a screen turned turn with it: a
+                // vertical screen's are tall (`window_memory.rs`).
                 let armed = self.loop_handle.insert_source(Timer::from_duration(std::time::Duration::from_millis(120)), |_, _, app: &mut App| {
                     app.nudge_layers();
+                    app.windows_follow_screens();
                     TimeoutAction::Drop
                 });
                 if armed.is_err() {
                     self.nudge_layers();
+                    self.windows_follow_screens();
                 }
             }
             Some(false) => tracing::warn!("monitors: the compositor did not take the arrangement"),
