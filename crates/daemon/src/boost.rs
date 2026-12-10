@@ -167,7 +167,30 @@ fn put_back(undo: &Undo) {
 }
 
 /// Undo a boost that outlived its dock. Called once at start.
+/// THE GAME'S SCREEN, for the plugin (waveview ≥ 2.48): while a game fills a
+/// screen nothing opens over it there — no overview, no swipe, no spread (Max,
+/// 2026-12-10, Counter-Strike 2 on his TCL: the overview opened over the game six
+/// times, and each time the game lost the pointer). Super+F11 is the way out.
+/// "" = none. The name is kept to a connector's letters (it goes into Lua).
+fn game_lua(screen: &str) -> String {
+    let screen: String = screen.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).collect();
+    format!("pcall(function() hl.plugin.waveview.game(\"{screen}\") end)")
+}
+
+/// Tell the plugin the game's screen ("" = none); an older plugin has no
+/// `game` and changes nothing.
+fn tell_game_screen(screen: &str) {
+    let lua = game_lua(screen);
+    if hypr::eval_ok(&lua) {
+        info!("boost: the game's screen, for the plugin: {}", if screen.is_empty() { "none" } else { screen });
+    } else {
+        warn!("boost: the compositor refused {lua}");
+    }
+}
+
 pub(crate) fn recover_if_stranded() {
+    // A dock that ended during a game left the plugin keeping the game's screen.
+    tell_game_screen("");
     let Some(path) = breadcrumb() else { return };
     let Ok(raw) = std::fs::read_to_string(&path) else { return };
     warn!("boost: found the boost of a dock that ended during a game; putting the desktop back");
@@ -202,6 +225,12 @@ impl App {
         };
         let now = game.then(|| Game { id: class.to_owned(), title: title.filter(|t| !t.is_empty()).unwrap_or(class).to_owned() });
         if self.boost.fake.is_none() && self.boost.playing != now {
+            // Nothing opens over a game (`game_lua`): whether the owner chose the
+            // boost or not. The game has the focus, so its screen is the focused one.
+            if self.boost.playing.is_some() != now.is_some() {
+                let screen = if now.is_some() { hypr::focused_monitor().map(|m| m.name).unwrap_or_default() } else { String::new() };
+                tell_game_screen(&screen);
+            }
             self.boost.playing = now;
             self.boost_look();
             self.boost_page_again();
@@ -393,6 +422,14 @@ mod tests {
                 todo
             })
             .collect()
+    }
+
+    #[test]
+    fn the_game_s_screen_goes_to_the_plugin_as_a_connector_name_only() {
+        assert_eq!(game_lua("DP-1"), r#"pcall(function() hl.plugin.waveview.game("DP-1") end)"#);
+        assert_eq!(game_lua(""), r#"pcall(function() hl.plugin.waveview.game("") end)"#);
+        // Nothing that could close the string or the call.
+        assert_eq!(game_lua("eDP-2\") os.exit() --"), r#"pcall(function() hl.plugin.waveview.game("eDP-2os.exit--") end)"#);
     }
 
     #[test]
