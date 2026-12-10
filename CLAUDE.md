@@ -578,12 +578,16 @@ The big daemon files are cohesive but long — go straight to the function:
   flight out and home: dot + time; rest opens "time · Stop", a click stops; its end said in place — "Saved" (click: the
   folder) or the warning — then home into the card's) · something COPIED (`clipboard.rs` → `card_moment_copied`:
   clipboard symbol + "Copied · what", 2.2 s; click = the card on its clipboard page; the screenshot's own picture is not
-  said). The words' time stands under the hand (`capture_shot::preview_left`). THE HAND on the card's circle (Clipboard
+  said; what looks like a secret — `looks_secret` — or is copied while the screen records says only "Copied"; one
+  copied from the bar waits for the hand to leave it, §2, dropped after 5 s). The words' time stands under the hand
+  (`capture_shot::preview_left`); a recording's word, and its pill coming, wait for the hand to leave the bar too. THE HAND on the card's circle (Clipboard
   OR ClipboardBox — the long pill rests under it, listed first) takes the pill back from a copy's/recording's word AT
   ONCE (a folding word showed through the strip's symbols: labels are one late pass) and the strip comes out with that
   page's slot open (`card_strip_open_slot`); a dictation, the held key and a screenshot keep the whole pill. A word is
   not said while the strip is out, the card hangs from the bar, or over a full screen. `PillId::CardMoment` = the
-  grown part, for the hand (listed after the pill), drawn by the pill; its cover takes what stands there off the bar.
+  grown part, for the hand (listed after the pill; on the full-height hit list in `options_update_hover`, or the hand
+  on the hanging picture is off it), drawn by the pill; its cover (the body as DRAWN, hang included) takes what stands
+  there off the bar. Wakes never spin on a past deadline (a hand resting on "Saved" burned a core: review 2026-12-10).
   The recording is no longer a task (task pill) nor a notification (`record.rs` → `card_live_*`). Rig: `card moment
   copied [words]|failed|state`, `capture shot|press|release`, `record start|stop`, `card dictate down|up` (a rig needs
   `WAVERUNNER_PW_RECORD`/`_WHISPER`/`_WHISPER_MODEL` fakes: ⚠ an EVEN fake sound is "too loud" and the dock turns the

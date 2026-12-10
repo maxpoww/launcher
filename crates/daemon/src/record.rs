@@ -326,6 +326,15 @@ impl App {
         unsafe {
             libc::kill(child.id() as libc::pid_t, libc::SIGINT);
         }
+        // (No word from the closing — no thread could be made for it —: the
+        // pill says the film as it lies, rather than "Saving…" for ever.)
+        let watched = file.clone();
+        self.after_ms((CLOSE_WITHIN + Duration::from_secs(3)).as_millis() as u64, move |app| {
+            if app.card_live_saving_still() {
+                warn!("record: no word from the recorder's closing; the film said as it lies");
+                app.card_live_end(kept(&watched).then(|| watched.parent().map(Path::to_path_buf)).flatten());
+            }
+        });
         self.desktop_off_loop(
             move || {
                 let until = Instant::now() + CLOSE_WITHIN;

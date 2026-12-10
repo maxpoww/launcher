@@ -6224,6 +6224,9 @@ impl App {
                         pill.id,
                         PillId::Notif
                             | PillId::ClipboardBox
+                            // (The card's pill grown down round a screenshot's
+                            // picture: `card/moments.rs`.)
+                            | PillId::CardMoment
                             | PillId::CavaNow
                             | PillId::Task
                             | PillId::Phone

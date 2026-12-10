@@ -4519,6 +4519,8 @@ impl App {
                     crate::options::PillId::Clipboard
                         | crate::options::PillId::ClipboardBox
                         | crate::options::PillId::CardStrip
+                        | crate::options::PillId::CardMoment
+                        | crate::options::PillId::CardLive
                 )
             );
             let busy = app.card.ptr.is_some()

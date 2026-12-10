@@ -36,6 +36,10 @@
 //!   a notification at its end.)
 //! - something COPIED: the clipboard's symbol and "Copied · what"; a click
 //!   brings the card out on its clipboard page. (It was a beat of the pill.)
+//!   What looks like a secret (one long word of mixed kinds of characters)
+//!   and anything copied while the screen is recorded say only "Copied"; a
+//!   copy made from the bar (its copy-link pill) waits for the hand to
+//!   leave it — §2, the still bar — and is dropped if it waited 5 s.
 //!
 //! THE HAND. The card's circle is the card's: on it, a copy's or a
 //! recording's word gives way at once and the strip comes out with that
@@ -72,6 +76,9 @@ const END_SAID: Duration = Duration::from_millis(2600);
 /// What was copied is cut to this many letters (the bar's type is
 /// monospaced: about 200 px at the bar's design size).
 const COPY_CHARS: usize = 26;
+/// A word that waited for the hand to leave the bar this long is dropped,
+/// never said late (the gear's `STALE`).
+const STALE: Duration = Duration::from_secs(5);
 
 /// The record dot (fa-circle, the card's Captures page's), the camera (a
 /// preview whose picture is not in yet), the tick of a film kept, and the
@@ -191,9 +198,13 @@ pub(crate) struct CardMoments {
     /// preview is gone by then: it would turn into the camera).
     thumb: Option<u32>,
     live: Option<RecPill>,
+    /// A word that came while the hand was on the bar: it waits for the
+    /// hand to leave (the gear's §2), and is dropped once [`STALE`].
+    waiting: Option<(Said, Look, Duration, Instant)>,
     last: Option<Instant>,
     frame_pending: bool,
-    wake_pending: bool,
+    /// When the next wake is due (a sooner one replaces it).
+    wake_at: Option<Instant>,
 }
 
 /// The ground a look stands on: a recording's red is its dot's, never its
@@ -204,6 +215,22 @@ fn ground(l: &Look) -> Look {
         g.signal = None;
     }
     g
+}
+
+/// Whether a copied line looks like a secret (a password, a key, a token):
+/// one word, long enough, of mixed kinds of characters, and no address.
+fn looks_secret(preview: &str) -> bool {
+    let t = preview.trim();
+    if t.chars().count() < 8 || t.split_whitespace().nth(1).is_some() || t.contains("://") {
+        return false;
+    }
+    let kinds = [
+        t.chars().any(|c| c.is_lowercase()),
+        t.chars().any(|c| c.is_uppercase()),
+        t.chars().any(|c| c.is_ascii_digit()),
+        t.chars().any(|c| !c.is_alphanumeric()),
+    ];
+    kinds.iter().filter(|k| **k).count() >= 3
 }
 
 fn look(glyph: &'static str, scale: f32, ink: f32, signal: Option<Signal>, words: String) -> Look {
@@ -289,8 +316,23 @@ impl App {
         if !self.card_note_may() {
             return;
         }
+        // (What was copied is not written on the bar when it looks like a
+        // secret — a password, a key — nor while the screen is being
+        // recorded: the film would keep it.)
+        let words = if self.recording.is_some() || looks_secret(preview) {
+            tr("Copied").to_owned()
+        } else {
+            copy_words(preview)
+        };
         let (glyph, scale, ink) = Foot::Clipboard.strip_icon();
-        self.card_note(Said::Copied, look(glyph, scale, ink, None, copy_words(preview)), COPIED_FOR);
+        let l = look(glyph, scale, ink, None, words);
+        // (§2 THE STILL BAR: a copy made from the bar — its copy-link pill —
+        // is not said under the hand; it waits for the hand to leave.)
+        if self.options_ptr_on_bar() {
+            self.card.moments.waiting = Some((Said::Copied, l, COPIED_FOR, Instant::now()));
+            return;
+        }
+        self.card_note(Said::Copied, l, COPIED_FOR);
     }
 
     /// A recording began (`record.rs`): said, then its pill.
@@ -329,6 +371,11 @@ impl App {
         self.schedule_card_moments_frame();
     }
 
+    /// Whether the recording's pill still says its film is being saved.
+    pub(crate) fn card_live_saving_still(&self) -> bool {
+        self.card.moments.live.as_ref().is_some_and(|lp| lp.saving && lp.end.is_none())
+    }
+
     /// Once a second while it records: its time on its pill.
     pub(crate) fn card_live_tick(&mut self) {
         self.schedule_card_moments_frame();
@@ -355,9 +402,18 @@ impl App {
     }
 
     fn card_live_look(&self, lp: &RecPill) -> Look {
+        // (Its end keeps the time it ran as its figure: the pill keeps its
+        // length — what stands after it does not jump under the hand that
+        // just stopped it.)
+        let ended = |mut l: Look| {
+            l.short = lp.look.short.clone();
+            l
+        };
         match &lp.end {
-            Some(Some(_)) => look(G_SAVED, 1.0, 0.7, Some(Signal::Green), tr("Saved").to_owned()),
-            Some(None) => look(G_WARN, 1.0, 0.6, Some(Signal::Red), tr("The screen could not be recorded").to_owned()),
+            Some(Some(_)) => ended(look(G_SAVED, 1.0, 0.7, Some(Signal::Green), tr("Saved").to_owned())),
+            Some(None) => {
+                ended(look(G_WARN, 1.0, 0.6, Some(Signal::Red), tr("The screen could not be recorded").to_owned()))
+            }
             None if lp.saving => {
                 let mut l = lp.look.clone();
                 l.words = tr("Saving…").to_owned();
@@ -383,19 +439,13 @@ impl App {
             let showing = st.shown.as_ref().is_some_and(|(s, _)| Some(*s) == taken);
             if let (Some(said), true) = (taken, showing) {
                 tracing::info!("card moments: the card under the hand, its strip out");
-                // (Gone at once: the strip comes out of the pill over the
-                // same stretch, and a word folding under it would show
-                // through its symbols — labels are drawn in one late pass.)
-                let st = &mut self.card.moments;
-                st.note = None;
-                st.shown = None;
-                st.leaving = false;
-                st.was = None;
-                st.p = Glide::at(0.0);
-                st.g = Glide::at(0.0);
+                self.card.moments.note = None;
+                self.card_moment_gone_now();
                 self.card_strip_open_slot(said.foot());
-                self.sync_options_input();
-                self.draw_options();
+            } else if st.leaving {
+                // (One already folding: gone at once too, or it would fold
+                // under the strip coming out.)
+                self.card_moment_gone_now();
             }
         }
         let on_live = hover == Some(PillId::CardLive);
@@ -416,7 +466,7 @@ impl App {
             }
         }
         let st = &self.card.moments;
-        if st.shown.is_some() || st.live.is_some() || st.note.is_some() {
+        if st.shown.is_some() || st.live.is_some() || st.note.is_some() || st.waiting.is_some() {
             self.schedule_card_moments_frame();
         }
     }
@@ -445,10 +495,25 @@ impl App {
             }
             Said::Copied | Said::Recording | Said::Failed => {
                 self.card.moments.note = None;
+                self.card_moment_gone_now();
                 self.card_strip_go_to(said.foot());
             }
         }
         self.schedule_card_moments_frame();
+    }
+
+    /// The pill is the card's again AT ONCE: the strip (and the card) come
+    /// out of it over the same stretch, and a word folding under them would
+    /// show through their symbols — labels are drawn in one late pass.
+    fn card_moment_gone_now(&mut self) {
+        let st = &mut self.card.moments;
+        st.shown = None;
+        st.leaving = false;
+        st.was = None;
+        st.p = Glide::at(0.0);
+        st.g = Glide::at(0.0);
+        self.sync_options_input();
+        self.draw_options();
     }
 
     /// Whether the hand is on a screenshot's × (the row's last square).
@@ -562,6 +627,18 @@ impl App {
                 st.live = None;
             }
         }
+        // Coming home, what stands after the pill follows it close behind:
+        // its room is given back as it goes, never all at once on landing.
+        let follow = self.card.moments.live.as_ref().and_then(|lp| {
+            let fl = lp.flight.as_ref().filter(|f| f.home)?;
+            let (r, _) = self.card_flyer_at()?;
+            let gap = READING_GAP * self.options_scale();
+            let short = self.card_live_short_w(lp);
+            Some(((r.x + r.w + gap - fl.x0) / (short + gap)).clamp(0.0, 1.0))
+        });
+        if let (Some(q), Some(lp)) = (follow, self.card.moments.live.as_mut()) {
+            lp.q = Glide::at(q);
+        }
         // (The dictation breathes and its ring turns; the key's sign fills.)
         let alive = self
             .card
@@ -583,14 +660,19 @@ impl App {
         }
     }
 
+    /// Frames again at `at` (the soonest wake asked for wins; a later one
+    /// already armed gives way, its timer finding itself replaced).
     fn card_moments_wake(&mut self, at: Instant) {
-        if std::mem::replace(&mut self.card.moments.wake_pending, true) {
+        if self.card.moments.wake_at.is_some_and(|w| w <= at) {
             return;
         }
+        self.card.moments.wake_at = Some(at);
         let wait = at.saturating_duration_since(Instant::now()) + Duration::from_millis(5);
-        let _ = self.loop_handle.insert_source(Timer::from_duration(wait), |_, _, app: &mut App| {
-            app.card.moments.wake_pending = false;
-            app.schedule_card_moments_frame();
+        let _ = self.loop_handle.insert_source(Timer::from_duration(wait), move |_, _, app: &mut App| {
+            if app.card.moments.wake_at == Some(at) {
+                app.card.moments.wake_at = None;
+                app.schedule_card_moments_frame();
+            }
             TimeoutAction::Drop
         });
     }
@@ -608,19 +690,40 @@ impl App {
         if let Some(u) = st.live.as_ref().and_then(|lp| lp.said_until) {
             due = Some(due.map_or(u, |d| d.min(u)));
         }
+        if let Some((_, _, _, at)) = &st.waiting {
+            let u = *at + STALE;
+            due = Some(due.map_or(u, |d| d.min(u)));
+        }
+        // (Only what is still ahead: a deadline past that the logic keeps —
+        // a hand resting on the pill — is woken by the hand leaving, never
+        // by spinning: the gear's `moments_wake_later`.)
         if let Some(due) = due.filter(|d| *d > now) {
             self.card_moments_wake(due);
-        } else if due.is_some() {
-            self.card_moments_wake(now);
         }
     }
 
     fn card_moments_logic(&mut self, now: Instant) {
         let hand = self.card_moment_hand();
-        // A word's time (standing under the hand).
+        let on_bar = self.options_ptr_on_bar();
+        // A word that waited for the hand to leave the bar: said now, or
+        // dropped once stale (never said late).
+        if let Some((_, _, _, at)) = &self.card.moments.waiting {
+            if now.duration_since(*at) > STALE {
+                tracing::info!("card moments: a copy's word dropped, the hand stayed on the bar");
+                self.card.moments.waiting = None;
+            } else if !on_bar && self.card_note_may() {
+                if let Some((said, l, hold, _)) = self.card.moments.waiting.take() {
+                    self.card.moments.note = Some(Note { said, look: l, left: hold, looked: now });
+                }
+            }
+        }
+        // A word's time (standing under the hand — and a recording's word,
+        // which turns into a pill that moves the bar, while the hand is on
+        // the bar at all: §2).
         let mut expired = None;
         if let Some(n) = self.card.moments.note.as_mut() {
-            n.left = preview_left(n.left, now.duration_since(n.looked), hand);
+            let held = hand || (n.said == Said::Recording && on_bar);
+            n.left = preview_left(n.left, now.duration_since(n.looked), held);
             n.looked = now;
             if n.left.is_zero() {
                 expired = Some(n.said);
@@ -639,9 +742,10 @@ impl App {
                 self.card_live_fly_out();
             }
         }
-        // A recording with no pill yet (its word not said, or taken back).
+        // A recording with no pill yet (its word not said, or taken back):
+        // it stands by itself — once the hand is off the bar (§2).
         let rec_word = self.card.moments.note.as_ref().is_some_and(|n| n.said == Said::Recording);
-        if self.recording.is_some() && self.card.moments.live.is_none() && !rec_word {
+        if self.recording.is_some() && self.card.moments.live.is_none() && !rec_word && !on_bar {
             self.card.moments.live = Some(RecPill::new(self.card_live_look_running()));
         }
         // What it is now.
@@ -680,7 +784,6 @@ impl App {
         // The recording's pill: its time, its end said, then home.
         let card_free = self.card.moments.shown.is_none() && !self.card_strip_out() && !self.options_hidden;
         let look_now = self.card.moments.live.as_ref().map(|lp| self.card_live_look(lp));
-        let on_bar = self.options_ptr_on_bar();
         let mut home = false;
         if let (Some(lp), Some(l)) = (self.card.moments.live.as_mut(), look_now) {
             lp.look = l;
@@ -848,8 +951,10 @@ impl App {
         let rest = self.card_pill_rest();
         let start = rest.x + rest.w;
         let mut end = start;
-        if let Some(w) = self.card_moment_row_w() {
-            end = end.max(rest.x + w);
+        // (The body as drawn: a screenshot's picture hanging widens it past
+        // its row — what stands there would be drawn over its box.)
+        if let Some(body) = self.card_moment_body() {
+            end = end.max(body.x + body.w);
         }
         if let Some((r, _)) = self.card_flyer_at() {
             end = end.max(r.x + r.w);
@@ -1227,6 +1332,16 @@ mod tests {
         assert_eq!(w.chars().filter(|c| *c == '…').count(), 1);
         assert_eq!(copy_words("hola"), format!("{} · hola", tr("Copied")));
         assert_eq!(copy_words("   "), tr("Copied"));
+    }
+
+    #[test]
+    fn what_looks_like_a_secret_is_not_written_on_the_bar() {
+        for secret in ["hunter2Pass!", "ghp_A1b2C3d4E5f6", "Tr0ub4dor&3", "sk-ABCdef123456"] {
+            assert!(looks_secret(secret), "{secret}");
+        }
+        for plain in ["hola mundo", "fn main() {}", "https://example.com/A1?b=2", "password", "/home/max", "short1A"] {
+            assert!(!looks_secret(plain), "{plain}");
+        }
     }
 
     #[test]
