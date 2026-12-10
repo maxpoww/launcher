@@ -4587,6 +4587,28 @@ impl App {
         match verb {
             // The gear's moments set off by hand (`moments.rs`).
             "moment" => return self.moments_debug(arg),
+            // A RIG marks a surface lost (`renderer::SurfaceLost`): its
+            // remake walked for real.
+            "surface-lose" => {
+                if !crate::palette::rig() {
+                    return "a rig's only".to_owned();
+                }
+                let r = match arg.trim() {
+                    "options" | "bar" => self.options_renderer.as_mut(),
+                    "dock" => self.renderer.as_mut(),
+                    "deck" => self.deck_renderer.as_mut(),
+                    "desktop" => self.desktop_renderer.as_mut(),
+                    "card" => self.card_renderer.as_mut(),
+                    _ => return "surface-lose options|dock|deck|desktop|card".to_owned(),
+                };
+                let Some(r) = r else {
+                    return "no renderer there".to_owned();
+                };
+                r.lose_for_rig();
+                self.draw_options();
+                self.draw();
+                return format!("{} marked lost", arg.trim());
+            }
             "moment-figure" => return self.moments_debug_figure(arg.trim().parse().unwrap_or(0)),
             "open" => {
                 let kind = match arg {

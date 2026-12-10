@@ -7,7 +7,7 @@
 //! rect; everything below the surface edge is clipped by the
 //! framebuffer. Text and icons fade with the card's animation alpha.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use std::ptr::NonNull;
 
 use anyhow::{anyhow, Context};
@@ -142,6 +142,36 @@ impl std::error::Error for SurfaceLost {}
 /// Whether a render failed because its surface is lost ([`SurfaceLost`]).
 pub(crate) fn is_surface_lost(e: &anyhow::Error) -> bool {
     e.downcast_ref::<SurfaceLost>().is_some()
+}
+
+/// How a part whose surface keeps being lost is made again: at once the
+/// first time, then after a pause that grows while it keeps being lost —
+/// the cause still there (the runtime dir full, 2026-12-10), each remake is
+/// a new renderer and the first frame on it two acquire timeouts, so a
+/// remake every frame would stall the shell as the lost surface did. A
+/// quiet [`REMAKE_FORGET`] since the last one and it starts over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Remade {
+    pub(crate) at: Instant,
+    pub(crate) n: u32,
+}
+
+const REMAKE_FIRST: Duration = Duration::from_secs(5);
+const REMAKE_MOST: Duration = Duration::from_secs(60);
+const REMAKE_FORGET: Duration = Duration::from_secs(120);
+
+/// Whether a part lost (again) at `now` is made again now — the new count
+/// if so — given its last remake.
+pub(crate) fn remake_now(last: Option<Remade>, now: Instant) -> Option<Remade> {
+    let Some(r) = last else {
+        return Some(Remade { at: now, n: 1 });
+    };
+    let since = now.saturating_duration_since(r.at);
+    if since >= REMAKE_FORGET {
+        return Some(Remade { at: now, n: 1 });
+    }
+    let wait = REMAKE_FIRST.saturating_mul(1 << (r.n.saturating_sub(1)).min(5)).min(REMAKE_MOST);
+    (since >= wait).then_some(Remade { at: now, n: r.n + 1 })
 }
 
 /// A wgpu error nobody asked to catch: logged, never fatal (see
@@ -1195,6 +1225,14 @@ impl Renderer {
         self.damage_prev = None;
         self.frost = None;
         Ok(())
+    }
+
+    /// A rig marks the surface lost by hand (`debug-gear surface-lose …`):
+    /// the remake path, walked for real where the GPU cannot be made to
+    /// lose one.
+    pub(crate) fn lose_for_rig(&mut self) {
+        tracing::warn!("renderer: the surface marked lost by hand (rig)");
+        self.lost = true;
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -3969,5 +4007,39 @@ mod emoji_words {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod remakes {
+    use super::{remake_now, Remade};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_lost_surface_is_made_again_at_once_then_after_a_growing_pause() {
+        let t0 = Instant::now();
+        let s = |n: u64| t0 + Duration::from_secs(n);
+        let first = remake_now(None, t0).expect("at once");
+        assert_eq!(first.n, 1);
+        assert_eq!(remake_now(Some(first), s(4)), None, "lost again within 5 s: it waits");
+        let second = remake_now(Some(first), s(5)).expect("after 5 s");
+        assert_eq!(second.n, 2);
+        assert_eq!(remake_now(Some(second), s(5 + 9)), None, "then 10 s");
+        let third = remake_now(Some(second), s(15)).expect("after 10 s");
+        // …20, 40, then never more than a minute.
+        let mut r = third;
+        for _ in 0..6 {
+            let next = remake_now(Some(r), r.at + Duration::from_secs(60)).expect("a minute at the most");
+            assert_eq!(next.n, r.n + 1);
+            r = next;
+        }
+        assert_eq!(remake_now(Some(r), r.at + Duration::from_secs(59)), None);
+    }
+
+    #[test]
+    fn a_quiet_two_minutes_and_it_starts_over() {
+        let t0 = Instant::now();
+        let deep = Remade { at: t0, n: 7 };
+        assert_eq!(remake_now(Some(deep), t0 + Duration::from_secs(120)).map(|r| r.n), Some(1));
     }
 }

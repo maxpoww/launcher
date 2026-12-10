@@ -177,6 +177,9 @@ pub(crate) struct DockScreens {
     edges: Vec<Edge>,
     /// The screen the dock is on (its surface's enter; set on a move).
     output: Option<WlOutput>,
+    /// When it lost its surface and was made again, and how many times in a
+    /// row (`renderer::remake_now`).
+    remade: Option<crate::renderer::Remade>,
     /// The stretches of that screen's edge on the dock's side another screen
     /// goes on across (px along the edge from its start): a touch there is
     /// told apart before it calls.
@@ -449,7 +452,13 @@ impl App {
         if self.dock_screens.moving.is_some() {
             return;
         }
-        warn!("dock: its surface is lost; made again on its screen");
+        // (Lost again soon after: it waits, the pause growing — see
+        // `renderer::Remade`.)
+        let Some(next) = crate::renderer::remake_now(self.dock_screens.remade, Instant::now()) else {
+            return;
+        };
+        self.dock_screens.remade = Some(next);
+        warn!("dock: its surface is lost; made again on its screen (time {} in a row)", next.n);
         let here = self.dock_screens.output.clone();
         self.move_dock_to(here, Vec::new(), false);
     }

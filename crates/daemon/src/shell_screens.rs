@@ -24,6 +24,7 @@
 //! used to end it).
 
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
 use smithay_client_toolkit::shell::wlr_layer::LayerSurface;
 use smithay_client_toolkit::shell::WaylandSurface;
@@ -118,6 +119,9 @@ pub(crate) struct ShellScreens {
     lost: HashSet<Part>,
     /// Surfaces made on a screen we named (not left to the compositor).
     placed: HashSet<Part>,
+    /// When each part lost its surface and was made again, and how many
+    /// times in a row (`renderer::remake_now`).
+    remade: HashMap<Part, crate::renderer::Remade>,
 }
 
 /// Let a surface go: its scale and visible-region objects first, then the
@@ -259,7 +263,14 @@ impl App {
         if self.shell_screens.remakes.iter().any(|r| r.part == part) {
             return;
         }
-        warn!("{}: its surface is lost; made again on its screen", part.name());
+        // (Lost again soon after: it waits, the pause growing — see
+        // `renderer::Remade`; it draws nothing meanwhile, at no cost.)
+        let last = self.shell_screens.remade.get(&part).copied();
+        let Some(next) = crate::renderer::remake_now(last, Instant::now()) else {
+            return;
+        };
+        self.shell_screens.remade.insert(part, next);
+        warn!("{}: its surface is lost; made again on its screen (time {} in a row)", part.name(), next.n);
         let here = self.part_output(part).cloned();
         self.remake_part(part, here, None, false);
     }
