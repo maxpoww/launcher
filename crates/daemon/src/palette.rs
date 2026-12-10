@@ -2865,6 +2865,9 @@ pub(crate) struct LockFace {
     pub finger: String,
     /// The curtain's line: "Press any key to unlock".
     pub hint: String,
+    /// A wrong password's line under the field, hyprlock's `fail_text` (its
+    /// own, "Authentication failed", is built into it in English).
+    pub fail: String,
     /// After the field's word while the keyboard has two layouts or more.
     pub layout: bool,
     pub twelve: bool,
@@ -2881,6 +2884,7 @@ impl Default for LockFace {
             sleep: "Sleep".into(),
             finger: "Or touch the fingerprint reader".into(),
             hint: "Press any key to unlock".into(),
+            fail: "Wrong password".into(),
             layout: false,
             twelve: false,
             media: true,
@@ -2898,6 +2902,7 @@ pub(crate) fn lock_face() -> LockFace {
         sleep: tr("Sleep"),
         finger: tr("Or touch the fingerprint reader"),
         hint: tr("Press any key to unlock"),
+        fail: tr("Wrong password"),
         layout: s.keyboard.as_ref().is_some_and(|k| k.layout.contains(',')),
         twelve: s.clock_12h == Some(true),
         media: s.lock_media != Some(false),
@@ -3232,7 +3237,7 @@ fn hyprlock_conf_with(t: &Theme, back: &LockBack, face: &LockFace) -> String {
          $golem_password = {}\n$golem_rounding = {}\n\
          $golem_wallpaper = {}\n$golem_wallpaper_live = {}\n$golem_veil = {}\n\
          $golem_warn = {}\n$golem_time = {}\n$golem_layout = {}\n\
-         $golem_caps = {}\n$golem_sleep = {}\n$golem_fp = {}\n$golem_hint = {}\n\
+         $golem_caps = {}\n$golem_sleep = {}\n$golem_fp = {}\n$golem_hint = {}\n$golem_fail = {}\n\
          $golem_glass = {}\n$golem_glass_edge = {}\n$golem_glass_rounding = {}\n\
          $golem_field_fill = {}\n$golem_field_edge = {}\n\
          $golem_lock_media = {}\n$golem_lock_notes = {}\n$golem_locale = {}\n",
@@ -3257,6 +3262,7 @@ fn hyprlock_conf_with(t: &Theme, back: &LockBack, face: &LockFace) -> String {
         lock_words(&face.sleep),
         lock_words(&face.finger),
         lock_words(&face.hint),
+        lock_words(&face.fail),
         card,
         card_edge,
         // The card: THE STANDARD's window curve (D1). hyprlock draws only a
@@ -5544,6 +5550,7 @@ mod tests {
         assert!(!base.contains("weather"));
         assert!(base.contains("$golem_time = $TIME\n$golem_layout = \n"));
         assert!(base.contains("$golem_hint = Press any key to unlock\n"));
+        assert!(base.contains("$golem_fail = Wrong password\n"));
         assert!(base.contains("$golem_glass_rounding = 21\n") || base.contains("$golem_glass_rounding = 0\n"));
         // The glass: hex colours (the comma form's alpha is read with the locale).
         for key in ["$golem_glass = ", "$golem_glass_edge = ", "$golem_field_fill = ", "$golem_field_edge = "] {
