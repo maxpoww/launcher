@@ -1781,6 +1781,17 @@ impl App {
         );
         if !crate::hypr::eval_ok(&lua) {
             tracing::warn!("monitors: the window did not go: {lua}");
+            return;
+        }
+        // A floating window lands at the spot of the new screen it stood at
+        // on this one, and wholly on it, title bar and all (Max, 2026-12-10:
+        // Hyprland's landing left its bar off the screen) — `window_memory_sent`.
+        if win["floating"].as_bool() == Some(true) {
+            let (sx, sy, sw, sh) = screens[here].rect;
+            let num = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0);
+            let (x, y, w, h) = (num(&win["at"][0]), num(&win["at"][1]), num(&win["size"][0]), num(&win["size"][1]));
+            let at = ((x + w / 2.0 - sx) / sw.max(1.0), (y + h / 2.0 - sy) / sh.max(1.0));
+            self.window_memory_sent(&addr, at);
         }
     }
 

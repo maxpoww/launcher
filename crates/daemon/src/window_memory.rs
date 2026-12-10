@@ -73,6 +73,18 @@ const MAX_STEPS: usize = 64;
 /// word of it being put down: a drag whose end never reached us does not
 /// keep it so for ever.
 const IN_HAND_FOR: Duration = Duration::from_secs(60);
+/// How long a window the keyboard sent to another screen (`window_memory_sent`)
+/// waits to be landed there: a send whose window never showed up on the
+/// other screen does not hold the next look's judgement.
+const LANDING_FOR: Duration = Duration::from_secs(5);
+/// What a floating window wears outside its own box, all of which must be on
+/// its screen when the dock places it (Max, 2026-12-10: "the windows land on
+/// the other monitor with the title bar out the screen… the windows should
+/// land inside the screen"): the waveview title bar over it (25 px, the
+/// plugin's `GOLEM_BAR_HEIGHT`) and the border round it all (2 px, `look.lua`'s
+/// `border_size`).
+const TITLE_BAR: f64 = 25.0;
+const BORDER: f64 = 2.0;
 /// The most rule text said to the compositor in one go (`sync_place_rules`):
 /// a screen of the other shape focused re-declares every app's rule, and one
 /// socket round-trip each was dozens of them on the dock's own loop.
@@ -154,6 +166,10 @@ pub(crate) struct WindowMemory {
     /// The window in hand — a drag of it begun and not yet put down — and
     /// since when: it is turned for its screen only once it is let go.
     in_hand: Option<(String, std::time::Instant)>,
+    /// The window the keyboard just sent to another screen, where its
+    /// centre stood on the one it left (fractions of that screen), and
+    /// since when: the next look lands it there, in proportion and inside.
+    landing: Option<(String, (f64, f64), std::time::Instant)>,
 }
 
 /// Whether a window at `place` (relative to its screen's top-left) stands on
@@ -359,10 +375,35 @@ fn batches(rules: Vec<(String, String)>, most: usize) -> Vec<Vec<(String, String
     out
 }
 
-/// The screen window `c` is on, as `fit` takes it: `w`×`h`, the reserved
-/// edges Hyprland told for it.
-fn screen_of(c: &hypr::ClientGeometry, w: f64, h: f64) -> hypr::MonitorInfo {
+/// The edges a window of `class` needs on its screen past its own box
+/// (left, top, right, bottom): its border, and over it the title bar — on
+/// every floating window while the owner keeps them (`bars`, Controls →
+/// Tiles), but the browser's, whose controls are in its own toolbar (the
+/// plugin's `windowIsFirefox`).
+pub(crate) fn room(class: &str, bars: bool) -> (f64, f64, f64, f64) {
+    let bar = if bars && !matches!(class, "firefox" | "seam") { TITLE_BAR } else { 0.0 };
+    (BORDER, BORDER + bar, BORDER, BORDER)
+}
+
+/// Whether floating windows wear the title bar (the owner's choice).
+fn bars_on() -> bool {
+    crate::display::GolemSettings::load().title_bars.floating
+}
+
+/// `mon` with `room` (`room`) kept free at its edges besides what it reserves:
+/// what `fit` keeps a window's own box inside so all of it is on the screen.
+fn with_room(mon: &hypr::MonitorInfo, room: (f64, f64, f64, f64)) -> hypr::MonitorInfo {
+    let (l, t, r, b) = mon.reserved;
     hypr::MonitorInfo {
+        reserved: (l + room.0, t + room.1, r + room.2, b + room.3),
+        ..mon.clone()
+    }
+}
+
+/// The screen window `c` is on, as `fit` takes it: `w`×`h`, the reserved
+/// edges Hyprland told for it, and the `room` its bar and border need.
+fn screen_of(c: &hypr::ClientGeometry, w: f64, h: f64, room: (f64, f64, f64, f64)) -> hypr::MonitorInfo {
+    let mon = hypr::MonitorInfo {
         x: c.screen.0,
         y: c.screen.1,
         w,
@@ -371,22 +412,21 @@ fn screen_of(c: &hypr::ClientGeometry, w: f64, h: f64) -> hypr::MonitorInfo {
         active_ws: c.workspace,
         scale: 1.0,
         name: String::new(),
-    }
+    };
+    with_room(&mon, room)
 }
 
-/// The Lua that turns window `c` to `to` (monitor-relative `(x, y, w, h)`,
-/// fit by `fit`): resized, then put so the size it really took — a window
-/// may refuse one (Seam's YouTube wants 856 px across) — sits about the same
-/// centre, kept inside its screen's usable area.
-fn turn_lua(addr: &str, c: &hypr::ClientGeometry, to: (f64, f64, f64, f64)) -> String {
+/// The Lua that puts window `addr` at `to` on `mon` (monitor-relative
+/// `(x, y, w, h)`, fit by `fit` to `mon`, its room included): resized, then
+/// put so the size it really took — a window may refuse one (Seam's YouTube
+/// wants 856 px across) — sits about the same centre, kept inside `mon`'s
+/// usable area; one too big for it keeps its top edge (its bar) on it.
+fn place_lua(addr: &str, mon: &hypr::MonitorInfo, to: (f64, f64, f64, f64)) -> String {
     let (x, y, w, h) = to;
-    let Some((sw, sh)) = c.screen_size else {
-        return String::new();
-    };
-    let (l, t, r, b) = c.screen_reserved;
-    let (ox, oy) = c.screen;
+    let (l, t, r, b) = mon.reserved;
+    let (ox, oy) = (mon.x, mon.y);
     let (cx, cy) = (ox + x + w / 2.0, oy + y + h / 2.0);
-    let (ux0, uy0, ux1, uy1) = (ox + l, oy + t, ox + sw - r, oy + sh - b);
+    let (ux0, uy0, ux1, uy1) = (ox + l, oy + t, ox + mon.w - r, oy + mon.h - b);
     format!(
         "do \
            local a = \"address:{addr}\" \
@@ -405,7 +445,7 @@ impl App {
     /// Re-read every open window's geometry; note the ones fit to remember,
     /// and where every floating one stands. A window whose screen is of the
     /// other shape than the one its size is for is turned on the way
-    /// (`turn_lua`): its screen turned, or it was carried to another.
+    /// (`place_lua`): its screen turned, or it was carried to another.
     pub(crate) fn track_windows(&mut self) {
         let in_hand = self
             .window_memory
@@ -413,6 +453,15 @@ impl App {
             .as_ref()
             .filter(|(_, since)| since.elapsed() < IN_HAND_FOR)
             .map(|(addr, _)| addr.clone());
+        let landing = self
+            .window_memory
+            .landing
+            .take()
+            .filter(|(_, _, since)| since.elapsed() < LANDING_FOR)
+            .map(|(addr, at, _)| (addr, at));
+        // The owner's bars, asked once a look and only when a window is put.
+        let mut bars: Option<bool> = None;
+        let mut room_of = |class: &str| room(class, *bars.get_or_insert_with(bars_on));
         let mut open = HashMap::new();
         let mut turns = String::new();
         for c in hypr::client_geometries() {
@@ -428,16 +477,30 @@ impl App {
             let mut here = Place { x: c.x - c.screen.0, y: c.y - c.screen.1, w: c.w, h: c.h, tall: false };
             let screen_tall = c.screen_size.map(|(w, h)| is_tall(w, h));
             here.tall = screen_tall.unwrap_or(false);
+            // A window the keyboard sent here from another screen
+            // (`window_memory_sent`) lands where it stood on that one, in
+            // proportion: Hyprland keeps its distance from the corner, and
+            // from low on a tall screen that is under a short one's bottom.
+            let landed = landing
+                .as_ref()
+                .filter(|(addr, _)| *addr == c.address && on_desk && !c.fullscreen && !c.staged && !parked)
+                .zip(c.screen_size)
+                .map(|((_, (fx, fy)), (sw, sh))| (fx * sw - c.w / 2.0, fy * sh - c.h / 2.0));
+            if let Some((x, y)) = landed {
+                here.x = x;
+                here.y = y;
+            }
             // …and only where it is mostly ON that screen: a window the
             // overview carries is parked far off it (`on_its_screen`); what
-            // is kept for it is where it stood before.
+            // is kept for it is where it stood before. (A window landing is
+            // put on it below.)
             let fit_to_keep = on_desk
                 && !c.fullscreen
                 && !c.staged
                 && c.w >= MIN_W
                 && c.h >= MIN_H
                 && !parked
-                && on_its_screen(here, c.screen_size);
+                && (landed.is_some() || on_its_screen(here, c.screen_size));
             let prev = self.window_memory.seen.remove(&c.address);
             let was_tall = prev.as_ref().and_then(|p| p.tall);
             // The shape its size is for. A tile's size is the layout's, for
@@ -447,10 +510,12 @@ impl App {
             // one seen for the first time was made for where it opened.
             let turnable = fit_to_keep && in_hand.as_deref() != Some(c.address.as_str());
             let tiled = !c.floating && !c.special;
+            let mut put = false;
             let tall = match (screen_tall, was_tall) {
                 (Some(now), Some(was)) if turnable && now != was => {
                     if let Some((sw, sh)) = c.screen_size {
-                        let to = fit(Place { tall: was, ..here }, &[], &screen_of(&c, sw, sh));
+                        let mon = screen_of(&c, sw, sh, room_of(&c.class));
+                        let to = fit(Place { tall: was, ..here }, &[], &mon);
                         info!(
                             "window memory: {} ({}) turned for its {} screen: {}x{} -> {}x{}",
                             c.address,
@@ -461,14 +526,27 @@ impl App {
                             to.2,
                             to.3
                         );
-                        turns.push_str(&turn_lua(&c.address, &c, to));
+                        turns.push_str(&place_lua(&c.address, &mon, to));
                         here = Place { x: to.0, y: to.1, w: to.2, h: to.3, tall: now };
+                        put = true;
                     }
                     Some(now)
                 }
                 (now, was) if turnable || tiled => now.or(was),
                 (now, was) => was.or(now),
             };
+            // Landed and not turned (a screen of the same shape, a window
+            // too small to turn): put whole on its new screen, bar and all.
+            if let (Some(_), false, Some((sw, sh))) = (landed, put, c.screen_size) {
+                let mon = screen_of(&c, sw, sh, room_of(&c.class));
+                let to = fit(here, &[], &mon);
+                info!(
+                    "window memory: {} ({}) landed on its new screen at {},{} {}x{}",
+                    c.address, c.class, to.0, to.1, to.2, to.3
+                );
+                turns.push_str(&place_lua(&c.address, &mon, to));
+                here = Place { x: to.0, y: to.1, w: to.2, h: to.3, ..here };
+            }
             let place = if fit_to_keep { Some(here) } else { prev.and_then(|p| p.place) };
             open.insert(
                 c.address,
@@ -492,6 +570,19 @@ impl App {
     /// a screen it passes over — only for the one it is put down on.
     pub(crate) fn window_memory_lifted(&mut self, addr: &str) {
         self.window_memory.in_hand = Some((addr.to_owned(), std::time::Instant::now()));
+    }
+
+    /// The keyboard sent window `addr` to another screen (`monitors_send`),
+    /// its centre `at` that fraction across and down the one it left: it
+    /// lands at the same spot of its new screen, turned for it if that is of
+    /// the other shape, and wholly on it, title bar and all — at once.
+    pub(crate) fn window_memory_sent(&mut self, addr: &str, at: (f64, f64)) {
+        if !self.settings.floating {
+            return;
+        }
+        let at = (at.0.clamp(0.0, 1.0), at.1.clamp(0.0, 1.0));
+        self.window_memory.landing = Some((addr.to_owned(), at, std::time::Instant::now()));
+        self.windows_follow_screens();
     }
 
     /// The screens may have changed under the windows — one turned, one
@@ -595,9 +686,11 @@ impl App {
     /// One app's rule as it should read now: its place, cascaded clear of
     /// `taken`, fit to the monitor. No place, no monitor, or tiling: the rule
     /// is switched off.
-    fn place_rule_lua(&self, class: &str, mon: Option<&hypr::MonitorInfo>, taken: &[(f64, f64)]) -> String {
+    fn place_rule_lua(&self, class: &str, mon: Option<&hypr::MonitorInfo>, taken: &[(f64, f64)], bars: bool) -> String {
+        // (Fit with the room its bar and border need: a place kept at the
+        // very top had the bar opening off the screen.)
         let place = match (self.window_memory.places.get(class), mon, self.settings.floating) {
-            (Some(&place), Some(mon), true) => Some(fit(place, taken, mon)),
+            (Some(&place), Some(mon), true) => Some(fit(place, taken, &with_room(mon, room(class, bars)))),
             _ => None,
         };
         place_rules(class, place)
@@ -617,9 +710,10 @@ impl App {
             .map(|m| self.window_memory.corners_on(m.active_ws))
             .unwrap_or_default();
         let classes: Vec<String> = self.window_memory.places.keys().cloned().collect();
+        let bars = bars_on();
         let mut news: Vec<(String, String)> = Vec::new();
         for class in classes {
-            let lua = self.place_rule_lua(&class, mon.as_ref(), &taken);
+            let lua = self.place_rule_lua(&class, mon.as_ref(), &taken, bars);
             if self.window_memory.declared.get(&class) != Some(&lua) {
                 news.push((class, lua));
             }
@@ -832,12 +926,44 @@ mod tests {
             xwayland: false,
         };
         let here = Place { x: 300.0, y: 228.0, w: 900.0, h: 600.0, tall: false };
-        let to = fit(here, &[], &screen_of(&c, 1250.0, 2000.0));
+        let mon = screen_of(&c, 1250.0, 2000.0, room("foot", true));
+        let to = fit(here, &[], &mon);
         assert_eq!(to, (450.0, 78.0, 600.0, 900.0));
-        let lua = turn_lua("0xabc", &c, to);
+        let lua = place_lua("0xabc", &mon, to);
         assert!(lua.contains("hl.dsp.window.resize({ x = 600, y = 900, window = a })"), "{lua}");
-        // The centre, global: 1000 + 450 + 300, 78 + 450; the usable area 1000..2250 × 28..2000.
-        assert!(lua.contains("math.min(1750 - gw / 2, 2250 - gw)") && lua.contains("math.max(1000,"), "{lua}");
-        assert!(lua.contains("math.min(528 - gh / 2, 2000 - gh)") && lua.contains("math.max(28,"), "{lua}");
+        // The centre, global: 1000 + 450 + 300, 78 + 450; the usable area
+        // less the border (2) and the bar (25): 1002..2248 × 55..1998.
+        assert!(lua.contains("math.min(1750 - gw / 2, 2248 - gw)") && lua.contains("math.max(1002,"), "{lua}");
+        assert!(lua.contains("math.min(528 - gh / 2, 1998 - gh)") && lua.contains("math.max(55,"), "{lua}");
+    }
+
+    #[test]
+    fn a_window_is_put_with_its_title_bar_on_the_screen() {
+        assert_eq!(room("foot", true), (2.0, 27.0, 2.0, 2.0), "the bar and the border over it");
+        assert_eq!(room("seam", true), (2.0, 2.0, 2.0, 2.0), "the browser wears no bar");
+        assert_eq!(room("firefox", true), (2.0, 2.0, 2.0, 2.0));
+        assert_eq!(room("foot", false), (2.0, 2.0, 2.0, 2.0), "bars turned off");
+        // Max's laptop (1600 × 1000, nothing reserved): YouTube, 1111 × 500 on
+        // the TCL, came over turned 500 × 1000 at its very top — the bar off
+        // the screen (2026-12-10). Now it stops short of the edges.
+        let laptop = hypr::MonitorInfo {
+            x: -639.0,
+            y: 259.0,
+            w: 1600.0,
+            h: 1000.0,
+            reserved: (0.0, 0.0, 0.0, 0.0),
+            active_ws: 4,
+            scale: 2.0,
+            name: "eDP-2".into(),
+        };
+        let wide_on_tall = Place { x: 400.0, y: 0.0, w: 1111.0, h: 500.0, tall: true };
+        let (x, y, w, h) = fit(wide_on_tall, &[], &with_room(&laptop, room("webapp-youtube", true)));
+        assert_eq!((w, h), (500.0, 971.0), "turned, as tall as leaves its bar room");
+        assert_eq!(y, 27.0, "its bar just on the screen");
+        assert!(x >= 2.0 && x + w <= 1598.0);
+        // A place kept against the top opens under the bar's room, never over it.
+        let top = Place { x: 100.0, y: 0.0, w: 800.0, h: 600.0, tall: false };
+        assert_eq!(fit(top, &[], &with_room(&laptop, room("foot", true))).1, 27.0);
+        assert_eq!(fit(top, &[], &with_room(&laptop, room("seam", true))).1, 2.0);
     }
 }
