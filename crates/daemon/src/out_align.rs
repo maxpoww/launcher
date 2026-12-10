@@ -215,6 +215,70 @@ fn mic_is_bluetooth() -> bool {
 /// "a microphone is live", which reads as a call).
 const OURS: &str = "application.name=waverunner node.name=waverunner-listen";
 
+/// The longest anything this module starts may run (s). We end a recording
+/// within seconds; this is for one nobody is left to end.
+const HARD_SECS: u32 = 30;
+
+/// `cmd` tied to us (2026-12-10: a redock killed the dock in the middle of a
+/// listen, and its two recorders — the combined output and the MICROPHONE —
+/// went on for 8.5 hours into files already deleted, until the session's
+/// runtime folder was full): ended with SIGINT, which closes a recording's
+/// file, when the thread that started it or the whole dock goes; and ended
+/// after `secs` whatever happens (`alarm` survives the exec; SIGALRM ends a
+/// pw-record or pw-cat).
+fn tied(cmd: &mut Command, secs: u32) -> &mut Command {
+    let parent = std::process::id();
+    // SAFETY: `prctl`, `getppid` and `alarm` are async-signal-safe and touch
+    // nothing of ours.
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        cmd.pre_exec(move || {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGINT as libc::c_ulong);
+            // (The dock gone between the fork and the line above: no signal
+            // will come.)
+            if libc::getppid() as u32 != parent {
+                return Err(std::io::Error::other("the dock is gone"));
+            }
+            libc::alarm(secs);
+            Ok(())
+        });
+    }
+    cmd
+}
+
+/// Whether a process — its `comm`, its command line, its parent's `comm` — is
+/// one of our recorders or players that no dock owns any more.
+fn is_leftover(comm: &str, cmdline: &str, parent_comm: &str) -> bool {
+    matches!(comm, "pw-record" | "pw-cat") && cmdline.contains("node.name=waverunner-listen") && parent_comm != "waverunner"
+}
+
+/// At the dock's start: our recorders left by a dock that went before this
+/// fix (or anything else) are ended. Never under a rig: its sweep is not the
+/// session's to make.
+pub(crate) fn end_leftovers() {
+    if std::env::var_os("GOLEM_RIG").is_some() {
+        return;
+    }
+    let read = |p: String| std::fs::read(p).map(|b| String::from_utf8_lossy(&b).replace('\0', " ").trim().to_owned()).unwrap_or_default();
+    let Ok(procs) = std::fs::read_dir("/proc") else { return };
+    for pid in procs.flatten().filter_map(|e| e.file_name().to_str()?.parse::<i32>().ok()) {
+        let comm = read(format!("/proc/{pid}/comm"));
+        if !matches!(comm.as_str(), "pw-record" | "pw-cat") {
+            continue;
+        }
+        // The parent from `stat`: the field after the command's closing bracket.
+        let stat = read(format!("/proc/{pid}/stat"));
+        let ppid = stat.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().nth(1)?.parse::<i32>().ok()).unwrap_or(0);
+        if is_leftover(&comm, &read(format!("/proc/{pid}/cmdline")), &read(format!("/proc/{ppid}/comm"))) {
+            tracing::warn!("out align: a recorder no dock owns ({comm} {pid}, parent {ppid}) — ended");
+            // SAFETY: a signal to a process of the owner's that is ours by name.
+            unsafe {
+                libc::kill(pid, libc::SIGINT);
+            }
+        }
+    }
+}
+
 /// Ends a recording so that its file is closed properly.
 fn end(mut child: Child) {
     // SAFETY: a signal to a child of ours that has not been waited for.
@@ -253,19 +317,23 @@ pub(crate) fn measure(a: &Side, b: &Side) -> Heard {
     mute(b.id, true);
     let quiet = || (Stdio::null(), Stdio::null());
     let (o, e) = quiet();
-    let Ok(recording) =
-        Command::new("pw-record")
-            .args(["-P", &format!("{{ {OURS} }}"), "--format", "f32", "--channels", "1", "--rate", "48000"])
-            .arg(&heard)
-            .stdout(o)
-            .stderr(e)
-            .spawn()
+    let Ok(recording) = tied(&mut Command::new("pw-record"), HARD_SECS)
+        .args(["-P", &format!("{{ {OURS} }}"), "--format", "f32", "--channels", "1", "--rate", "48000"])
+        .arg(&heard)
+        .stdout(o)
+        .stderr(e)
+        .spawn()
     else {
         return Heard::Unheard;
     };
     std::thread::sleep(AHEAD);
     let (o, e) = quiet();
-    let playing = Command::new("pw-cat").args(["-p", "-P", "{ application.name=waverunner }"]).arg(&probe).stdout(o).stderr(e).spawn();
+    let playing = tied(&mut Command::new("pw-cat"), HARD_SECS)
+        .args(["-p", "-P", "{ application.name=waverunner }"])
+        .arg(&probe)
+        .stdout(o)
+        .stderr(e)
+        .spawn();
     std::thread::sleep(SWAP_AFTER);
     mute(a.id, true);
     mute(b.id, false);
@@ -445,6 +513,7 @@ pub(crate) fn listen(output: &str) -> Step {
     let (sent, heard) = (dir.join("step-sent.wav"), dir.join("step-heard.wav"));
     let record = |file: &Path, of_output: bool| {
         let mut cmd = Command::new("pw-record");
+        tied(&mut cmd, HARD_SECS);
         if of_output {
             cmd.args(["-P", &format!("{{ stream.capture.sink=true {OURS}-sent }}"), "--target", output]);
         } else {
@@ -615,5 +684,49 @@ mod tests {
         let w = probe_wav();
         assert_eq!(&w[..4], b"RIFF");
         assert_eq!(w.len(), 44 + (FILE_SECS * RATE as f32) as usize * 4);
+    }
+
+    #[test]
+    fn only_our_recorders_no_dock_owns_are_leftovers() {
+        let mic = "pw-record -P { application.name=waverunner node.name=waverunner-listen } --format f32 x.wav";
+        let sent = "pw-record -P { stream.capture.sink=true application.name=waverunner node.name=waverunner-listen-sent } x.wav";
+        assert!(is_leftover("pw-record", mic, "systemd"), "the 8.5-hour orphan of 2026-12-10");
+        assert!(is_leftover("pw-record", sent, "systemd"));
+        assert!(!is_leftover("pw-record", mic, "waverunner"), "a live dock's own listen");
+        assert!(!is_leftover("pw-record", "pw-record -P { application.name=obs } a.wav", "systemd"), "somebody else's");
+        assert!(!is_leftover("wf-recorder", mic, "systemd"));
+    }
+
+    /// A child's end, waited for at most `within`: the signal that ended it.
+    fn ended_by(child: &mut Child, within: Duration) -> Option<i32> {
+        use std::os::unix::process::ExitStatusExt;
+        let until = std::time::Instant::now() + within;
+        while std::time::Instant::now() < until {
+            if let Ok(Some(status)) = child.try_wait() {
+                return status.signal();
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        None
+    }
+
+    #[test]
+    fn a_tied_child_is_ended_after_its_time() {
+        let Ok(mut child) = tied(&mut Command::new("sleep"), 1).arg("30").spawn() else {
+            return; // (no `sleep` here)
+        };
+        assert_eq!(ended_by(&mut child, Duration::from_secs(5)), Some(libc::SIGALRM));
+    }
+
+    #[test]
+    fn a_tied_child_ends_with_the_thread_that_started_it() {
+        // (A dock killed mid-listen is the same for it: its parent gone.)
+        let started = std::thread::spawn(|| tied(&mut Command::new("sleep"), 60).arg("30").spawn().ok()).join();
+        let Ok(Some(mut child)) = started else {
+            return; // (no `sleep` here)
+        };
+        assert_eq!(ended_by(&mut child, Duration::from_secs(5)), Some(libc::SIGINT));
     }
 }

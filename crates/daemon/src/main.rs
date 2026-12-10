@@ -1702,6 +1702,9 @@ fn main() -> anyhow::Result<()> {
     // maximized window outlived it. Put them back before the user sees them.
     stage::recover_if_stranded();
     boost::recover_if_stranded();
+    // …and the echo listener's recorders a dock that died mid-listen left
+    // running (they recorded the microphone for hours: `out_align::tied`).
+    std::thread::spawn(out_align::end_leftovers);
     // …and GAME MODE's workspace (`game_mode.rs`): put away when empty.
     app.game_mode_recover();
     // The same for Escape: a daemon that died while a dictation was being
