@@ -550,6 +550,17 @@ The big daemon files are cohesive but long — go straight to the function:
   a click where they overlap is the pill's. The gear's readings draw only while its readout is laid out
   (`options_pill_laid_out`).
   Next (after the ISO): the card's own head drawn as this strip; the title bar's card button = this (despues-del-iso.md).
+- `card/band.rs` — THE CARD'S HEAD IS THE STRIP (Max, 2026-12-09: "ahora hacé que la cabecera de la tarjeta sea la tira"):
+  the card's row of buttons is the strip's band (`view::Band`, `band_slots`, `BAND_ROW` 23 = the bar's pill at 28): the
+  strip's slots, pitch, symbols and type, flush at the card's top on the card's own ground (the gear's open box has no pill
+  under its band); rest `OPEN_AFTER` on a symbol = its slot opens with the page's name and lights (state + tick here, words
+  measured with the bar's renderer); the page up at full ink, the rest at `view::AWAY`, the one under the hand full. The
+  round buttons, the Memory word and the up-arrow are gone (`Foot::icon`/`round`, `Icon`, `card icons`). HUNG FROM THE BAR
+  the card stands where the strip stands out (`card_banner`: x = the strip's left, y so the band lies on the strip's
+  symbols): with the bar unpainted the bar gives it that stretch (`in_bar`) and the band IS the strip, pixel for pixel; with
+  the bar painted (opaque) the band lies under the bar's own strip, in the same place. A click on the page already up there
+  puts the card back (the strip's rule; on a window it goes back to the session, as the arrow did), and a hand still on the
+  band when the card goes is told to the bar (`card_let_go` → `options_update_hover`) so the strip stays under it.
 - `moments.rs` — THE GEAR'S MOMENTS (Max, 2026-11-29/30; study Doc "Gear moments: study", mockup
   https://claude.ai/artifact/8zTkEbTpZQaJuZHwzoWHzP): when something happens the GEAR'S OWN PILL CHANGES INTO that
   reading's for a few seconds and folds back — one body on `animation::Glide` (two MORPH_RATE approaches in series: no
@@ -1471,8 +1482,8 @@ The big daemon files are cohesive but long — go straight to the function:
     `WIDTH_MIN..MAX`). Pictures ride the Files thumbnailer (`card_on_thumb`) into a 32-layer
     array; one pushed out is forgotten and asked for again when next on screen.
   SESSIONS (Max, 2026-10-09): the card's HEAD — its buttons are at the TOP, right under the
-  pointer that called it (`view::foot_buttons`, `FOOT_H`; the names say foot from when they were
-  there) — holds Pinned · Memory. New is Memory's FIRST ROW (`model::new_row`, id `NEW_ROW`). A SESSION (`model::Past { id, at, name, items }`) is a working set; `Card::memory` is
+  pointer that called it (`view::band_slots`, `BAND_ROW`; the names say foot from when they were
+  there; since 2026-12-09 the head is the strip's band, `card/band.rs`) — holds Pinned · Memory. New is Memory's FIRST ROW (`model::new_row`, id `NEW_ROW`). A SESSION (`model::Past { id, at, name, items }`) is a working set; `Card::memory` is
   ALL of them, newest first, and EACH WINDOW works with one (`Win::session`, until it closes).
   When the card comes to a window (`card_attach`, from `card_summon`) it shows, in this order: the
   session that window was given; else the one a window of the same TITLE was given before
@@ -1497,7 +1508,7 @@ The big daemon files are cohesive but long — go straight to the function:
   THE CARD IS A CHAT WITH YOURSELF BESIDE EVERY WINDOW (Max, 2026-10-09; the approved mockup is
   ~/terminal-mockup/chat — `#demo` plays it, `#chats` shows Memory). What that added, over the
   sessions above: HEAD = Memory · Pinned by name, then THREE ROUND BUTTONS with an icon — clipboard,
-  dictionary, emoji (`Foot`, `foot_buttons`). DICTIONARY (`Page::Dictionary`, `card_dict_rows`):
+  dictionary, emoji (`Foot`; now the band's slots, `band_slots`). DICTIONARY (`Page::Dictionary`, `card_dict_rows`):
   the card's search is where the word is typed (it has the cursor as the page opens) and each
   language that has the word answers as a row — the clipboard box's own offline data, through
   `App::dict_define` (loaded on first use, `card_dict_loaded` when it is in). EMOJI
@@ -1648,8 +1659,8 @@ The big daemon files are cohesive but long — go straight to the function:
   DOWN hangs the card itself under the bar (`Card::banner`, `card_banner`, a fake window spot in `sync_card`)
   and a scroll up or leaving both folds it (`card_banner_check`). The old clipboard box is still in the
   code (its shortcut opens it); `clip_paste` is unused. Test verbs: `card banner open|close|click|words`.
-  Icons of the head: each at its own measured size and nudge (`Icon`, `card icons <f> <dx> <dy>`,
-  tools/card-icons/measure.py). The whole mockup is in; what it
+  Icons of the head: since 2026-12-09 the strip's symbols (`Foot::strip_icon`, measured from the font;
+  the old per-icon nudges, `Icon` and `card icons`, went with the round buttons). The whole mockup is in; what it
   has that this has not: Portuguese and Italian (no packaged model), a download on a click.
   LAST (2026-10-11): a drag held over a button of the head turns the card to that page
   (`Card::dnd_foot`), and a drop does what its page does (`card_push`: translated, looked up, kept in

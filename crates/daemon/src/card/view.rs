@@ -6,7 +6,9 @@ use std::collections::{HashMap, HashSet};
 use super::bar::{BarView, BoxBtn, Field};
 use super::model::{Item, Kind, MAX_LINES};
 use crate::content::{GridContent, IconInst, Label, Rect, RectInst, Scene, ShadowInst, NO_PLATE};
+use crate::animation::lerp;
 use crate::i18n::tr;
+use crate::stats::{SLOT_AIR, STRIP_PAD};
 
 pub(super) const RADIUS: f32 = 10.0;
 /// THE CARD'S OWN FRAME: on a window, the window's own corner — the same
@@ -194,10 +196,6 @@ pub(crate) fn talk_mic(list: Rect) -> Rect {
     )
 }
 
-/// The button of the page that is up is an ARROW POINTING UP: a click on it
-/// goes back to the session (fa-arrow-up).
-const GLYPH_UP: &str = "\u{f062}";
-
 impl Foot {
     pub(super) const ALL: [Foot; FEET] = [
         Foot::Talk,
@@ -224,10 +222,6 @@ impl Foot {
             Foot::Talk => GLYPH_MIC,
             Foot::Captures => GLYPH_CAMERA,
         }
-    }
-
-    fn round(self) -> bool {
-        !matches!(self, Foot::Memory)
     }
 
     /// Its symbol on the bar's strip (`strip.rs`), as the gear's readings
@@ -261,37 +255,6 @@ impl Foot {
             Foot::Memory => self.word(),
             _ => self.page().title().unwrap_or_default(),
         }
-    }
-
-    /// Its icon (the round ones have one), with its measures.
-    fn icon(self) -> Option<Icon> {
-        // (w, h: measured from the font. fit, off: SEARCHED on the rig,
-        // 2026-10-12 — 9 sizes x 9 nudges, captured at screen scales 1.25
-        // and 1.6, the one kept for each icon being the one whose drawing
-        // is nearest the middle of its button at BOTH. After it the worst
-        // of them is 0.30 of a design pixel off, where the face was 0.43 of
-        // a screen pixel to the right at 1.25 — and a ring in a ring shows
-        // that: Max, *"the emoji one does look out of center"*.)
-        let (w, h, fit, off) = match self {
-            Foot::Memory => return None,
-            Foot::Talk => (0.330, 0.480, 0.975, (0.0, 0.4)),
-            Foot::Emoji => (0.600, 0.600, 0.95, (0.0, 0.0)),
-            // (Half way between the middle of its outline and that of its
-            // weight — the pin's head is well above its outline's middle.)
-            Foot::Pinned => (0.6025, 0.800, 0.9875, (0.0, -0.4)),
-            Foot::Clipboard => (0.600, 0.670, 1.0, (0.0, 0.0)),
-            Foot::Translate => (0.600, 0.545, 1.0125, (0.0, 0.0)),
-            Foot::Dictionary => (0.600, 0.6875, 1.0, (0.0, 0.0)),
-            // (Not searched on the rig as the others were: by eye.)
-            Foot::Captures => (0.600, 0.525, 0.95, (0.0, 0.0)),
-        };
-        Some(Icon {
-            glyph: self.word(),
-            w,
-            h,
-            fit,
-            off,
-        })
     }
 
     /// The page this button shows.
@@ -388,6 +351,8 @@ impl Hover {
 /// are pinned (their pin stays lit).
 pub(crate) struct FootView<'a> {
     pub page: Page,
+    /// The head: the strip's band (`Band`).
+    pub band: BandView<'a>,
     /// On Memory's page: the session this window is working with (its
     /// row is rimmed).
     pub current: Option<u64>,
@@ -427,6 +392,15 @@ pub(crate) struct FootView<'a> {
     pub renaming: Option<(u64, &'a str)>,
 }
 
+/// The band as it is drawn: its measures, how far each slot is open, and
+/// what each says open (and how wide that is).
+pub(crate) struct BandView<'a> {
+    pub geom: Band,
+    pub g: [f32; FEET],
+    pub words: &'a [String],
+    pub words_w: [f32; FEET],
+}
+
 /// The id the list gives the tile of the box something is being written in
 /// (`FootView::writing`): where that box is this frame.
 pub(crate) const WRITER: u64 = u64::MAX - 7;
@@ -448,95 +422,99 @@ pub(crate) struct MenuView<'a> {
 /// The pencil (fa-pencil).
 const GLYPH_EDIT: &str = "\u{f040}";
 
-/// The foot's height, and its buttons' own.
-pub(super) const FOOT_H: f32 = 46.0;
-/// AN ICON OF THE HEAD, MEASURED (Max, 2026-10-12: *"those three look
-/// smaller than the other ones… they don't look very centered, any of them…
-/// measure it"*). The icon font draws every icon in a letter's cell, 0.6 of
-/// the font's size wide: a tall one (the pin) comes out a third bigger than
-/// a square one (the face), and a narrow one (the microphone) half its
-/// size. So each is drawn at ITS OWN font size — the one at which its
-/// drawing covers the same area as the others' (`FOOT_ICON` is the side of
-/// the square of that area) — and nudged by what was measured on the
-/// screen, so the middle of its drawing is the middle of its button.
-/// `w`/`h`: its drawing's size, of the font's size (measured from the font
-/// file, JetBrainsMono Nerd Font Mono 3.4.0, at 400 px).
-#[derive(Clone, Copy)]
-struct Icon {
-    glyph: &'static str,
-    w: f32,
-    h: f32,
-    /// A hair more or less than the size its area asks for (within a few
-    /// hundredths): the size at which its drawing lands on the pixels with
-    /// its middle in the middle (searched on the rig — see `ICON_TRY`).
-    fit: f32,
-    /// What it is off the middle by, in design pixels (right, down), taken
-    /// back out. MEASURED on the nested rig (2026-10-12: captures at screen
-    /// scales 1, 1.25 and 1.6, the middle of each drawing's outline and of
-    /// its weight against the middle of its button). As the font has them
-    /// every outline is within a screen pixel of the middle — a letter is
-    /// put on whole pixels, and which way that rounds changes with the
-    /// scale — so these are small: a fraction that tips the rounding the
-    /// right way at 1.25 and 1.6 for three that sat a pixel low, and a
-    /// little more for the two whose WEIGHT is well above the middle of
-    /// their outline (the pin's head, the arrow's). After them: every
-    /// outline within 0.6 screen px at 1.25, within 1.0 at 1.6.
-    off: (f32, f32),
+/// THE HEAD IS THE STRIP (Max, 2026-12-09: *"ahora hacé que la cabecera de
+/// la tarjeta sea la tira"*). The row of the card's buttons is the bar's
+/// strip of them (`strip.rs`) with the gear's measures: a slot a button,
+/// its symbol alone at the readings' size, the slots' pitch and air; a
+/// symbol rested on opens its slot with the page's name and lights it, and
+/// leaving the symbol closes it (`band.rs`). The card is that strip's box,
+/// as the gear's box is its strip's: the band stands at the card's top,
+/// flush, on the card's own ground (the gear's band has no pill of its own
+/// once its box is open), and with a page up its symbol is at full
+/// strength and the others step back. Hung from the bar the card stands
+/// where the strip was, its band on the strip's symbols (`card_banner`).
+///
+/// (It was a row of quiet round buttons, 46 px tall, with MEMORY a word at
+/// its right and the page that was up an arrow pointing up: Max,
+/// 2026-10-10/16.)
+///
+/// Its measures: the bar's pill height and scale, as the bar has them now,
+/// and each slot's width now.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Band {
+    pub ph: f32,
+    pub s: f32,
+    pub w: [f32; FEET],
 }
 
-/// The side of the square an icon's drawing has the area of.
-const FOOT_ICON: f32 = 11.5;
-
-/// `card icons <factor> <dx> <dy>` (a test's): every icon at `factor` times
-/// its size and nudged by that, its own nudge set aside — to find, on
-/// captures, the size and place at which each lands best on the pixels.
-pub(super) static ICON_TRY: std::sync::Mutex<Option<(f32, f32, f32)>> = std::sync::Mutex::new(None);
-
-impl Icon {
-    fn tried() -> Option<(f32, f32, f32)> {
-        ICON_TRY.lock().ok().and_then(|t| *t)
-    }
-
-    fn px(self) -> f32 {
-        let own = FOOT_ICON / (self.w * self.h).sqrt();
-        match Self::tried() {
-            Some((factor, ..)) => own * factor,
-            None => own * self.fit,
-        }
-    }
-
-    /// The line it stands in: the font's own (1.3225 of its size).
-    fn line(self) -> f32 {
-        (self.px() * 1.3225).round()
-    }
-
-    fn nudge(self) -> (f32, f32) {
-        match Self::tried() {
-            Some((_, dx, dy)) => (dx, dy),
-            None => (-self.off.0, -self.off.1),
+impl Default for Band {
+    fn default() -> Self {
+        Band {
+            ph: BAND_ROW,
+            s: 1.0,
+            w: [BAND_ROW + SLOT_AIR; FEET],
         }
     }
 }
 
-const ICON_UP: Icon = Icon {
-    glyph: GLYPH_UP,
-    w: 0.515,
-    h: 0.600,
-    fit: 1.0,
-    // (An arrow's weight is its head: above the middle of its outline.)
-    off: (0.0, -0.4),
-};
-const FOOT_BUTTON_H: f32 = 28.0;
+impl Band {
+    /// A slot shut: its symbol's pitch.
+    pub(crate) fn slot_w(&self) -> f32 {
+        self.ph + SLOT_AIR * self.s
+    }
+}
+
+/// The band's row at the card's top: the bar's pill at its design height
+/// (the bar's 28 less its margins). A smaller pill (a small screen's) is
+/// centred in it.
+pub(crate) const BAND_ROW: f32 = 23.0;
+/// Between the band and the page's name under it.
+const BAND_AIR: f32 = 4.0;
+
+/// Where the band's slots are: side by side from the card's left edge,
+/// after the strip's air, each as wide as it is now — they tile the band,
+/// so there is no dead air between buttons.
+pub(crate) fn band_slots(rect: Rect, band: &Band) -> [(Foot, Rect); FEET] {
+    let y = rect.y + ((BAND_ROW - band.ph) / 2.0).max(0.0);
+    let mut x = rect.x + STRIP_PAD * band.s;
+    let mut i = 0;
+    Foot::ALL.map(|f| {
+        let r = Rect::new(x, y, band.w[i], band.ph);
+        x += band.w[i];
+        i += 1;
+        (f, r)
+    })
+}
+
+/// The slot whose SYMBOL — a pill's height square round it — is at `pos`.
+pub(crate) fn band_symbol_at(rect: Rect, band: &Band, pos: (f32, f32)) -> Option<usize> {
+    let half = band.slot_w() / 2.0;
+    band_slots(rect, band)
+        .iter()
+        .position(|(_, r)| (pos.0 - (r.x + half)).abs() < band.ph / 2.0 && pos.1 >= r.y && pos.1 < r.y + r.h)
+}
+
+/// The slot a press at `pos` lands on, if it is on the band.
+pub(crate) fn band_slot_at(rect: Rect, band: &Band, pos: (f32, f32)) -> Option<Foot> {
+    band_slots(rect, band)
+        .into_iter()
+        .find(|(_, r)| r.contains(pos))
+        .map(|(f, _)| f)
+}
+
+/// The symbols of the pages NOT up stand back to this much (the gear's
+/// band's, and the bar's strip's while the card hangs from it).
+pub(crate) const AWAY: f32 = 0.6;
 /// The pin glyph (fa-thumb-tack, in the Nerd font).
 const GLYPH_PIN: &str = "\u{f08d}";
 
 /// The line a page's title has under the head's buttons.
 pub(super) const TITLE_H: f32 = 16.0;
 
-/// How tall the head is with `page` up: its buttons, and the page's title
-/// under them when it has one.
+/// How tall the head is with `page` up: the band, and the page's title
+/// under it when it has one.
 pub(crate) fn head_h(page: Page) -> f32 {
-    FOOT_H + page.title().map_or(0.0, |_| TITLE_H)
+    BAND_ROW + BAND_AIR + page.title().map_or(0.0, |_| TITLE_H)
 }
 
 /// The part of the card the list has: all of it but the head (`page`: the
@@ -559,23 +537,6 @@ fn shown_word(item: &Item) -> Option<&'static str> {
         return Some("VIDEO");
     }
     item.kind.word()
-}
-
-/// Where the head's buttons are: the two named ones share what the three
-/// round ones, at the right, leave.
-pub(crate) fn foot_buttons(rect: Rect) -> [(Foot, Rect); FEET] {
-    let y = (rect.y + (FOOT_H - FOOT_BUTTON_H) / 2.0 + 2.0).round();
-    let rounds = Foot::ALL.iter().filter(|f| f.round()).count() as f32;
-    let names = Foot::ALL.len() as f32 - rounds;
-    let round_w = rounds * (FOOT_BUTTON_H + GAP);
-    let w = ((rect.w - 2.0 * LIST_PAD - round_w - (names - 1.0) * GAP) / names).round();
-    let mut x = rect.x + LIST_PAD;
-    Foot::ALL.map(|f| {
-        let this = if f.round() { FOOT_BUTTON_H } else { w };
-        let r = Rect::new(x.round(), y, this, FOOT_BUTTON_H);
-        x += this + GAP;
-        (f, r)
-    })
 }
 
 /// The room an open memory's name takes at the top of its list.
@@ -2531,28 +2492,11 @@ pub(crate) fn scene(view: &View) -> (Scene, Vec<Tile>, f32) {
             clip: window,
             ..Default::default()
         };
-        let line = if bright {
-            [0.0, 0.0, 0.0, 0.10]
-        } else {
-            [1.0, 1.0, 1.0, 0.07]
-        };
-        bar.rects.push(RectInst {
-            rect: Rect::new(
-                rect.x + LIST_PAD,
-                rect.y + FOOT_H - 1.0,
-                rect.w - 2.0 * LIST_PAD,
-                1.0,
-            ),
-            radius: 0.0,
-            color: line,
-            glass: 0.0,
-            border: 0.0,
-        });
-        // The page's name, small, centred under the buttons.
+        // The page's name, small, centred under the band.
         if let Some(title) = foot.title.or(foot.page.title()) {
             bar.labels.push(Label {
                 text: title.to_owned(),
-                pos: (rect.x + rect.w / 2.0, rect.y + FOOT_H + 2.0),
+                pos: (rect.x + rect.w / 2.0, rect.y + BAND_ROW + BAND_AIR),
                 max_w: rect.w - 2.0 * LIST_PAD,
                 font_px: NOTE_PX + 0.5,
                 line_px: NOTE_LINE,
@@ -2564,51 +2508,65 @@ pub(crate) fn scene(view: &View) -> (Scene, Vec<Tile>, f32) {
                 color: Some(paint.ink_at(0.5)),
             });
         }
-        for (which, r) in foot_buttons(rect) {
-            let up = which.page() == foot.page;
-            let hot = view.hover == Some(Hover::Foot(which));
-            // (The quiet head, 2026-10-16: a button is its icon alone; the
-            // wash under the pointer; the page that is up says so by its
-            // icon in the accent — the arrow back to the session.)
-            if hot {
+        // THE BAND (see `Band`): the slot opening lit, lighter on any
+        // ground, as it opens (the gear's); each symbol at the readings'
+        // size; the open slot's name after its symbol. The page that is up
+        // has its symbol at full strength, the others step back — as the
+        // gear's band says which page its box shows — and the one under
+        // the pointer comes forward.
+        let band = &foot.band;
+        let s = band.geom.s;
+        let half = band.geom.slot_w() / 2.0;
+        let lit = crate::stats::stats_lit_wash(bright);
+        let (font, line) = (crate::stats::VALUE_PX * s, crate::options::LINE_PX * s);
+        for (i, (which, r)) in band_slots(rect, &band.geom).into_iter().enumerate() {
+            let g = band.g[i].clamp(0.0, 1.0);
+            if g > 0.001 {
                 bar.rects.push(RectInst {
                     rect: r,
-                    radius: if which.round() {
-                        r.h / 2.0
-                    } else {
-                        TILE_RADIUS
-                    },
-                    color: paint.wash(),
+                    radius: r.h / 2.0,
+                    color: [lit[0], lit[1], lit[2], lit[3] * g],
                     glass: 0.0,
                     border: 0.0,
                 });
             }
-            // (The one that is up: an arrow pointing up — back to the session.)
-            let icon = if up { Some(ICON_UP) } else { which.icon() };
-            // (An icon: at the size that makes its drawing as big as the
-            // others', and where that drawing — not its letter's cell — is
-            // in the middle of the button. See `Icon`.)
-            let (px, line) = icon.map_or((TEXT_PX, TEXT_LINE), |i| (i.px(), i.line()));
-            let (dx, dy) = icon.map_or((0.0, 0.0), |i| i.nudge());
+            let up = which.page() == foot.page;
+            let hot = view.hover == Some(Hover::Foot(which));
+            let a = if up || hot { 1.0 } else { lerp(AWAY, 1.0, g) };
+            let (glyph, scale, ink_w) = which.strip_icon();
+            let icon_px = crate::stats::ICON_PX * scale * s;
+            let c = r.x + half;
             bar.labels.push(Label {
-                text: icon.map_or(which.word(), |i| i.glyph).to_owned(),
-                pos: (r.x + r.w / 2.0 + dx, r.y + (r.h - line) / 2.0 + dy),
-                // (Room for the biggest letter: the microphone is narrow, so
-                // its letter is big.)
-                max_w: r.w + 16.0,
-                font_px: px,
-                line_px: line,
+                text: glyph.to_owned(),
+                pos: (c, r.y + (r.h - icon_px * 1.2) / 2.0),
+                max_w: icon_px * 2.0,
+                font_px: icon_px,
+                line_px: icon_px * 1.2,
                 centered: true,
                 dim: false,
                 cache: true,
                 clip: Some(window),
-                family: icon.map(|_| crate::options::NERD),
-                color: Some(if up {
-                    [acc[0], acc[1], acc[2], 1.0]
-                } else {
-                    paint.ink_at(if hot { 0.95 } else { 0.72 })
-                }),
+                family: Some(crate::options::NERD),
+                color: Some(paint.ink_at(a)),
             });
+            if g > 0.001 {
+                bar.labels.push(Label {
+                    text: band.words.get(i).cloned().unwrap_or_else(|| which.strip_name().to_owned()),
+                    pos: (
+                        c + crate::stats::words_off(crate::stats::ICON_PX * ink_w * s, s),
+                        r.y + (r.h - line) / 2.0,
+                    ),
+                    max_w: band.words_w[i] + 1.0,
+                    font_px: font,
+                    line_px: line,
+                    centered: false,
+                    dim: false,
+                    cache: false,
+                    clip: Some(r.intersect(&window)),
+                    family: Some(crate::options::NERD),
+                    color: Some(paint.ink_at(g)),
+                });
+            }
         }
         // (The writing box: in the list's own clip, over the items.)
         let mut well = GridContent {
@@ -3289,7 +3247,7 @@ mod tests {
     }
 
     #[test]
-    fn the_foot_takes_its_height_from_the_list_and_holds_three_buttons() {
+    fn the_head_is_the_strip_and_the_list_starts_under_it() {
         let items: Vec<Item> = (1..=20).map(|n| text(n, "a")).collect();
         let lines: HashMap<u64, Vec<String>> = items
             .iter()
@@ -3308,6 +3266,12 @@ mod tests {
             hover: None,
             foot: foot.then_some(FootView {
                 page: Page::Session,
+                band: BandView {
+                    geom: Band::default(),
+                    g: [0.0; FEET],
+                    words: &[],
+                    words_w: [0.0; FEET],
+                },
                 current: None,
                 bar: BarView {
                     name: Some("Golem new feature"),
@@ -3364,13 +3328,16 @@ mod tests {
         // there is that much more to scroll.
         let low = crate::card::bar::bottom(rect, Page::Session, false, None);
         // (…and its first item starts under the memory's name.)
-        assert_eq!(scroll_foot, scroll_bare + FOOT_H + low.h + NAME_SPACE);
+        let head = BAND_ROW + BAND_AIR;
+        assert_eq!(scroll_foot, scroll_bare + head + low.h + NAME_SPACE);
         assert_eq!(with.grids.len(), bare.grids.len() + 1);
-        // The buttons, in the head, side by side inside the card; the
-        // list starts under them and ends over the input box.
-        let buttons = foot_buttons(rect);
+        // The band, at the card's top: a slot a button in the head's order,
+        // the strip's pitch, tiling it from its left edge after the strip's
+        // air; the list starts under it and ends over the input box.
+        let band = Band::default();
+        let slots = band_slots(rect, &band);
         assert_eq!(
-            buttons.map(|(f, _)| f),
+            slots.map(|(f, _)| f),
             [
                 Foot::Talk,
                 Foot::Emoji,
@@ -3382,29 +3349,28 @@ mod tests {
                 Foot::Memory
             ]
         );
-        // The ones with an icon are round, from the left; Memory, by name,
-        // has the rest of the row at the right.
-        for (_, r) in &buttons[..FEET - 1] {
-            assert_eq!((r.w, r.h), (FOOT_BUTTON_H, FOOT_BUTTON_H));
+        assert_eq!(slots[0].1.x, rect.x + STRIP_PAD);
+        for w in slots.windows(2) {
+            assert_eq!(w[0].1.x + w[0].1.w, w[1].1.x);
+            assert_eq!(w[0].1.w, BAND_ROW + SLOT_AIR);
         }
-        let memory = buttons[FEET - 1].1;
-        assert!(memory.w > 3.0 * FOOT_BUTTON_H);
-        assert!(memory.x + memory.w <= rect.x + rect.w - LIST_PAD + 1.0);
+        for (_, r) in slots {
+            assert!(r.y >= rect.y && r.y + r.h <= rect.y + BAND_ROW);
+            assert!(r.x >= rect.x && r.x + r.w <= rect.x + rect.w);
+        }
+        // A press anywhere on a slot is its; a rest only on its symbol.
+        let (_, emoji) = slots[1];
+        assert_eq!(band_slot_at(rect, &band, (emoji.x + 1.0, emoji.y + 1.0)), Some(Foot::Emoji));
+        let mid = emoji.x + band.slot_w() / 2.0;
+        assert_eq!(band_symbol_at(rect, &band, (mid, emoji.y + 5.0)), Some(1));
+        assert_eq!(band_symbol_at(rect, &band, (emoji.x + 1.0, emoji.y + 5.0)), None);
         let list = list_rect(rect, Some(Page::Session), low.h);
-        assert_eq!(list.y, rect.y + FOOT_H);
-        // A page with a name has it under the buttons: its list starts lower.
-        assert_eq!(
-            list_rect(rect, Some(Page::Pinned), 0.0).y,
-            rect.y + FOOT_H + TITLE_H
-        );
+        assert_eq!(list.y, rect.y + head);
+        // A page with a name has it under the band: its list starts lower.
+        assert_eq!(list_rect(rect, Some(Page::Pinned), 0.0).y, rect.y + head + TITLE_H);
         assert_eq!(Page::Memory.title(), Some("Sessions"));
         // (…and ends over the line of hint at the bottom.)
         assert_eq!(list.y + list.h, rect.y + rect.h - low.h);
-        for (_, r) in buttons {
-            assert!(r.y >= rect.y && r.y + r.h <= rect.y + FOOT_H);
-            assert!(r.x >= rect.x && r.x + r.w <= rect.x + rect.w);
-        }
-        assert!(buttons[0].1.x + buttons[0].1.w <= buttons[1].1.x);
         // No item wears a mark of its own at rest: its buttons (the pencil,
         // the disk, the ×) show under the pointer only.
         let marks = |s: &Scene| {

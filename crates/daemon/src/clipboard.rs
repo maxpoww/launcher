@@ -1744,18 +1744,6 @@ impl App {
     /// it sits exactly under the small pill; as `peek_t` rises its left edge
     /// slides *right* (clearing the small pill plus a bond gap) and it grows to
     /// the preview width — the left-side mirror of the bell, opening rightward.
-    /// The long pill at its full length, whatever it is doing now: where
-    /// the card hangs from (`card_banner`).
-    pub(crate) fn clip_long_rect(&self) -> Rect {
-        let ph = self.options_pill_h();
-        Rect::new(
-            self.options_left_start() + ph + BOND_GAP,
-            self.clip_rect().y,
-            PEEK_W * self.options_scale(),
-            ph,
-        )
-    }
-
     pub(crate) fn clip_geom(&self, left0: f32, y: f32, ph: f32) -> Rect {
         let left = left0 + (ph + BOND_GAP) * self.clip.peek_t;
         let w = lerp(ph, PEEK_W * self.options_scale(), self.clip.peek_t).max(ph);

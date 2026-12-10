@@ -49,6 +49,7 @@ use crate::desktop::DragIcon;
 use crate::hypr::WindowSpot;
 use crate::App;
 
+mod band;
 mod bar;
 pub(crate) mod dictate;
 mod dnd;
@@ -297,13 +298,13 @@ struct Wheel {
 struct Banner {
     x: f32,
     y: f32,
-    /// It stands IN THE BAR'S ROW, where the long pill was — its top at
-    /// the pill's top (Max, 2026-10-12: *"i want the long pill to become
-    /// the card"*, then *"the scroll does not hide the old content of the
-    /// long pill"*): the bar draws no long pill then and gives that stretch
-    /// of its row to the card (`sync_options_input`). Not so when the bar
-    /// is painted (a maximized window's): it would cover the card's top —
-    /// there the card hangs from the bar's foot.
+    /// The bar GIVES IT ITS ROW: the card stands in the bar's row, where
+    /// the strip was — its band on the strip's symbols (Max, 2026-10-12:
+    /// *"i want the long pill to become the card"*; 2026-12-09, the strip
+    /// as its head) — and the bar draws nothing in that stretch and gives
+    /// it the pointer there (`sync_options_input`). Not so when the bar is
+    /// painted (a maximized window's): the card stands in the same place,
+    /// under the bar, and the bar's own strip, over its band, is its head.
     in_bar: bool,
     was_on: bool,
     /// It is rolling up to go away: it keeps its place under the bar till
@@ -571,6 +572,8 @@ const SESSION_FILE: &str = "waverunner-card.json";
 pub(crate) struct Card {
     /// THE STRIP the bar's card pill brings out (`strip.rs`).
     strip: strip::Strip,
+    /// The head: the strip's band (`band.rs`).
+    band: band::BandState,
     pub items: Vec<Item>,
     next_id: u64,
     loaded: bool,
@@ -1292,10 +1295,7 @@ impl Card {
         }
         let list = list_rect(rect, Some(self.page), low.h);
         if pos.1 < list.y {
-            return foot_buttons(rect)
-                .into_iter()
-                .find(|(_, r)| r.contains(pos))
-                .map(|(f, _)| Hover::Foot(f));
+            return band_slot_at(rect, &self.band.geom, pos).map(Hover::Foot);
         }
         if pos.1 >= list.y + list.h {
             return None;
@@ -3827,6 +3827,12 @@ impl App {
     /// the one already up (if the window has one).
     fn card_foot(&mut self, which: Foot) {
         self.card_load();
+        // (Hung from the bar the band is the strip's place, and the strip's
+        // rule holds there: the page already up puts the card back.)
+        if self.card_banner_open() && which.page() == self.card.page && self.card.picking.is_none() {
+            self.card_banner(false);
+            return;
+        }
         // (The arrow, while a session is being chosen: back, nothing kept.)
         if self.card.picking.is_some() && which.page() == self.card.page {
             self.card_picked(None);
@@ -4434,15 +4440,21 @@ impl App {
         }
         // (No window here: it is the desktop's card that comes out.)
         let addr = self.card_focused().filter(|a| valid_addr(a)).unwrap_or_else(|| DESK.to_owned());
-        // THE LONG PILL BECOMES THE CARD: the card stands where the long
-        // pill was — its top left corner the pill's — at the size it has on
-        // a window, and unrolls down from there.
-        let pill = self.clip_long_rect();
+        // THE STRIP BECOMES THE CARD (Max, 2026-12-09: the card's head is
+        // the strip): the card stands where the strip stands out — its band
+        // on the strip's symbols, its left edge the strip's — at the size it
+        // has on a window, and unrolls down from there, as the gear's box
+        // grows from its strip. (It stood where the long pill was: 2026-10-12,
+        // *"i want the long pill to become the card"*.) Under a painted bar
+        // the bar's own strip stands over the band, in the same place.
+        let ph = self.options_pill_h();
+        let x = self.options_left_start() + ph + crate::stats::READING_GAP * self.options_scale();
+        let y = crate::options::PILL_MARGIN_Y + (ph - BAND_ROW) / 2.0;
         let in_bar = self.options_bar_matched.is_none();
         let was_on = self.card.host.as_deref() == Some(addr.as_str()) && self.card_present();
         self.card.banner = Some(Banner {
-            x: pill.x,
-            y: if in_bar { pill.y } else { self.options_bar_h() },
+            x,
+            y,
             in_bar,
             was_on,
             closing: false,
@@ -4458,6 +4470,13 @@ impl App {
             self.card.leaving = false;
             self.card_summon(&addr);
         }
+        // (Again now that the card is the window's: the bar gives it its
+        // stretch of the row only once it has a host — before, the hand
+        // that brought it out stayed the bar's over the card's band until
+        // something else made the bar look again, and the band's symbol
+        // under it never knew it was rested on: found in the rig,
+        // 2026-12-09.)
+        self.sync_options_input();
         info!("card: out under the bar for {addr}");
     }
 
@@ -4685,6 +4704,9 @@ impl App {
         self.card.away_since = None;
         self.card.waits = [None; WAITS];
         self.card.wheel = Wheel::default();
+        // (The band comes with every slot shut: no name left open from the
+        // last visit.)
+        self.card_band_shut();
         self.card_last_frame = None;
         self.sync_card();
     }
@@ -4703,9 +4725,17 @@ impl App {
     fn card_let_go(&mut self) {
         // (The long pill it hung from has its own ground again: the bar is
         // drawn afresh once the card is gone.)
+        // (A hand that put it back from its band stands where the strip is:
+        // the bar is told where it is — no move would tell it, the hand is
+        // still — and the strip stays under it, as the gear's under the
+        // hand that shut its box.)
+        let on_band = self.card.ptr.filter(|_| self.card.banner.is_some() && self.card_hand_on_band());
         let hung = self.card.banner.take().is_some();
         if hung {
             self.update_card_strip_reveal();
+        }
+        if let Some(at) = on_band.filter(|_| !self.options_hidden) {
+            self.card_strip_tell_hand(at);
         }
         self.card_keys(false);
         self.card_drop_keys();
@@ -5016,6 +5046,8 @@ impl App {
         if !self.card_ensure_renderer() {
             return;
         }
+        // (The head's band, with the bar's measures as they are now.)
+        self.card_band_lay_out();
         let now = std::time::Instant::now();
         let dt = self
             .card_last_frame
@@ -5465,6 +5497,12 @@ impl App {
             },
             foot: Some(FootView {
                 page: self.card.page,
+                band: BandView {
+                    geom: self.card.band.geom,
+                    g: self.card.band.g,
+                    words: &self.card.band.words,
+                    words_w: self.card.band.words_w,
+                },
                 current: self
                     .card
                     .host
@@ -5681,6 +5719,7 @@ impl App {
                 // ours starts: the pointer is its from then on.)
                 self.pointer_surface = crate::options::PointerSurface::Dock;
                 self.card.ptr = None;
+                self.update_card_band_symbol();
                 self.card_banner_check();
                 self.card_keys(false);
                 // The keys go with the pointer — unless something is being
@@ -6201,6 +6240,7 @@ impl App {
         } else {
             self.card_cursor();
         }
+        self.update_card_band_symbol();
     }
 
     /// The card's window was taken in hand — a move or a resize began (the
@@ -6765,22 +6805,6 @@ impl App {
                 }
                 _ => self.card_pill_words(),
             },
-            // `icons <factor> <dx> <dy>` · `icons` (as they are): see
-            // `view::ICON_TRY`.
-            "icons" => {
-                let n: Vec<f32> = rest
-                    .split_whitespace()
-                    .filter_map(|x| x.parse().ok())
-                    .collect();
-                if let Ok(mut t) = view::ICON_TRY.lock() {
-                    *t = match n[..] {
-                        [factor, dx, dy] => Some((factor, dx, dy)),
-                        _ => None,
-                    };
-                }
-                self.request_card_draw();
-                String::new()
-            }
             "lifted" => {
                 // A title bar taken in hand: the one way every hand lifts a
                 // window (`nub_drag.rs::window_lifted`).

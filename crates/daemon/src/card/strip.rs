@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use calloop::timer::{TimeoutAction, Timer};
 
-use super::view::{Foot, Page, FEET};
+use super::view::{Foot, Page, AWAY, FEET};
 use crate::animation::{ease_toward, lerp, settle_t, LEAVE_HOLD, MORPH_RATE};
 use crate::content::{Label, Rect, RectInst, Scene};
 use crate::options::{push_neumorph, PillId, LINE_PX, NERD, PILL_MARGIN_Y, SCROLL_DEADZONE};
@@ -45,9 +45,6 @@ const GUESS_WORDS: f32 = 80.0;
 /// card's long pill showed it in 380 px; the bar's type is monospaced).
 const STATUS_CHARS: usize = 40;
 
-/// While the card hangs from the bar, the symbols of the pages NOT showing
-/// stand back to this much (the gear's band does the same with its readings).
-const AWAY: f32 = 0.6;
 
 /// The strip's state on the loop: the gear's `StatsState`, without a box —
 /// the card is its box.
@@ -80,6 +77,9 @@ pub(crate) struct Strip {
     /// …and how wide that is.
     words_w: [f32; FEET],
     measured: bool,
+    /// The bar was TOLD the hand is on the strip (the card went from under
+    /// a still hand: `card_let_go`), and has not heard it since.
+    told: Option<Instant>,
 }
 
 impl App {
@@ -222,7 +222,14 @@ impl App {
         // in the bar's row, it is simply shut (it would have shown whole for
         // the hold's length, then slid in: found in review, 2026-12-09).
         if by_card && !held && !hand && self.card.strip.reveal {
-            if self.card.strip.hid {
+            // …unless the hand that put it back stands on the card's band —
+            // the strip's own place: the strip is there under it when the
+            // card has rolled up, and stays for as long as the hand does
+            // (the gear's strip under the hand that shut its box). It waits
+            // the hold for the bar to hear of the hand again.
+            if self.card.strip.hid && self.card_hand_on_band() {
+                self.schedule_card_strip_collapse(LEAVE_HOLD);
+            } else if self.card.strip.hid {
                 self.card_strip_shut_now();
             } else {
                 self.schedule_card_strip_collapse(Duration::ZERO);
@@ -282,6 +289,53 @@ impl App {
             });
         }
         self.schedule_card_strip_frame();
+    }
+
+    /// The card went from under a still hand on its band: the bar is told
+    /// the hand is there, on the strip. If the bar does not hear the hand
+    /// itself within the hold — it went from the card straight down into a
+    /// window, never crossing the bar — the hand is taken off the bar, or
+    /// the strip would stay out for a hand that is not there.
+    pub(crate) fn card_strip_tell_hand(&mut self, at: (f32, f32)) {
+        let now = Instant::now();
+        self.card.strip.told = Some(now);
+        self.options_ptr = Some(at);
+        self.options_update_hover();
+        self.card_strip_ask_hand(now);
+    }
+
+    /// Every hold while the bar has heard nothing: where the hand REALLY is
+    /// (the compositor's cursor — a hand kept perfectly still sends nothing
+    /// to anyone, and the strip went from under it half a second after the
+    /// card: found in the rig, 2026-12-09). On the bar it is told again;
+    /// off it, it is taken off.
+    fn card_strip_ask_hand(&mut self, told: Instant) {
+        let _ = self.loop_handle.insert_source(Timer::from_duration(LEAVE_HOLD), move |_, _, app: &mut App| {
+            if app.card.strip.told != Some(told) {
+                return TimeoutAction::Drop;
+            }
+            match crate::hypr::cursor_on_monitor().filter(|(_, y)| *y >= 0.0 && *y < app.options_bar_h()) {
+                Some(at) => {
+                    if app.options_ptr != Some(at) {
+                        app.options_ptr = Some(at);
+                        app.options_update_hover();
+                    }
+                    app.card_strip_ask_hand(told);
+                }
+                None => {
+                    app.card.strip.told = None;
+                    app.options_ptr = None;
+                    app.options_update_hover();
+                }
+            }
+            TimeoutAction::Drop
+        });
+    }
+
+    /// The bar heard the pointer itself (it came onto the bar, or moved on
+    /// it): whatever it was told is past.
+    pub(crate) fn card_strip_heard_hand(&mut self) {
+        self.card.strip.told = None;
     }
 
     /// Shut with no motion (it was out of sight).

@@ -5796,6 +5796,7 @@ impl App {
                 self.enter_serial = serial;
                 self.cursor_now = None;
                 self.options_ptr = Some((surface_x as f32, surface_y as f32));
+                self.card_strip_heard_hand();
                 // On the bar: Ctrl +/− zoom it (`zoom.rs`).
                 self.bar_zoom_keys(true);
                 self.options_on_motion(surface_y as f32);
@@ -5806,6 +5807,7 @@ impl App {
                 ..
             } => {
                 self.options_ptr = Some((surface_x as f32, surface_y as f32));
+                self.card_strip_heard_hand();
                 self.options_on_motion(surface_y as f32);
                 // A level of the quick settings in the hand follows it.
                 self.quick_motion();

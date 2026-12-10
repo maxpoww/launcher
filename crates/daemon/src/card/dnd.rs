@@ -389,12 +389,10 @@ impl App {
         // 2026-10-10): so a thing can go from any page to any other.
         if self.card.dnd_over {
             let pos = self.card.inside((x, y));
-            let foot = self.card.vrect().and_then(|rect| {
-                super::view::foot_buttons(rect)
-                    .into_iter()
-                    .find(|(_, r)| r.contains(pos))
-                    .map(|(f, _)| f)
-            });
+            let foot = self
+                .card
+                .vrect()
+                .and_then(|rect| super::view::band_slot_at(rect, &self.card.band.geom, pos));
             if foot != self.card.dnd_foot.map(|d| d.0) {
                 let since = std::time::Instant::now();
                 self.card.dnd_foot = foot.map(|f| (f, since));
