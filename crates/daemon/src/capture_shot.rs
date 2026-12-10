@@ -94,9 +94,9 @@ use std::time::{Duration, Instant, SystemTime};
 use tracing::{info, warn};
 
 use crate::capture::{Area, Screen, Stacked};
-use crate::content::{IconInst, Label, Rect, RectInst, Scene};
+use crate::content::{IconInst, Rect, Scene};
 use crate::i18n::{fill, tr};
-use crate::options::{PillId, FONT_PX, LINE_PX, NERD, PILL_PAD_X};
+use crate::options::PillId;
 use crate::record::Aim;
 use crate::App;
 
@@ -120,10 +120,6 @@ const HANG_PAD: f32 = 6.0;
 const HANG_CORNER: f32 = crate::tokens::RADIUS_CONTROL;
 /// The sign's frames while the key is held (ms).
 const SIGN_FRAME: u64 = 33;
-/// fa-camera, where a preview's picture is not there yet; fa-video-camera,
-/// the hold's sign.
-const GLYPH_SHOT: &str = "\u{f030}";
-const GLYPH_FILM: &str = "\u{f03d}";
 
 /// What a press of the key asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -937,12 +933,9 @@ impl App {
     /// pill's last stretch) throws the shot away, the rest opens the editor.
     pub(crate) fn capture_preview_clicked(&mut self) {
         // (The × is on the pill's row only: the picture hanging under it is
-        // the pill's, all of it.)
-        let (r, ph) = (self.clip_rect(), self.options_pill_h());
-        let on_close = self
-            .options_ptr
-            .is_some_and(|(x, y)| x >= r.x + r.w - ph * 1.2 && y <= r.y + ph);
-        if on_close {
+        // the pill's, all of it. The pill is the card's, grown into the
+        // preview: `card/moments.rs`.)
+        if self.card_moment_on_close() {
             self.capture_preview_close();
         } else {
             self.capture_edit();
@@ -974,7 +967,7 @@ impl App {
         self.capture_tool.shots.hover_forced
             || matches!(
                 self.options_hover,
-                Some(PillId::Clipboard | PillId::ClipboardBox)
+                Some(PillId::Clipboard | PillId::ClipboardBox | PillId::CardMoment)
             )
     }
 
@@ -1183,162 +1176,74 @@ impl App {
         }
     }
 
-    /// THE CARD'S LONG PILL as the capture's (`push_clip_pill` asks first):
-    /// the preview — its small picture, `Screenshot`, a × — or the held
-    /// key's sign, filling. False: it is the card's own.
-    pub(crate) fn push_capture_long(
-        &self,
-        scene: &mut Scene,
-        rect: Rect,
-        ink: [f32; 4],
-        a: f32,
-    ) -> bool {
+    /// How far the held key's sign is (`None`: no sign), for the card's pill
+    /// (`card/moments.rs`): it fills toward the recording.
+    pub(crate) fn capture_hold_sign(&self) -> Option<f32> {
+        self.capture_tool.shots.press.sign(Instant::now())
+    }
+
+    /// Whether a shot is on its way to being a screenshot (its picture,
+    /// on the clipboard a moment later, is its preview's to say).
+    pub(crate) fn capture_shot_pending(&self) -> bool {
+        self.capture_tool.shots.pending.is_some()
+    }
+
+    /// The preview's small picture's layer in the bar's icon array, once it
+    /// is in.
+    pub(crate) fn capture_preview_thumb(&self) -> Option<u32> {
+        let p = self.capture_tool.shots.preview.as_ref()?;
+        self.clip_thumb_of(&p.kept.thumb.to_string_lossy())
+    }
+
+    /// How wide and how much deeper than its row the card's pill is for
+    /// the picture hanging now (its box: the picture and its air).
+    pub(crate) fn capture_hang_box(&self) -> (f32, f32) {
+        let hang = self.capture_hang_t().clamp(0.0, 1.0);
+        let Some((pw, _)) = self.capture_hang_size() else {
+            return (0.0, 0.0);
+        };
+        let s = self.options_scale();
+        (hang * (pw + 2.0 * HANG_PAD * s), self.capture_hang_extra())
+    }
+
+    /// THE PICTURE hanging under the preview, in `body` (the card's pill
+    /// grown down into its box, its row `row_h` tall), uncovered as the box
+    /// grows: the bar renderer's one big picture.
+    pub(crate) fn push_capture_hang(&self, scene: &mut Scene, body: Rect, row_h: f32, a: f32) {
         let shots = &self.capture_tool.shots;
-        let sign = shots.press.sign(Instant::now());
-        if shots.preview.is_none() && sign.is_none() {
-            return false;
-        }
-        if a <= 0.01 {
-            return true;
+        let hang = shots.hang_t.clamp(0.0, 1.0);
+        let Some((pw, pic_h)) = self.capture_hang_size() else {
+            return;
+        };
+        if hang <= 0.01 || !shots.hang_in {
+            return;
         }
         let s = self.options_scale();
-        // (The pill's own row: under it, the picture that hangs on hover.)
-        let ph = self.options_pill_h().min(rect.h);
-        let hang = shots.hang_t.clamp(0.0, 1.0);
-        if let (Some((pw, pic_h)), true) = (self.capture_hang_size(), hang > 0.01 && shots.hang_in)
-        {
-            let at = Rect::new(
-                (rect.x + (rect.w - pw) / 2.0).round(),
-                (rect.y + ph + HANG_PAD * s).round(),
-                pw,
-                pic_h,
-            );
-            // (Cut by the box as it grows: the picture is uncovered, not moved.)
-            scene.video = Some((
-                scene.grids.len(),
-                IconInst {
-                    rect: at,
-                    layer: 0,
-                    tint: [at.x, at.y, at.x + at.w, at.y + at.h],
-                    ring: -1.6,
-                    plate: [
-                        HANG_CORNER * s,
-                        a * ((hang - 0.2) / 0.6).clamp(0.0, 1.0),
-                        0.0,
-                        0.0,
-                    ],
-                },
-            ));
-            scene.grids.push(crate::content::GridContent {
-                clip: rect,
-                ..Default::default()
-            });
-        }
-        let ty = rect.y + (ph - LINE_PX * s) / 2.0;
-        let word = |text: &str,
-                    x: f32,
-                    max_w: f32,
-                    family: Option<&'static str>,
-                    k: f32,
-                    centered: bool| Label {
-            text: text.to_owned(),
-            pos: (x, ty),
-            max_w,
-            font_px: FONT_PX * s,
-            line_px: LINE_PX * s,
-            centered,
-            dim: false,
-            cache: true,
-            family,
-            color: Some([ink[0], ink[1], ink[2], ink[3] * a * k]),
-            clip: Some(rect),
-        };
-        let lead = Rect::new(rect.x + PILL_PAD_X * s * 0.6, rect.y, ph, ph);
-        let tx = lead.x + lead.w + PILL_PAD_X * s * 0.5;
-        // THE HELD KEY: the pill fills as the task pill does, and says what
-        // comes when it is full.
-        if let Some(fill) = sign {
-            let cap = ph / 2.0;
-            let fw = (rect.w * fill).max(2.0 * cap).min(rect.w);
-            scene.rects.push(RectInst {
-                rect: Rect::new(rect.x, rect.y, fw, ph),
-                radius: cap,
-                color: [ink[0], ink[1], ink[2], 0.14 * a],
-                glass: 0.0,
-                border: 0.0,
-            });
-            scene.labels.push(word(
-                GLYPH_FILM,
-                lead.x + lead.w / 2.0,
-                lead.w + 4.0,
-                Some(NERD),
-                1.0,
-                true,
-            ));
-            scene.labels.push(word(
-                tr("Keep holding to record the screen"),
-                tx,
-                (rect.x + rect.w - PILL_PAD_X * s - tx).max(0.0),
-                None,
-                1.0,
-                false,
-            ));
-            return true;
-        }
-        let Some(p) = shots.preview.as_ref() else {
-            return true;
-        };
-        // THE PREVIEW: the shot small (the camera until its picture is in),
-        // its word, and a × at the pill's end.
-        match self.clip_thumb_of(&p.kept.thumb.to_string_lossy()) {
-            Some(layer) => {
-                let side = ph - 4.0 * s;
-                let tile = Rect::new(
-                    lead.x + (lead.w - side) / 2.0,
-                    rect.y + (ph - side) / 2.0,
-                    side,
-                    side,
-                );
-                scene.icons.push(IconInst {
-                    rect: tile,
-                    layer,
-                    tint: [0.0; 4],
-                    ring: -1.0,
-                    plate: crate::content::NO_PLATE,
-                });
-                scene.icon_fade.push(a);
-            }
-            None => scene.labels.push(word(
-                GLYPH_SHOT,
-                lead.x + lead.w / 2.0,
-                lead.w + 4.0,
-                Some(NERD),
-                1.0,
-                true,
-            )),
-        }
-        let close = Rect::new(rect.x + rect.w - ph, rect.y, ph, ph);
-        scene.labels.push(word(
-            tr("Screenshot"),
-            tx,
-            (close.x - tx).max(0.0),
-            None,
-            1.0,
-            false,
+        let at = Rect::new(
+            (body.x + (body.w - pw) / 2.0).round(),
+            (body.y + row_h + HANG_PAD * s).round(),
+            pw,
+            pic_h,
+        );
+        scene.video = Some((
+            scene.grids.len(),
+            IconInst {
+                rect: at,
+                layer: 0,
+                tint: [at.x, at.y, at.x + at.w, at.y + at.h],
+                ring: -1.6,
+                plate: [
+                    HANG_CORNER * s,
+                    a * ((hang - 0.2) / 0.6).clamp(0.0, 1.0),
+                    0.0,
+                    0.0,
+                ],
+            },
         ));
-        let over_close = self.options_hover == Some(PillId::ClipboardBox)
-            && self
-                .options_ptr
-                .is_some_and(|(x, y)| x >= rect.x + rect.w - ph * 1.2 && y <= rect.y + ph);
-        scene.labels.push(word(
-            "×",
-            close.x + close.w / 2.0,
-            close.w + 4.0,
-            None,
-            if over_close { 1.0 } else { 0.55 },
-            true,
-        ));
-        true
+        scene.grids.push(crate::content::GridContent {
+            clip: body,
+            ..Default::default()
+        });
     }
 }
 

@@ -218,10 +218,6 @@ pub(crate) enum ClipHit {
 }
 /// Grace before the preview collapses once the pointer leaves — enough to cross
 /// a small gap, snappy otherwise. Matches the bell's `LEAVE_HOLD`.
-/// A fresh clip beats the small pill for this long — one slow heartbeat (swell +
-/// settle), the same single-period pulse as the bell's muted-arrival blink.
-const BEAT_DURATION: Duration = Duration::from_millis(500);
-const BEAT_PERIOD: Duration = Duration::from_millis(500);
 /// Gap between the copy-link pill and the small clipboard pill.
 pub(crate) const LINK_GAP: f32 = 6.0;
 
@@ -1163,8 +1159,6 @@ pub(crate) struct ClipState {
     last: Option<Instant>,
     frame_pending: bool,
     hold_deadline: Option<Instant>,
-    /// When the fresh-clip beat on the small pill ends (`None` = not beating).
-    blink_until: Option<Instant>,
     // ---- copy-link affordance ----
     /// The focused window is a browser (has a copyable page URL), so the
     /// "copy link" pill should be out. Set from `refresh_options_content`.
@@ -1369,7 +1363,6 @@ impl ClipState {
             last: None,
             frame_pending: false,
             hold_deadline: None,
-            blink_until: None,
             link_available: false,
             link_t: 0.0,
             expanded: false,
@@ -1495,20 +1488,6 @@ pub(crate) fn contains_ci(hay: &str, needle: &str) -> bool {
     false
 }
 
-/// The card's pill while it shows a dictation: the microphone, and the ring
-/// that turns round the pill while what was said is written out — how many
-/// turns a second, and how much of the circle it is (radians).
-const GLYPH_MIC: &str = "\u{f036c}"; // md-microphone
-const RING_TURNS: f32 = 1.1;
-/// …and its breathing while it listens: one breath in this many seconds, as
-/// far as this much of the starting beat's swell.
-const BREATH_PERIOD: f32 = 1.8;
-const BREATH_DEPTH: f32 = 0.6;
-/// Between which two points of a swell (0 at rest, 1 the starting beat's
-/// top) the microphone turns to its other colour.
-const MIC_TURN: (f32, f32) = (0.2, 0.36);
-const RING_ARC: f32 = std::f32::consts::PI * 1.1;
-
 impl App {
     /// A clipboard change arrived from the worker: fold it into the history
     /// (newest first, de-duplicated) and persist.
@@ -1589,9 +1568,10 @@ impl App {
                 if let Some((id, url)) = fresh_link {
                     self.request_clip_unfurl(id, &url);
                 }
-                // A fresh clip landed: beat the small pill (mirrors the bell's
-                // muted-arrival blink) as a silent "captured" cue.
-                self.trigger_clip_beat();
+                // A fresh clip landed: the card's pill says what (it beat).
+                if let Some((preview, image)) = self.clip.history.first().map(|e| (e.preview.clone(), e.kind == ClipKind::Image)) {
+                    self.card_moment_copied(&preview, image);
+                }
             }
         }
     }
@@ -1754,9 +1734,7 @@ impl App {
         } else {
             self.clip_full_h()
         };
-        // (…or, a screenshot's preview under the pointer, into the box that
-        // holds the shot bigger: `capture_shot.rs`.)
-        let h = lerp(ph, full, self.clip.expand_t) + self.capture_hang_extra();
+        let h = lerp(ph, full, self.clip.expand_t);
         Rect::new(left, y, w, h)
     }
 
@@ -2056,11 +2034,7 @@ impl App {
         if peek < 0.001 && e < 0.001 {
             return;
         }
-        // (A SCREENSHOT'S PREVIEW grown down for its bigger picture is the
-        // same box: its corner and its fill come with `hang` as with `e`.)
-        let hang = self.capture_hang_t().clamp(0.0, 1.0);
-        let solid = solid.max(1.0 - (1.0 - hang).powi(3));
-        let radius = lerp(ph / 2.0, self.box_radius(), e.max(hang));
+        let radius = lerp(ph / 2.0, self.box_radius(), e);
         // (THE LONG PILL HAS BECOME THE CARD: the card stands in its place,
         // in the bar's row, and nothing of the pill is drawn — Max,
         // 2026-10-12.)
@@ -2099,12 +2073,6 @@ impl App {
         // LIGHTER (Max, 2026-08-31) — one clear direction, no row tinting.
         let hover_ink = crate::options::hover_ink_for(ink);
         let dim_ink = self.dim_ink(ink);
-        // (A SCREENSHOT'S PREVIEW, or the held Print key's sign: the long
-        // pill is theirs while they are out — `capture_shot.rs`.)
-        if e < 0.001 && self.push_capture_long(scene, rect, ink, ((peek - 0.35) / 0.5).clamp(0.0, 1.0)) {
-            return;
-        }
-
         // Collapsed preview of the newest clip, fading out as the box solidifies
         // (complementary to the list fading in, so they cross-fade cleanly).
         let pa = ((peek - 0.35) / 0.5).clamp(0.0, 1.0) * (1.0 - solid);
@@ -4498,19 +4466,14 @@ impl App {
         self.clip_thumb_layer(hash_bytes(path.as_bytes()))
     }
 
-    /// The long pill out of the card's pill, or back into it, with no hand
-    /// on it (the screenshot's preview and the held Print key's sign);
-    /// `now`: back at once, no easing (a picture is about to be taken).
+    /// The card's pill turned into a screenshot's preview or the held Print
+    /// key's sign, or back (`card/moments.rs`); `now`: back at once, no
+    /// easing (a picture is about to be taken).
     pub(crate) fn clip_long_show(&mut self, out: bool, now: bool) {
-        self.clip.hold_deadline = None;
-        // (A hand on the card's pill no longer holds it out: the hand brings
-        // the card's strip — `card/strip.rs` —, which takes over as it goes.)
-        self.clip.peek_reveal = out;
-        if now && !out {
-            self.clip.peek_t = 0.0;
-        }
-        self.clip.last = None;
-        self.schedule_clip_frame();
+        // (THE CARD'S PILL ITSELF says them now, grown as the gear's does for
+        // its moments — `card/moments.rs`, Max 2026-12-10: the long pill no
+        // longer comes out for them.)
+        self.card_moments_changed(now && !out);
         self.update_card_strip_reveal();
     }
 
@@ -4611,25 +4574,12 @@ impl App {
         }
     }
 
-    /// Draw the small fixed clipboard-glyph pill (the left-edge anchor the box
-    /// slides out from behind). Mirrors the bell (`push_notif_mute`): a fresh
-    /// clip beats it — the whole pill pulses like a hover (grow + wash), swelling
-    /// and settling over one heartbeat; a real hover pins it fully lifted.
+    /// Draw the card's round pill (the left-edge anchor its strip slides
+    /// out from behind): its symbol, lifted under the hand. What happens to
+    /// it — a copy, a screenshot, a dictation, a recording — it says grown,
+    /// as the gear's moments (`card/moments.rs` draws it then).
     pub(crate) fn push_clip_glyph(&self, scene: &mut Scene, rect: Rect) {
-        let hovered = self.options_hover == Some(PillId::Clipboard);
-        let beat = self.clip_blink().unwrap_or(0.0);
-        // While it LISTENS it breathes: the same swell as the beat it began
-        // with, slower and not as far, for as long as the key is down (Max,
-        // 2026-10-12: "the beating, make it breathe during the recording").
-        let breath = match self.card_dictate_show() {
-            Some(crate::card::dictate::Show::Listening(since)) => {
-                let along = since.elapsed().as_secs_f32() / BREATH_PERIOD;
-                BREATH_DEPTH * (0.5 - 0.5 * (along * std::f32::consts::TAU).cos())
-            }
-            _ => 0.0,
-        };
-        let beat = beat.max(breath);
-        let lift = if hovered { 1.0 } else { beat };
+        let lift = if self.options_hover == Some(PillId::Clipboard) { 1.0 } else { 0.0 };
         let grown = hover_grow(rect);
         let rect = Rect::new(
             lerp(rect.x, grown.x, lift),
@@ -4640,18 +4590,7 @@ impl App {
         let bright = self.options_bar_is_bright();
         let radius = rect.h / 2.0; // stadium with w == h ⇒ circle
         push_neumorph(scene, rect, radius, bright, 1.0);
-        // Same gentle beat colour as the bell's muted landing: on a dark bar the
-        // peak flashes toward white, on a light bar toward the adaptive hover
-        // wash; a real hover just settles at the normal hover wash.
-        let hover = self.options_hover_wash();
-        let peak = if hovered {
-            hover
-        } else if bright {
-            [hover[0], hover[1], hover[2], 0.55]
-        } else {
-            [1.0, 1.0, 1.0, 0.5]
-        };
-        let base = lerp4(self.options_rest_wash(), peak, lift);
+        let base = lerp4(self.options_rest_wash(), self.options_hover_wash(), lift);
         scene.rects.push(RectInst {
             rect,
             radius,
@@ -4659,167 +4598,40 @@ impl App {
             glass: 0.0,
             border: 0.0,
         });
-
-        let ink = self.options_text_color();
         let s = self.options_scale();
-        // (Its symbol stands in the pill's left end, which is all of the
-        // pill at rest: the pill grows to the right of it for a dictation.)
-        let cx = rect.x + rect.h / 2.0;
-        let ty = rect.y + (rect.h - LINE_PX * s) / 2.0;
-        // A DICTATION (`card/dictate.rs`): the pill itself is what shows it,
-        // round as it is. LISTENING: a microphone where its symbol was.
-        // WRITING: the microphone still, and half a ring turning round the
-        // pill's rim — its head solid, fading away behind it. Gone wrong:
-        // the pill grows for the words. (It showed the seconds, and "Esc"
-        // beside three dots; Max, 2026-10-12: *"we don't need the seconds,
-        // leave only the mic, and when I let go I want one of those semi
-        // rings spinning around the pill"*.)
-        use crate::card::dictate::Show;
-        let color = Some(ink);
-        let glyph = match self.card_dictate_show() {
-            Some(Show::Listening(_)) => Some(GLYPH_MIC),
-            Some(Show::Writing(since, _)) => {
-                // (The renderer draws rounded boxes, not arcs: the ring is
-                // dots set closer than they are wide.)
-                let thick = 2.6 * s;
-                let r = rect.h / 2.0 - thick / 2.0 - 0.5;
-                let (mx, my) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-                let head = since.elapsed().as_secs_f32() * RING_TURNS * std::f32::consts::TAU;
-                let n = ((RING_ARC * r) / (thick * 0.4)).ceil().max(8.0) as usize;
-                for i in 0..n {
-                    let back = i as f32 / (n - 1) as f32;
-                    let a = head - back * RING_ARC;
-                    let (x, y) = (mx + r * a.cos(), my + r * a.sin());
-                    scene.rects.push(RectInst {
-                        rect: Rect::new(x - thick / 2.0, y - thick / 2.0, thick, thick),
-                        radius: thick / 2.0,
-                        color: [ink[0], ink[1], ink[2], ink[3] * (1.0 - back).powf(1.5) * 0.9],
-                        glass: 0.0,
-                        border: 0.0,
-                    });
-                }
-                Some(GLYPH_MIC)
-            }
-            Some(Show::Said(why, _)) => {
-                scene.labels.push(Label {
-                    text: (*why).to_owned(),
-                    pos: (rect.x + rect.h, ty),
-                    // (Shaped whole, cut by the pill: shaped to the pill
-                    // while it grows, the first few letters were all that
-                    // was ever kept of it.)
-                    max_w: 4096.0,
-                    font_px: FONT_PX * s,
-                    line_px: LINE_PX * s,
-                    centered: false,
-                    dim: false,
-                    cache: true,
-                    family: None,
-                    color,
-                    clip: Some(rect),
-                });
-                Some(crate::options::GLYPH_CARD)
-            }
-            None => Some(crate::options::GLYPH_CARD),
-        };
-        if let Some(glyph) = glyph {
-            // (The microphone is the bar's ink — white on a dark bar — and
-            // turns to its opposite as the pill swells bright under it, and
-            // back: black on the bright of each breath. It was amber, then
-            // the traffic lights' green; Max, 2026-10-12: "make the mic
-            // black and white (changes with the breathing)".)
-            let color = if glyph == GLYPH_MIC {
-                let dark = ink[0] + ink[1] + ink[2] < 1.5;
-                let other = if dark { 1.0 } else { 0.0 };
-                // (Quickly, about the middle of the swell: turning all the
-                // way along it, it was the pill's own grey for half of every
-                // breath and could not be seen.)
-                let k = ((beat - MIC_TURN.0) / (MIC_TURN.1 - MIC_TURN.0)).clamp(0.0, 1.0);
-                let k = k * k * (3.0 - 2.0 * k);
-                Some([lerp(ink[0], other, k), lerp(ink[1], other, k), lerp(ink[2], other, k), ink[3]])
-            } else {
-                color
-            };
-            scene.labels.push(Label {
-                text: glyph.to_owned(),
-                pos: (cx, ty),
-                max_w: rect.h + 4.0,
-                font_px: FONT_PX * s,
-                line_px: LINE_PX * s,
-                centered: true,
-                dim: false,
-                cache: true,
-                family: Some(NERD),
-                color,
-                clip: Some(rect),
-            });
-        }
-    }
-
-    /// How much WIDER than a round pill the card's pill is to be for what
-    /// it shows of a dictation, once it has grown to it (px).
-    pub(crate) fn clip_dictate_extra(&self, show: Option<&crate::card::dictate::Show>) -> f32 {
-        use crate::card::dictate::Show;
-        let s = self.options_scale();
-        match show {
-            // (Listening and writing it is as round as ever.)
-            None | Some(Show::Listening(_) | Show::Writing(..)) => 0.0,
-            Some(Show::Said(why, _)) => why.chars().count() as f32 * FONT_PX * s * 0.56 + PILL_PAD_X * s,
-        }
-    }
-
-    /// Start a fresh-clip beat on the small pill and drive the frame loop.
-    pub(crate) fn trigger_clip_beat(&mut self) {
-        self.clip.blink_until = Some(Instant::now() + BEAT_DURATION);
-        self.clip.last = None;
-        self.schedule_clip_frame();
-    }
-
-    /// The fresh-clip heartbeat (`0.0..=1.0`, `None` when idle): a smooth pulse
-    /// over one [`BEAT_PERIOD`] that swells to `1` and settles back to `0`.
-    /// Smoothstepped so it breathes rather than ticks. Same shape as the bell's.
-    fn clip_blink(&self) -> Option<f32> {
-        let until = self.clip.blink_until?;
-        let now = Instant::now();
-        if now >= until {
-            return None;
-        }
-        let rem = (until - now).as_secs_f32();
-        let phase = (rem / BEAT_PERIOD.as_secs_f32()).fract();
-        let tri = 1.0 - (phase * 2.0 - 1.0).abs();
-        Some(tri * tri * (3.0 - 2.0 * tri)) // smoothstep for an eased beat
+        scene.labels.push(Label {
+            text: crate::options::GLYPH_CARD.to_owned(),
+            pos: (rect.x + rect.h / 2.0, rect.y + (rect.h - LINE_PX * s) / 2.0),
+            max_w: rect.h + 4.0,
+            font_px: FONT_PX * s,
+            line_px: LINE_PX * s,
+            centered: true,
+            dim: false,
+            cache: true,
+            family: Some(NERD),
+            color: Some(self.options_text_color()),
+            clip: Some(rect),
+        });
     }
 
     /// Recompute whether the preview should show, and manage the hold/collapse
     /// after the pointer leaves (mirrors the bell's peek). Hovering either the
     /// small pill or the box it reveals holds it open.
     pub(crate) fn update_clip_reveal(&mut self) {
+        // (THE CARD'S MOMENTS first: the hand on the card's circle takes the
+        // pill back from a word, before the strip asks whether it may come —
+        // `card/moments.rs`.)
+        self.card_moments_on_hover();
         // (A screenshot's preview under the pointer hangs its picture.)
         if self.capture_preview_out() {
             self.capture_hang_sync();
         }
         // (THE CARD'S STRIP is the pill's hover now — `card/strip.rs`, Max
         // 2026-12-09: the card's buttons out of it as the gear's readings.
-        // The long pill comes out under the hand only while it is the
-        // capture's: a screenshot's preview, the held Print key's sign.)
+        // A screenshot's preview and the held Print key's sign are the
+        // card's pill itself, grown: `card/moments.rs`.)
         self.update_card_strip_reveal();
-        let on = matches!(
-            self.options_hover,
-            Some(PillId::Clipboard | PillId::ClipboardBox)
-        ) && self.capture_long_out();
-        // (Held shut while a screenshot is being taken: `capture_shot.rs`.)
-        if on && self.capture_long_shut() {
-            return;
-        }
-        if on {
-            self.clip.hold_deadline = None;
-            // (The long pill says the card's last thing, or what the pill
-            // is for: it comes out with nothing copied too.)
-            if !self.clip.peek_reveal {
-                self.clip.peek_reveal = true;
-                self.clip.last = None;
-                self.schedule_clip_frame();
-            }
-        } else if self.clip.peek_reveal
+        if self.clip.peek_reveal
             && self.clip.hold_deadline.is_none()
             // (A screenshot's preview, the held Print key's sign: theirs to
             // fold, `capture_shot.rs`.)
@@ -5145,11 +4957,6 @@ impl App {
             0.5,
         );
         self.clip.dict_scroll = ds;
-        // Keep the beat pulsing until its deadline, then clear it.
-        let beating = self.clip.blink_until.is_some_and(|u| now < u);
-        if !beating {
-            self.clip.blink_until = None;
-        }
         self.draw_options();
         if moving
             || lmoving
@@ -5163,7 +4970,6 @@ impl App {
             || sm
             || emojim
             || esm
-            || beating
         {
             self.schedule_clip_frame();
         } else {

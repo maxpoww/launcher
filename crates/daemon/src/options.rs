@@ -620,7 +620,12 @@ pub(crate) fn group_of(id: PillId) -> PillGroup {
         PillId::Power | PillId::PowerSleep | PillId::PowerRestart => PillGroup::Settings,
         // (So do the capture tool's.)
         PillId::Capture | PillId::CaptureCtl(_) => PillGroup::Settings,
-        PillId::Clipboard | PillId::ClipboardBox | PillId::ClipCopyLink | PillId::CardStrip => PillGroup::Clipboard,
+        PillId::Clipboard
+        | PillId::ClipboardBox
+        | PillId::ClipCopyLink
+        | PillId::CardStrip
+        | PillId::CardMoment
+        | PillId::CardLive => PillGroup::Clipboard,
         // (The terminal's pill stands with the card's.)
         PillId::TermPill | PillId::TermTab(_) | PillId::TermTabClose(_) => PillGroup::Clipboard,
         // (The sleep timer's stand by the gear too.)
@@ -938,6 +943,10 @@ fn draw_z(id: PillId) -> u8 {
         // (The card's strip comes out from behind its pill, as the gear's.)
         PillId::CardStrip => 10,
         PillId::Clipboard => 11,
+        // (The card's moments are drawn by its pill; the recording's pill
+        // beside it, under the strip coming out over it.)
+        PillId::CardMoment => 11,
+        PillId::CardLive => 9,
         // The round power pill over the two that come out from behind it, the
         // first over the second; all under the gear's readout.
         PillId::Power => 11,
@@ -1073,6 +1082,14 @@ pub(crate) enum PillId {
     /// pill to the right while the hand is on it — the gear's readout's
     /// twin. Listed only while it is out, like the readout.
     CardStrip,
+    /// THE CARD'S MOMENTS (`card/moments.rs`): the card's pill grown into
+    /// what happened (a copy, a screenshot, a dictation, a recording), where
+    /// it is the moment's and not the card's circle — for the hand: its
+    /// time stands under it, a click does what it is about. Drawn by the
+    /// card's pill.
+    CardMoment,
+    /// …and the recording's pill standing beside the card's.
+    CardLive,
     Window,
     /// The sunset prompt's [turn on] pill, nested inside the window pill's
     /// right end while the module is asking (see "Sunset prompt" above).
@@ -1627,7 +1644,12 @@ fn presence(id: PillId) -> Presence {
             stage: true,
         },
         // The clipboard serves the window you're working in, not the map.
-        PillId::Clipboard | PillId::ClipboardBox | PillId::ClipCopyLink | PillId::CardStrip => DESKTOP_ONLY,
+        PillId::Clipboard
+        | PillId::ClipboardBox
+        | PillId::ClipCopyLink
+        | PillId::CardStrip
+        | PillId::CardMoment
+        | PillId::CardLive => DESKTOP_ONLY,
         // The gear keeps its edge in every arrangement: settings are about the
         // shell itself, so they are not a thing the overview or the stage
         // replaces (and its place cannot drift, which is the point of it).
@@ -2123,9 +2145,9 @@ impl App {
         // Like everything else on this edge it simply leaves while the gear's
         // readout is over it — decided once, on the finished layout, in
         // `options_pills`.
-        // (What the card's pill has grown by for a dictation: what stands to
-        // its right moves over with it, as it does for the copy-link pill.)
-        let dictating = self.card_dictate_extra();
+        // (The recording's pill beside the card's: what stands after it
+        // moves over by the room it takes — `card/moments.rs`.)
+        let live_room = self.card_live_room();
         {
             pills.push(Pill {
                 id: PillId::ClipboardBox,
@@ -2136,12 +2158,20 @@ impl App {
             });
             pills.push(Pill {
                 id: PillId::Clipboard,
-                // (Wider while it shows a dictation: `card/dictate.rs`.)
-                rect: Rect::new(left_start, y, ph + dictating, ph),
+                rect: Rect::new(left_start, y, ph, ph),
                 text: GLYPH_CARD.to_owned(),
                 family: Some(NERD),
                 glyph_color: None,
             });
+            // THE CARD'S MOMENTS: the pill grown — its words (and a
+            // screenshot's picture under it) are the moment's for the hand,
+            // listed after the pill so its circle stays the card's.
+            if let Some(rect) = self.card_moment_hand_rect() {
+                pills.push(Pill { id: PillId::CardMoment, rect, text: String::new(), family: None, glyph_color: None });
+            }
+            if let Some(rect) = self.card_live_rect() {
+                pills.push(Pill { id: PillId::CardLive, rect, text: String::new(), family: None, glyph_color: None });
+            }
             // THE CARD'S STRIP, listed only while out and AFTER the pill: the
             // pointer takes the first pill under it, and where the strip
             // still lies over the pill (coming out, folding back) the hand is
@@ -2162,7 +2192,7 @@ impl App {
             // its right when the focused app is a browser (has a copyable URL).
             let lt = self.clip_link_t();
             if lt > 0.01 {
-                let out_x = left_start + ph + dictating + crate::clipboard::LINK_GAP;
+                let out_x = left_start + ph + live_room + crate::clipboard::LINK_GAP;
                 pills.push(Pill {
                     id: PillId::ClipCopyLink,
                     rect: Rect::new(lerp(left_start, out_x, lt), y, ph, ph),
@@ -2737,6 +2767,37 @@ impl App {
                 matches!(id, PillId::Settings | PillId::SettingsStats | PillId::Moment | PillId::Live(_))
             });
         }
+        // The card's pill grown into its moments: the gear's rule over what
+        // it covers (the recording's pill too); and that pill's words open.
+        if let Some(cover) = self.card_moments_cover() {
+            clear_under(&mut pills, cover, |id| {
+                matches!(
+                    id,
+                    PillId::Clipboard
+                        | PillId::ClipboardBox
+                        | PillId::CardMoment
+                        | PillId::CardStrip
+                        | PillId::Settings
+                        | PillId::SettingsStats
+                        | PillId::Moment
+                        | PillId::Live(_)
+                        | PillId::Capture
+                        | PillId::CaptureCtl(_)
+                        | PillId::Power
+                        | PillId::PowerSleep
+                        | PillId::PowerRestart
+                        | PillId::Timer
+                )
+            });
+        }
+        if let Some(spill) = self.card_live_spill() {
+            clear_under(&mut pills, spill, |id| {
+                matches!(
+                    id,
+                    PillId::Clipboard | PillId::ClipboardBox | PillId::CardMoment | PillId::CardLive | PillId::CardStrip
+                ) || group_of(id) == PillGroup::Settings
+            });
+        }
         if self.clip_covering() {
             clear_under(&mut pills, self.clip_rect(), |id| {
                 matches!(
@@ -2935,7 +2996,7 @@ impl App {
         let ph = self.options_pill_h();
         self.options_left_start()
             + ph
-            + self.card_dictate_extra()
+            + self.card_live_room()
             + OPTION_GAP
             + self.clip_link_t().clamp(0.0, 1.0) * (ph + crate::clipboard::LINK_GAP)
     }
@@ -4299,7 +4360,19 @@ impl App {
                 continue;
             }
             if pill.id == PillId::Clipboard {
-                self.push_clip_glyph(scene, pill.rect);
+                // (Grown into its moments, it draws them: `card/moments.rs`.)
+                if self.card_moments_draw() {
+                    self.push_card_moment(scene, pill.rect);
+                } else {
+                    self.push_clip_glyph(scene, pill.rect);
+                }
+                continue;
+            }
+            if pill.id == PillId::CardMoment {
+                continue;
+            }
+            if pill.id == PillId::CardLive {
+                self.push_card_live_pill(scene, pill.rect);
                 continue;
             }
             if pill.id == PillId::ClipCopyLink {
@@ -7388,6 +7461,10 @@ impl App {
             // (A SCREENSHOT'S PREVIEW on the long pill: a click opens the
             // editor, its × throws the shot away — `capture_shot.rs`.)
             Some(PillId::ClipboardBox) if self.capture_preview_out() => self.capture_preview_clicked(),
+            // THE CARD'S MOMENTS: what the word is about; the recording's
+            // pill stops it (said kept: its folder).
+            Some(PillId::CardMoment) => self.card_moment_click(),
+            Some(PillId::CardLive) => self.card_live_click(),
             Some(PillId::Clipboard | PillId::ClipboardBox) => {
                 if !self.dictate_cancel() {
                     self.card_pill_click();

@@ -541,7 +541,8 @@ The big daemon files are cohesive but long — go straight to the function:
   when it has one — `card_project_words`, what the old long pill said on hover). Rest 0.3 s on a symbol = it opens with its
   name and lights; a click (or the wheel, the gear's sign) = the card out under the bar on that page (`card_banner` +
   `card_show`), the page showing again = away; held out while the card hangs from the bar (the other symbols at `AWAY`).
-  The long pill comes out under the hand only while it is the capture's now. Rig: `card strip [out|in|<n>|rest <n>]`.
+  A screenshot's preview, the held Print key's sign and a dictation are the card's pill itself, grown (`card/moments.rs`,
+  2026-12-10): the strip does not come while they are. Rig: `card strip [out|in|<n>|rest <n>]`.
   RULES the rig and a review taught (2026-12-09): its symbols are drawn IN the bar's pill pass (`push_card_strip`), so a
   strip something took off the bar draws nothing; it covers only while it is on the bar and never what comes out over it
   (moments, live, capture, power, timer pills); the hold (`LEAVE_HOLD`, 0.5 s) is for crossing air — the hand on another
@@ -561,6 +562,33 @@ The big daemon files are cohesive but long — go straight to the function:
   the bar painted (opaque) the band lies under the bar's own strip, in the same place. A click on the page already up there
   puts the card back (the strip's rule; on a window it goes back to the session, as the arrow did), and a hand still on the
   band when the card goes is told to the bar (`card_let_go` → `options_update_hover`) so the strip stays under it.
+- `card/moments.rs` — THE CARD'S MOMENTS (Max, 2026-12-10: "quiero que la píldora de la tarjeta sea más interactiva…
+  cuando se saca un screenshot, se copia algo al clipboard, se graba algo o se pasa algo de voice to text… que la píldora
+  madre 'mute'… unificar el look and feel"): the card's pill does what the gear's does for its moments, WITH THE GEAR'S
+  PARTS (`moments.rs`' `Look`, `push_plain_pill`/`push_moment_ground`/`_symbol`/`_words`, `push_gear_glyph`, `back`/
+  `front`, `MORPH_SIZE`, `WORDS_HALF`, `FLY_AFTER`, `HOME_AFTER`; the glide; `VALUE_PX`/`ICON_PX`): the card's symbol
+  shrinks as the moment's grows into its place and the body stretches open to its words; one body at a time, what
+  outranks takes it CHANGING IN PLACE (`was` + `m`). By rank (`Said`): a DICTATION (`dictate.rs` `Show`: mic +
+  "Listening…" breathing the lit wash, "Writing what you said…" + the half ring round the symbol, what went wrong in the
+  warning ground; a click cancels) · the Print key HELD (dot + "Keep holding to record the screen", the key's level
+  filling) · a SCREENSHOT's preview (its thumbnail as the symbol — kept while it folds —, "Screenshot", a ×; click =
+  editor, × = thrown away; the hand on it hangs the shot: the body grows down and wide into the box,
+  `capture_hang_box`/`push_capture_hang`) · a RECORDING begun (red DOT on the plain pill — the alarm ground is for what
+  failed, D7 — + "Recording the screen", then it TURNS INTO ITS PILL beside the card's, `PillId::CardLive`, the gear's
+  flight out and home: dot + time; rest opens "time · Stop", a click stops; its end said in place — "Saved" (click: the
+  folder) or the warning — then home into the card's) · something COPIED (`clipboard.rs` → `card_moment_copied`:
+  clipboard symbol + "Copied · what", 2.2 s; click = the card on its clipboard page; the screenshot's own picture is not
+  said). The words' time stands under the hand (`capture_shot::preview_left`). THE HAND on the card's circle (Clipboard
+  OR ClipboardBox — the long pill rests under it, listed first) takes the pill back from a copy's/recording's word AT
+  ONCE (a folding word showed through the strip's symbols: labels are one late pass) and the strip comes out with that
+  page's slot open (`card_strip_open_slot`); a dictation, the held key and a screenshot keep the whole pill. A word is
+  not said while the strip is out, the card hangs from the bar, or over a full screen. `PillId::CardMoment` = the
+  grown part, for the hand (listed after the pill), drawn by the pill; its cover takes what stands there off the bar.
+  The recording is no longer a task (task pill) nor a notification (`record.rs` → `card_live_*`). Rig: `card moment
+  copied [words]|failed|state`, `capture shot|press|release`, `record start|stop`, `card dictate down|up` (a rig needs
+  `WAVERUNNER_PW_RECORD`/`_WHISPER`/`_WHISPER_MODEL` fakes: ⚠ an EVEN fake sound is "too loud" and the dock turns the
+  REAL mic down if it is above 0.45 — make the fake uneven), `WAVERUNNER_MOMENTS_FACTS=off` (the gear's real moments,
+  hot from cargo, cover the card's pill).
 - `moments.rs` — THE GEAR'S MOMENTS (Max, 2026-11-29/30; study Doc "Gear moments: study", mockup
   https://claude.ai/artifact/8zTkEbTpZQaJuZHwzoWHzP): when something happens the GEAR'S OWN PILL CHANGES INTO that
   reading's for a few seconds and folds back — one body on `animation::Glide` (two MORPH_RATE approaches in series: no
@@ -958,7 +986,9 @@ The big daemon files are cohesive but long — go straight to the function:
   Screenshots, its pixels kept for the editor; NO notification); held `HOLD` the shot is dropped and `record start`
   runs (`capture_held`), and from `SIGN_FROM` (300 ms) the card's long pill is out saying "Keep holding to record
   the screen" with the task pill's fill growing (`Press::sign`, `capture_sign_frame`; timers only while the key is
-  down). `capture shot` = both in one. THE PREVIEW: the card's long pill (`clipboard.rs::push_clip_pill` asks
+  down). `capture shot` = both in one. SINCE 2026-12-10 the sign and the preview are THE CARD'S PILL GROWN, as the
+  gear's moments (`card/moments.rs` draws them from `capture_hold_sign`, `capture_preview_thumb`, `push_capture_hang`;
+  `clip_long_show` only tells it): where this entry says "the long pill", read that. THE PREVIEW: the card's long pill (`clipboard.rs::push_clip_pill` asks
   `push_capture_long` first; `clip_long_show`, `clip_thumb_ask`/`clip_thumb_of` = the clipboard's thumbnailer into
   the bar's icon array) with the shot small, `Screenshot` and a ×; `PREVIEW_FOR` (4 s), then it folds — under the
   pointer its time STANDS STILL and goes on from there when the pointer leaves (`preview_left`, 1.2 s at the least;

@@ -19,9 +19,12 @@
 //! engine works; then it is the card's pill again and the words are in the
 //! window. Escape (a compositor bind, there only while it is written out)
 //! or a click on the pill cancels. What goes wrong is said there, the pill
-//! grown for the words, for a moment. (`clipboard.rs::push_clip_glyph` draws
-//! it, from [`Show`].) Sound and engine are the card's own (`voice.rs`):
-//! recorded and written out on this machine.
+//! grown for the words, for a moment. Since 2026-12-10 the pill does it as
+//! the gear's does its moments (Max: *"que la píldora madre mute"*): it
+//! grows into the microphone and "Listening…", breathing, then "Writing
+//! what you said…" with the half ring round the symbol (`card/moments.rs`
+//! draws it, from [`Show`]). Sound and engine are the card's own
+//! (`voice.rs`): recorded and written out on this machine.
 
 use std::path::PathBuf;
 use std::process::Child;
@@ -86,9 +89,6 @@ impl Halt {
 
 /// How often the seconds are looked at, and a frame of what moves.
 const TICK_MS: u64 = 200;
-const FRAME_MS: u64 = 16;
-/// How long the pill takes to grow to what it shows, and back.
-const MORPH_MS: f32 = 200.0;
 /// A recording ends by itself after this long: a key whose "up" never came
 /// (the session locked meanwhile) does not record for ever.
 const LONGEST_S: u64 = 180;
@@ -101,27 +101,9 @@ const CROSSED_MS: u128 = 400;
 const PASTE_AFTER_MS: u64 = 80;
 
 impl App {
-    /// What the card's pill is to show of a dictation, if one is on.
-    pub(crate) fn card_dictate_show(&self) -> Option<&Show> {
-        self.card.dictate_show.as_ref()
-    }
-
-    /// How much wider than round the card's pill is NOW (px): easing from
-    /// what it was to what its dictation asks for.
-    pub(crate) fn card_dictate_extra(&self) -> f32 {
-        let want = self.clip_dictate_extra(self.card.dictate_show.as_ref());
-        let Some((from, at)) = self.card.dictate_from else {
-            return want;
-        };
-        let k = (at.elapsed().as_secs_f32() * 1000.0 / MORPH_MS).clamp(0.0, 1.0);
-        let k = k * k * (3.0 - 2.0 * k);
-        from + (want - from) * k
-    }
-
     /// The card's pill shows this now (`None`: it is the card's round pill
     /// again). Escape is taken for as long as something is written out.
     fn dictate_show(&mut self, show: Option<Show>) {
-        self.card.dictate_from = Some((self.card_dictate_extra(), Instant::now()));
         // (Listening too, not only while it is written out: with Super still
         // down — it is, the key is Super+Space — Escape is Super+Escape, the
         // key that puts the computer to SLEEP. The config's bind for that
@@ -132,9 +114,9 @@ impl App {
             self.card.dictate_esc = on;
             self.dictate_esc(on);
         }
-        self.sync_options_input();
-        self.draw_options();
-        self.dictate_frames();
+        // (The card's pill grows into it, changes with it and folds back:
+        // `card/moments.rs`, which also breathes it and turns its ring.)
+        self.card_moments_changed(false);
         // (The pill is the dictation's now: its strip goes; back after.)
         self.update_card_strip_reveal();
     }
@@ -217,11 +199,9 @@ impl App {
         }
         d.held = true;
         info!("dictation: listening");
+        // (It started with the pill's bright beat, "like a spark" — Max,
+        // 2026-10-12; the pill turning into the microphone is it now.)
         self.dictate_show(Some(Show::Listening(since)));
-        // (It starts with the pill's own bright beat, the one a muted
-        // notification lands on the bell with: Max, 2026-10-12, "a bright
-        // beating when the recording starts, like a spark".)
-        self.trigger_clip_beat();
         self.dictate_tick(since);
     }
 
@@ -240,30 +220,6 @@ impl App {
             } else {
                 app.draw_options();
                 app.dictate_tick(since);
-            }
-        });
-    }
-
-    /// Frames, for as long as something moves: the pill growing or going
-    /// back, the dots while it is written out. One loop at a time.
-    fn dictate_frames(&mut self) {
-        if std::mem::replace(&mut self.card.dictate_ticking, true) {
-            return;
-        }
-        self.after_ms(FRAME_MS, |app| {
-            app.card.dictate_ticking = false;
-            let morphing = app
-                .card
-                .dictate_from
-                .is_some_and(|(_, at)| at.elapsed().as_secs_f32() * 1000.0 < MORPH_MS);
-            if !morphing && app.card.dictate_from.take().is_some() {
-                // (Arrived: the pill's place under the pointer is its new one.)
-                app.sync_options_input();
-            }
-            app.draw_options();
-            // (Listening it breathes, written out its ring turns.)
-            if morphing || matches!(app.card.dictate_show, Some(Show::Listening(_) | Show::Writing(..))) {
-                app.dictate_frames();
             }
         });
     }

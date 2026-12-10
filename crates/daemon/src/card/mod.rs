@@ -51,6 +51,7 @@ use crate::App;
 
 mod band;
 mod bar;
+pub(crate) mod moments;
 pub(crate) mod dictate;
 mod dnd;
 mod hand;
@@ -574,6 +575,8 @@ pub(crate) struct Card {
     strip: strip::Strip,
     /// The head: the strip's band (`band.rs`).
     band: band::BandState,
+    /// What the bar's card pill is saying (`moments.rs`).
+    moments: moments::CardMoments,
     pub items: Vec<Item>,
     next_id: u64,
     loaded: bool,
@@ -747,11 +750,7 @@ pub(crate) struct Card {
     dictate_up_owed: bool,
     /// …and what the bar's card pill shows of it.
     dictate_show: Option<dictate::Show>,
-    /// The pill is growing to it, or going back: how much wider than round
-    /// it was (px) when that began, and when.
-    dictate_from: Option<(f32, Instant)>,
-    /// Its frames are running; Escape is taken (`dictate.rs`).
-    dictate_ticking: bool,
+    /// Escape is taken (`dictate.rs`).
     dictate_esc: bool,
     /// What is written in the input box, and that wrapped to the box.
     draft: String,
@@ -6452,6 +6451,9 @@ impl App {
                 "cancel" => self.dictate_cancel().to_string(),
                 _ => "card dictate down|up|cancel".to_owned(),
             },
+            // `moment copied [words]|failed|state`: the card's pill's words
+            // stood up by hand (`moments.rs`), for a rig.
+            "moment" => self.card_moments_debug(rest),
             // `at clipboard|emoji|memory|voice`: the card on the focused window,
             // open AT that page — what a key does (Max, 2026-10-12: Super+.
             // the clipboard, Super+, the emoji, Super+/ memory). The same

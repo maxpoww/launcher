@@ -77,9 +77,9 @@ const STAGGER: Duration = Duration::from_millis(60);
 /// replayed). One waiting for the hand to leave the bar is not.
 const STALE: Duration = Duration::from_secs(5);
 /// How long a live pill says a change or its end in place.
-const SAID: Duration = Duration::from_millis(1600);
+pub(crate) const SAID: Duration = Duration::from_millis(1600);
 /// What the hand leaving a held moment gives it, at least.
-const RESUME_MIN: Duration = Duration::from_secs(1);
+pub(crate) const RESUME_MIN: Duration = Duration::from_secs(1);
 /// One row out of the gear holds this many; more wait their turn.
 const ROW_MAX: usize = 3;
 /// Live pills standing beside the gear at once.
@@ -124,7 +124,7 @@ const G_VOLUME_OFF: &str = "\u{f0581}";
 const G_BRIGHT: &str = "\u{f00df}";
 const G_MIC: &str = "\u{f036c}";
 const G_MIC_OFF: &str = "\u{f036d}";
-const G_WARN: &str = "\u{f071}";
+pub(crate) const G_WARN: &str = "\u{f071}";
 /// Bluetooth with nothing connected (`stats.rs`'s `ICON_BT`).
 const G_BT: &str = "\u{f00af}";
 /// The bell's alarm ground (`notif.rs` `push_notif_mute`): the colour's
@@ -132,15 +132,15 @@ const G_BT: &str = "\u{f00af}";
 /// little softer than the bell's 0.33: on a long pill that much read muddy.
 /// A symbol changing into another leaves shrinking to this and the new one
 /// grows from it (a body changing, not two pictures swapped).
-const MORPH_SIZE: f32 = 0.6;
+pub(crate) const MORPH_SIZE: f32 = 0.6;
 /// A moment turning into its pill starts on its way once its body is this far
 /// changed; a pill coming home starts turning into the gear once this far
 /// on its way (one motion, never two in a row).
-const FLY_AFTER: f32 = 0.45;
+pub(crate) const FLY_AFTER: f32 = 0.45;
 /// A body changing: its old words are gone by this much of the change, and
 /// its new ones come in over as much again (never both over each other).
-const WORDS_HALF: f32 = 0.42;
-const HOME_AFTER: f32 = 0.55;
+pub(crate) const WORDS_HALF: f32 = 0.42;
+pub(crate) const HOME_AFTER: f32 = 0.55;
 const ALARM_MIX: f32 = 0.25;
 const ALARM_FILL: f32 = 0.72;
 const ALARM_GLOW: f32 = 0.22;
@@ -376,18 +376,18 @@ impl Live {
 /// What a moment or a live pill shows: the reading's symbol, its colour, and
 /// its words (and, for a live pill, its figure).
 #[derive(Debug, Clone, PartialEq)]
-struct Look {
-    glyph: &'static str,
-    scale: f32,
-    ink: f32,
-    signal: Option<Signal>,
-    beat: bool,
-    rank: u8,
+pub(crate) struct Look {
+    pub(crate) glyph: &'static str,
+    pub(crate) scale: f32,
+    pub(crate) ink: f32,
+    pub(crate) signal: Option<Signal>,
+    pub(crate) beat: bool,
+    pub(crate) rank: u8,
     /// A live pill's figure ("64%"); empty: its symbol alone, a round pill.
-    short: String,
-    words: String,
+    pub(crate) short: String,
+    pub(crate) words: String,
     /// A key's level (0..1), drawn in the pill under its words.
-    level: Option<f32>,
+    pub(crate) level: Option<f32>,
 }
 
 impl Look {
@@ -575,11 +575,11 @@ pub(crate) struct Moments {
     wake_pending: bool,
 }
 
-fn back(v: f32) -> f32 {
+pub(crate) fn back(v: f32) -> f32 {
     ((v - 0.5) * 2.0).clamp(0.0, 1.0)
 }
 
-fn front(v: f32) -> f32 {
+pub(crate) fn front(v: f32) -> f32 {
     (v * 2.0 - 1.0).clamp(0.0, 1.0)
 }
 
@@ -2324,7 +2324,7 @@ impl App {
     // --- drawing --------------------------------------------------------------------
 
     /// The bar's plain pill: its soft edge and its rest wash.
-    fn push_plain_pill(&self, scene: &mut Scene, r: Rect, a: f32) {
+    pub(crate) fn push_plain_pill(&self, scene: &mut Scene, r: Rect, a: f32) {
         if r.w <= 0.5 || a <= 0.004 {
             return;
         }
@@ -2337,7 +2337,7 @@ impl App {
     /// One slot's ground over the plain pill: a warning's alarm (the bell's),
     /// else the lighter wash only as far as `open` says — a live pill under a
     /// resting hand (a moment passes 0: the plain pill, not the hover's).
-    fn push_moment_ground(&self, scene: &mut Scene, r: Rect, look: &Look, presence: f32, open: f32, now: Instant) {
+    pub(crate) fn push_moment_ground(&self, scene: &mut Scene, r: Rect, look: &Look, presence: f32, open: f32, now: Instant) {
         if r.w <= 0.5 || presence <= 0.002 {
             return;
         }
@@ -2371,14 +2371,14 @@ impl App {
     }
 
     /// A symbol's colour: the bar's ink, a reading's pastel of its signal.
-    fn symbol_tint(&self, look: &Look) -> [f32; 4] {
+    pub(crate) fn symbol_tint(&self, look: &Look) -> [f32; 4] {
         let ink = self.options_text_color();
         let bright = self.options_bar_is_bright();
         look.signal.map_or(ink, |sig| sig.tint(ink, bright))
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn push_moment_symbol(&self, scene: &mut Scene, look: &Look, tint: [f32; 4], c: f32, y: f32, alpha: f32, size: f32, clip: Rect) {
+    pub(crate) fn push_moment_symbol(&self, scene: &mut Scene, look: &Look, tint: [f32; 4], c: f32, y: f32, alpha: f32, size: f32, clip: Rect) {
         if alpha <= 0.004 {
             return;
         }
@@ -2402,7 +2402,7 @@ impl App {
 
     /// The gear's own symbol, as the bar draws it, at `size` (it shrinks out
     /// as a moment's comes, and grows back as it goes).
-    fn push_gear_glyph(&self, scene: &mut Scene, gear: Rect, glyph: &str, cx: f32, size: f32, alpha: f32) {
+    pub(crate) fn push_gear_glyph(&self, scene: &mut Scene, gear: Rect, glyph: &str, cx: f32, size: f32, alpha: f32) {
         if alpha <= 0.004 {
             return;
         }
@@ -2425,7 +2425,7 @@ impl App {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn push_moment_words(&self, scene: &mut Scene, text: &str, x: f32, y: f32, w: f32, alpha: f32, clip: Rect) {
+    pub(crate) fn push_moment_words(&self, scene: &mut Scene, text: &str, x: f32, y: f32, w: f32, alpha: f32, clip: Rect) {
         if alpha <= 0.004 || text.is_empty() {
             return;
         }

@@ -186,7 +186,6 @@ impl App {
             && !self.capture_long_shut()
             && !self.clip.expanded
             && self.card.dictate_show.is_none()
-            && self.card_dictate_extra() < 0.5
     }
 
     /// Recompute whether the strip should be out (every place the bar's hover
@@ -203,7 +202,10 @@ impl App {
         let hover = self.options_hover;
         if hover != self.card.strip.last_hover {
             self.card.strip.last_hover = hover;
-            let ours = matches!(hover, Some(PillId::Clipboard | PillId::ClipboardBox | PillId::CardStrip));
+            let ours = matches!(
+                hover,
+                Some(PillId::Clipboard | PillId::ClipboardBox | PillId::CardStrip | PillId::CardMoment | PillId::CardLive)
+            );
             if hover.is_some() && !ours && self.card_banner_open() {
                 self.card_banner(false);
             }
@@ -451,6 +453,27 @@ impl App {
         };
         if let Some(i) = self.card_strip_slot_at(x) {
             self.card_strip_go(i);
+        }
+    }
+
+    /// `foot`'s page under the bar (a click on the card's pill's word about
+    /// it: `moments.rs`).
+    pub(super) fn card_strip_go_to(&mut self, foot: Foot) {
+        if let Some(i) = Foot::ALL.iter().position(|f| *f == foot) {
+            self.card_strip_go(i);
+        }
+    }
+
+    /// The strip comes out with `foot`'s slot open: the hand took the pill
+    /// back from a word about that page (the gear's readout comes out with
+    /// its moment's slot open).
+    pub(super) fn card_strip_open_slot(&mut self, foot: Foot) {
+        if let Some(i) = Foot::ALL.iter().position(|f| *f == foot) {
+            if !self.card.strip.measured {
+                self.measure_card_strip();
+            }
+            self.card.strip.opened = Some(i);
+            self.schedule_card_strip_frame();
         }
     }
 

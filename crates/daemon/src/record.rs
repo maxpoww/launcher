@@ -3,10 +3,11 @@
 //!
 //! One verb, `waverunner-ctl record` (Golem binds it to Ctrl+Print, beside
 //! the screenshot keys): the first press starts, the next one stops. While it
-//! runs it is a TASK on the bar's task pill — "Recording the screen", how
-//! long it has run where a percentage would be, and a `Stop` chip (the task
-//! pill's Cancel under the word that is true here: stopping KEEPS the
-//! recording). No pill of its own: the task pill is where long things show.
+//! runs it is THE CARD'S PILL's (Max, 2026-12-10: *"todo esto quiero que
+//! sean pills, que la píldora madre 'mute'"*, `card/moments.rs`): the card's
+//! pill turns into "Recording the screen", and that into a pill of its own
+//! beside it — the red dot and how long it has run; a click stops it. (It
+//! was a task on the bar's task pill until then.)
 //!
 //! The recorder is `wf-recorder` (Golem's home layer brings it;
 //! `WAVERUNNER_WF_RECORDER` names another). The key records one whole
@@ -16,9 +17,11 @@
 //! with the dock (PDEATHSIG, as the card's voice recorder does): a recorder
 //! left alone would fill the disk with a film nobody asked for.
 //!
-//! When it is over a notification says where the film is; its click opens
-//! the folder. A recorder that ends by itself (no screen to capture, no
-//! encoder) is said too, and the empty file is not left behind.
+//! When it is over its pill says so in place — "Saved", a click opens the
+//! folder — and goes home into the card's (it was a notification). A
+//! recorder that ends by itself (no screen to capture, no encoder) is said
+//! too, and the empty file is not left behind; one that cannot start is the
+//! card's pill's warning.
 //!
 //! Pointer-free: `record [toggle|start|stop|state]`.
 
@@ -28,8 +31,6 @@ use std::time::{Duration, Instant, SystemTime};
 
 use tracing::{info, warn};
 
-use crate::i18n::{fill, tr};
-use crate::tasks::TaskHandle;
 use crate::App;
 
 /// A film shorter than this many bytes is not a film (a header, or nothing).
@@ -63,7 +64,6 @@ pub(crate) struct Recording {
     child: Child,
     file: PathBuf,
     since: Instant,
-    task: TaskHandle,
 }
 
 /// What is recorded (and what a picture is taken of: `capture.rs`): one
@@ -204,18 +204,6 @@ fn command(aim: &Aim, sound: bool, file: &Path) -> Command {
     cmd
 }
 
-/// Say how a recording ended.
-fn say_saved(file: &Path) {
-    let folder = file.parent().map(|p| p.display().to_string()).unwrap_or_default();
-    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let show = format!("{}{folder}", crate::NOTIFY_OPEN);
-    crate::desktop_send_notify_open(tr("Screen recording"), "video-x-generic", &fill(tr("Saved as {name}"), &[("name", &name)]), Some(&show));
-}
-
-fn say_failed() {
-    crate::desktop_send_notify_open(tr("Screen recording"), "video-x-generic", tr("The screen could not be recorded"), None);
-}
-
 /// Whether there is a film in `file`; an empty one is taken away.
 fn kept(file: &Path) -> bool {
     let size = std::fs::metadata(file).map_or(0, |m| m.len());
@@ -259,7 +247,7 @@ impl App {
             Ok(m) => m.name,
             Err(e) => {
                 warn!("record: no screen to record ({e:#})");
-                say_failed();
+                self.card_moment_record_failed();
                 return;
             }
         };
@@ -275,7 +263,7 @@ impl App {
         let dir = folder();
         if let Err(e) = std::fs::create_dir_all(&dir) {
             warn!("record: cannot make {dir:?}: {e}");
-            say_failed();
+            self.card_moment_record_failed();
             return;
         }
         let file = dir.join(file_name(SystemTime::now()));
@@ -283,17 +271,15 @@ impl App {
             Ok(child) => child,
             Err(e) => {
                 warn!("record: the recorder did not start ({:?}): {e}", recorder());
-                say_failed();
+                self.card_moment_record_failed();
                 return;
             }
         };
         info!("record: recording {aim:?} (sound: {sound}) into {file:?}");
-        let task = self.task_begin_with(tr("Recording the screen"), Some(clock(0)));
-        self.tasks.keeps(task.id());
-        self.tasks_changed();
         let since = Instant::now();
         since_set(Some(since));
-        self.recording = Some(Recording { child, file, since, task });
+        self.recording = Some(Recording { child, file, since });
+        self.card_moment_recording();
         self.record_tick_arm();
     }
 
@@ -307,7 +293,7 @@ impl App {
             };
             match rec.child.try_wait() {
                 Ok(None) => {
-                    rec.task.number(&clock(rec.since.elapsed().as_secs()));
+                    app.card_live_tick();
                     TimeoutAction::ToDuration(Duration::from_secs(1))
                 }
                 ended => {
@@ -315,11 +301,8 @@ impl App {
                     since_set(None);
                     if let Some(rec) = app.recording.take() {
                         // (What it made before it ended is the owner's.)
-                        if kept(&rec.file) {
-                            say_saved(&rec.file);
-                        } else {
-                            say_failed();
-                        }
+                        let folder = kept(&rec.file).then(|| rec.file.parent().map(Path::to_path_buf)).flatten();
+                        app.card_live_end(folder);
                     }
                     TimeoutAction::Drop
                 }
@@ -331,49 +314,37 @@ impl App {
     }
 
     /// Stop and keep: the recorder closes its file off the loop, then the
-    /// owner is told where the film is.
+    /// card's pill says where the film is.
     fn record_stop(&mut self) {
-        let Some(Recording { mut child, file, since, task }) = self.recording.take() else {
+        let Some(Recording { mut child, file, since }) = self.recording.take() else {
             return;
         };
         since_set(None);
         info!("record: stopped after {} s", since.elapsed().as_secs());
-        // (The task is over now: the pill fills and leaves.)
-        drop(task);
+        self.card_live_saving();
         // SAFETY: a signal to a child of ours, by its pid.
         unsafe {
             libc::kill(child.id() as libc::pid_t, libc::SIGINT);
         }
-        let closing = std::thread::Builder::new().name("record-close".into()).spawn(move || {
-            let until = Instant::now() + CLOSE_WITHIN;
-            loop {
-                match child.try_wait() {
-                    Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(100)),
-                    Ok(None) => {
-                        warn!("record: the recorder did not close its file in time");
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        break;
+        self.desktop_off_loop(
+            move || {
+                let until = Instant::now() + CLOSE_WITHIN;
+                loop {
+                    match child.try_wait() {
+                        Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(100)),
+                        Ok(None) => {
+                            warn!("record: the recorder did not close its file in time");
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            break;
+                        }
+                        _ => break,
                     }
-                    _ => break,
                 }
-            }
-            if kept(&file) {
-                say_saved(&file);
-            } else {
-                say_failed();
-            }
-        });
-        if let Err(e) = closing {
-            warn!("record: cannot wait for the recorder to close ({e})");
-        }
-    }
-
-    /// The task pill's Stop on the recording's task.
-    pub(crate) fn record_task_cancelled(&mut self, task: u64) {
-        if self.recording.as_ref().is_some_and(|r| r.task.id() == task) {
-            self.record_stop();
-        }
+                kept(&file).then(|| file.parent().map(Path::to_path_buf)).flatten()
+            },
+            |app, folder| app.card_live_end(folder),
+        );
     }
 }
 

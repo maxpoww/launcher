@@ -378,7 +378,6 @@ impl App {
                 self.tasks_changed();
             }
             self.printing_task_cancelled(id);
-            self.record_task_cancelled(id);
             return;
         }
         // Only the band collapses it: a click between two rows is nothing.
@@ -413,7 +412,6 @@ impl App {
                     self.tasks.cancel(id);
                     self.tasks_changed();
                     self.printing_task_cancelled(id);
-                    self.record_task_cancelled(id);
                 }
             }
             _ => return "taskbox open|close|collapse|peek|unpeek|cancel".to_owned(),

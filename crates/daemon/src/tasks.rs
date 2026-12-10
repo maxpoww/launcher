@@ -45,6 +45,7 @@ pub(crate) enum Report {
     /// printer out of paper).
     Label { id: u64, label: String },
     /// What the number's place says now (a recording: how long it has run).
+    #[allow(dead_code)]
     Number { id: u64, number: String },
     /// It is over.
     End { id: u64 },
@@ -125,6 +126,10 @@ impl Tasks {
     }
 
     /// This task's chip says Stop: ending it keeps what it made.
+    // (No task uses it since the screen recording became the card's pill,
+    // 2026-12-10, `card/moments.rs`: kept for the next long work that is
+    // stopped rather than cancelled, or has no percentage.)
+    #[allow(dead_code)]
     pub fn keeps(&mut self, id: u64) {
         if let Some(t) = self.list.iter_mut().find(|t| t.id == id) {
             t.kept = true;
@@ -263,6 +268,10 @@ impl TaskHandle {
     }
 
     /// What the number's place says now.
+    // (No task uses it since the screen recording became the card's pill,
+    // 2026-12-10, `card/moments.rs`: kept for the next long work that is
+    // stopped rather than cancelled, or has no percentage.)
+    #[allow(dead_code)]
     pub fn number(&self, number: &str) {
         let _ = self.tx.send(Report::Number { id: self.id, number: number.to_owned() });
     }
