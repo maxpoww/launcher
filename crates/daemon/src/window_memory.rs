@@ -31,14 +31,22 @@
 //! - **Another screen.** Places are kept relative to the monitor, and every
 //!   rule fits them back into the monitor's usable area (shrunk if the screen
 //!   is smaller, pulled back on screen) — re-declared when monitors change.
-//! - **A vertical screen.** A window's width and height switch with the
-//!   screen it is on (Max, 2026-12-10: "the size should switch depending on
-//!   the monitor they are"): a place put on a horizontal screen opens turned
-//!   on a vertical one and back, and an open window turns when its screen
-//!   does — turned on the Monitors page or by the rotate key, a drag or the
-//!   keyboard carrying it across, a screen plugged in or out. Turned, a
-//!   window keeps its centre, takes the swapped size, and is pulled back on
-//!   screen. Never while it is in hand: a drag turns it where it is let go.
+//! - **A vertical screen.** On a vertical screen windows are vertical, on a
+//!   horizontal one horizontal (Max, 2026-12-10). Two rules, the second first:
+//!   (2) a window — and an app, for the next window it opens — has a size for
+//!   each KIND of screen, horizontal and vertical, kept as it last stood on
+//!   one: on that kind again it is given that size back; (1) the first time
+//!   on a kind, it is turned (width and height switched) only if it goes
+//!   AGAINST that screen — wide on a vertical one, tall on a horizontal one —
+//!   and a nearly square window never. (Turning every window at every change
+//!   of shape, the first try, made a wide window on the vertical screen tall
+//!   on the horizontal one: "eso es inesperado y no tiene sentido".) This
+//!   happens when a window's screen turns (the Monitors page, the rotate
+//!   key), when a drag or the keyboard carries it to another, when a screen
+//!   is plugged in or out; the window keeps its centre — the keyboard's
+//!   send lands it at the same spot of the new screen — and is put wholly
+//!   on the screen, title bar and border included. Never while it is in
+//!   hand: a drag is judged where it is let go.
 //! - Only while Golem is a floating window manager: tiling places nothing.
 
 use std::collections::HashMap;
@@ -126,14 +134,40 @@ pub(crate) fn turned(place: Place) -> Place {
     Place { x: cx - place.h / 2.0, y: cy - place.w / 2.0, w: place.h, h: place.w, tall: !place.tall }
 }
 
-/// `place` as it stands on a screen `w`×`h`: as it is on one of its own
-/// shape, turned on the other.
-pub(crate) fn for_screen(place: Place, w: f64, h: f64) -> Place {
-    if place.tall == is_tall(w, h) {
-        place
+/// How far from square a window must be to have a shape of its own: a window
+/// whose sides are closer than this is left as it is on any screen.
+const SQUARE: f64 = 1.2;
+
+/// Whether `place` goes AGAINST a screen of that kind (vertical `tall_screen`
+/// or not): wide on a vertical screen, tall on a horizontal one.
+fn against(place: Place, tall_screen: bool) -> bool {
+    if tall_screen {
+        place.w > place.h * SQUARE
     } else {
-        turned(place)
+        place.h > place.w * SQUARE
     }
+}
+
+/// `place`, kept for one kind of screen, as it stands on a screen `w`×`h`
+/// (Max, 2026-12-10: "en pantallas verticales, las ventanas se vuelvan más
+/// verticales, y en pantallas horizontales más horizontales"): on its own
+/// kind as it is; on the other, turned only when it goes against that one —
+/// a wide window carried from a vertical screen to a horizontal one stays
+/// wide (swapping it there made it tall: "eso es inesperado").
+pub(crate) fn for_screen(place: Place, w: f64, h: f64) -> Place {
+    let tall = is_tall(w, h);
+    if place.tall == tall {
+        place
+    } else if against(place, tall) {
+        turned(place)
+    } else {
+        Place { tall, ..place }
+    }
+}
+
+/// Which of the two kinds of screen a size is kept for: 0 horizontal, 1 vertical.
+fn kind(tall: bool) -> usize {
+    usize::from(tall)
 }
 
 /// One open window, as last seen.
@@ -148,20 +182,27 @@ struct Seen {
     workspace: i64,
     /// An X11 client's window: its closing teaches nothing (`remember_window_closed`).
     x11: bool,
-    /// The shape of screen its size is for — vertical (`true`) or not. A
-    /// window whose screen is of the other shape now is turned (`track_windows`).
+    /// The kind of screen its size is for — vertical (`true`) or not. A
+    /// window on the other kind now is fitted to it (`track_windows`).
     tall: Option<bool>,
+    /// Its size on each kind of screen (`kind`: horizontal, vertical) as it
+    /// last stood there: given back when it is there again — a window comes
+    /// back to a kind of screen as it was left on it.
+    sizes: [Option<(f64, f64)>; 2],
 }
 
 /// Window memory: the places, saved, and what is open now.
 #[derive(Default)]
 pub(crate) struct WindowMemory {
-    places: HashMap<String, Place>,
+    /// Each app's place, one for each kind of screen (`kind`): horizontal
+    /// (`window-places.json`, as ever) and vertical (`window-places-tall.json`).
+    places: [HashMap<String, Place>; 2],
     seen: HashMap<String, Seen>,
     /// The rule last sent for each class, so a recompute speaks only when its
     /// answer changed.
     declared: HashMap<String, String>,
-    path: Option<PathBuf>,
+    /// Where each kind's places are kept (`places`).
+    paths: Option<[PathBuf; 2]>,
     ticking: bool,
     /// The window in hand — a drag of it begun and not yet put down — and
     /// since when: it is turned for its screen only once it is let go.
@@ -194,43 +235,72 @@ fn sane(place: &Place) -> bool {
     on_its_screen(*place, None)
 }
 
+/// The two files' places (horizontal `wide`, vertical `tall`), each in its
+/// kind's map (`kind`), and whether that changed what the files say: a place
+/// off every screen is forgotten, and one put on a vertical screen that the
+/// horizontal file holds (the dock of 2026-12-10's first night kept one place
+/// an app, marked `tall`) goes to the vertical one unless that has its own.
+fn sorted_places(wide: HashMap<String, Place>, tall: HashMap<String, Place>) -> ([HashMap<String, Place>; 2], bool) {
+    let mut places: [HashMap<String, Place>; 2] = Default::default();
+    let mut changed = false;
+    for (is_tall_file, file) in [(true, tall), (false, wide)] {
+        for (class, place) in file {
+            if !sane(&place) {
+                info!("window memory: {class}'s place {place:?} is off every screen — forgotten");
+                changed = true;
+                continue;
+            }
+            let k = kind(is_tall_file || place.tall);
+            changed |= k != kind(is_tall_file);
+            places[k].entry(class).or_insert(Place { tall: k == 1, ..place });
+        }
+    }
+    (places, changed)
+}
+
 impl WindowMemory {
     pub(crate) fn load() -> Self {
-        let path = crate::persist::data_path("window-places.json");
-        let mut places: HashMap<String, Place> = crate::persist::read_json(&path).unwrap_or_default();
-        let before = places.len();
-        places.retain(|class, place| {
-            let keep = sane(place);
-            if !keep {
-                info!("window memory: {class}'s place {place:?} is off every screen — forgotten");
-            }
-            keep
-        });
+        let paths = [
+            crate::persist::data_path("window-places.json"),
+            crate::persist::data_path("window-places-tall.json"),
+        ];
+        let read = |p: &PathBuf| -> HashMap<String, Place> { crate::persist::read_json(p).unwrap_or_default() };
+        let (places, changed) = sorted_places(read(&paths[0]), read(&paths[1]));
         let me = Self {
             places,
-            path: Some(path),
+            paths: Some(paths),
             ..Self::default()
         };
-        if me.places.len() != before {
+        if changed {
             me.save();
         }
         me
     }
 
     fn save(&self) {
-        if let Some(path) = &self.path {
-            crate::persist::write_json("window places", path, &self.places);
+        if let Some(paths) = &self.paths {
+            for (path, places) in paths.iter().zip(&self.places) {
+                crate::persist::write_json("window places", path, places);
+            }
         }
     }
 
-    /// What is remembered for `class`, if anything.
-    pub(crate) fn place_of(&self, class: &str) -> Option<Place> {
-        self.places.get(class).copied()
+    /// What is remembered for `class` as it stands on a screen `w`×`h`: its
+    /// place for that kind of screen, else the other kind's as it stands
+    /// there (`for_screen`).
+    pub(crate) fn place_for(&self, class: &str, w: f64, h: f64) -> Option<Place> {
+        let tall = is_tall(w, h);
+        self.places[kind(tall)]
+            .get(class)
+            .or_else(|| self.places[kind(!tall)].get(class))
+            .map(|&p| for_screen(p, w, h))
     }
 
-    /// `place` is `class`'s place from now on, if that is news.
+    /// `place` is `class`'s place on its kind of screen from now on, if that
+    /// is news.
     fn adopt(&mut self, class: &str, place: Place, how: &str) {
-        if self.places.get(class) == Some(&place) {
+        let places = &mut self.places[kind(place.tall)];
+        if places.get(class) == Some(&place) {
             return;
         }
         if !sane(&place) {
@@ -238,8 +308,16 @@ impl WindowMemory {
             return;
         }
         debug!("window memory: {class} remembered at {place:?} ({how})");
-        self.places.insert(class.to_owned(), place);
+        places.insert(class.to_owned(), place);
         self.save();
+    }
+
+    /// Every class with a place on either kind of screen.
+    fn classes(&self) -> Vec<String> {
+        let mut all: Vec<String> = self.places.iter().flat_map(|p| p.keys().cloned()).collect();
+        all.sort();
+        all.dedup();
+        all
     }
 
     /// The corners taken on workspace `ws`: where a new window must not land.
@@ -474,9 +552,15 @@ impl App {
             // (On its OWN screen: a window on the second one is kept
             // where it is there, not against the focused one.)
             let parked = self.side.in_column(&c.address);
-            let mut here = Place { x: c.x - c.screen.0, y: c.y - c.screen.1, w: c.w, h: c.h, tall: false };
             let screen_tall = c.screen_size.map(|(w, h)| is_tall(w, h));
-            here.tall = screen_tall.unwrap_or(false);
+            let stands = Place {
+                x: c.x - c.screen.0,
+                y: c.y - c.screen.1,
+                w: c.w,
+                h: c.h,
+                tall: screen_tall.unwrap_or(false),
+            };
+            let mut here = stands;
             // A window the keyboard sent here from another screen
             // (`window_memory_sent`) lands where it stood on that one, in
             // proportion: Hyprland keeps its distance from the corner, and
@@ -503,21 +587,36 @@ impl App {
                 && (landed.is_some() || on_its_screen(here, c.screen_size));
             let prev = self.window_memory.seen.remove(&c.address);
             let was_tall = prev.as_ref().and_then(|p| p.tall);
-            // The shape its size is for. A tile's size is the layout's, for
-            // the screen it is on; a window that cannot be turned now (in
-            // hand, maximized, staged, parked, minimized, carried by the
-            // overview) keeps the one it had, to be judged when it can be;
-            // one seen for the first time was made for where it opened.
+            let mut sizes = prev.as_ref().map_or([None, None], |p| p.sizes);
+            // The kind of screen its size is for. A tile's size is the
+            // layout's, for the screen it is on; a window that cannot be
+            // fitted now (in hand, maximized, staged, parked, minimized,
+            // carried by the overview) keeps the one it had, to be judged
+            // when it can be; one seen for the first time was made for where
+            // it opened.
             let turnable = fit_to_keep && in_hand.as_deref() != Some(c.address.as_str());
             let tiled = !c.floating && !c.special;
             let mut put = false;
             let tall = match (screen_tall, was_tall) {
                 (Some(now), Some(was)) if turnable && now != was => {
                     if let Some((sw, sh)) = c.screen_size {
+                        // On the other kind of screen now (its screen turned,
+                        // or it was carried to another): the size it had the
+                        // last time it stood on this kind, about its centre;
+                        // the first time, turned only if it goes against
+                        // this one (`for_screen`).
                         let mon = screen_of(&c, sw, sh, room_of(&c.class));
-                        let to = fit(Place { tall: was, ..here }, &[], &mon);
+                        let (cx, cy) = (here.x + here.w / 2.0, here.y + here.h / 2.0);
+                        let (target, how) = match sizes[kind(now)] {
+                            Some((w, h)) => (Place { x: cx - w / 2.0, y: cy - h / 2.0, w, h, tall: now }, "its size here back"),
+                            None => {
+                                let p = for_screen(Place { tall: was, ..here }, sw, sh);
+                                (p, if p.w != here.w { "turned" } else { "left as it is" })
+                            }
+                        };
+                        let to = fit(target, &[], &mon);
                         info!(
-                            "window memory: {} ({}) turned for its {} screen: {}x{} -> {}x{}",
+                            "window memory: {} ({}) on a {} screen, {how}: {}x{} -> {}x{}",
                             c.address,
                             c.class,
                             if now { "vertical" } else { "horizontal" },
@@ -526,7 +625,11 @@ impl App {
                             to.2,
                             to.3
                         );
-                        turns.push_str(&place_lua(&c.address, &mon, to));
+                        // (Already so — a window put down whole, of its size
+                        // here — it is left where it was put.)
+                        if landed.is_some() || to != (stands.x, stands.y, stands.w, stands.h) {
+                            turns.push_str(&place_lua(&c.address, &mon, to));
+                        }
                         here = Place { x: to.0, y: to.1, w: to.2, h: to.3, tall: now };
                         put = true;
                     }
@@ -547,6 +650,11 @@ impl App {
                 turns.push_str(&place_lua(&c.address, &mon, to));
                 here = Place { x: to.0, y: to.1, w: to.2, h: to.3, ..here };
             }
+            // What it is on this kind of screen, kept for the next time it is
+            // on one (only while it can be judged: not in hand, not parked…).
+            if let (true, Some(now)) = (turnable, screen_tall) {
+                sizes[kind(now)] = Some((here.w, here.h));
+            }
             let place = if fit_to_keep { Some(here) } else { prev.and_then(|p| p.place) };
             open.insert(
                 c.address,
@@ -557,6 +665,7 @@ impl App {
                     workspace: c.workspace,
                     x11: c.xwayland,
                     tall,
+                    sizes,
                 },
             );
         }
@@ -689,8 +798,11 @@ impl App {
     fn place_rule_lua(&self, class: &str, mon: Option<&hypr::MonitorInfo>, taken: &[(f64, f64)], bars: bool) -> String {
         // (Fit with the room its bar and border need: a place kept at the
         // very top had the bar opening off the screen.)
-        let place = match (self.window_memory.places.get(class), mon, self.settings.floating) {
-            (Some(&place), Some(mon), true) => Some(fit(place, taken, &with_room(mon, room(class, bars)))),
+        let place = match (mon, self.settings.floating) {
+            (Some(mon), true) => self
+                .window_memory
+                .place_for(class, mon.w, mon.h)
+                .map(|place| fit(place, taken, &with_room(mon, room(class, bars)))),
             _ => None,
         };
         place_rules(class, place)
@@ -709,7 +821,7 @@ impl App {
             .as_ref()
             .map(|m| self.window_memory.corners_on(m.active_ws))
             .unwrap_or_default();
-        let classes: Vec<String> = self.window_memory.places.keys().cloned().collect();
+        let classes = self.window_memory.classes();
         let bars = bars_on();
         let mut news: Vec<(String, String)> = Vec::new();
         for class in classes {
@@ -749,7 +861,7 @@ impl App {
         self.window_memory.declared.clear();
         self.track_windows();
         self.sync_place_rules();
-        let n = self.window_memory.places.len();
+        let n = self.window_memory.classes().len();
         if n > 0 {
             info!("window memory: {n} app place(s) asserted");
         }
@@ -824,11 +936,11 @@ mod tests {
     fn a_parked_place_is_never_adopted() {
         let mut memory = WindowMemory::default();
         memory.adopt("foot", Place { x: -20000.0, y: -20000.0, w: 800.0, h: 500.0, tall: false }, "placed");
-        assert_eq!(memory.place_of("foot"), None);
+        assert_eq!(memory.place_for("foot", 1920.0, 1200.0), None);
         let good = Place { x: 300.0, y: 200.0, w: 800.0, h: 500.0, tall: false };
         memory.adopt("foot", good, "placed");
         memory.adopt("foot", Place { x: -20000.0, y: -20000.0, w: 800.0, h: 500.0, tall: false }, "placed");
-        assert_eq!(memory.place_of("foot"), Some(good));
+        assert_eq!(memory.place_for("foot", 1920.0, 1200.0), Some(good));
     }
 
     #[test]
@@ -882,6 +994,62 @@ mod tests {
         assert!(x >= 0.0 && y >= 28.0 && y + h <= 2000.0, "{x} {y}");
         // A square screen is a horizontal one.
         assert!(!is_tall(1000.0, 1000.0) && is_tall(999.0, 1000.0));
+    }
+
+    #[test]
+    fn a_window_is_turned_only_when_it_goes_against_its_screen() {
+        // Max's case: wide on the vertical screen, carried to a horizontal
+        // one — it stays wide (swapped, it came out tall).
+        let wide_on_tall = Place { x: 100.0, y: 300.0, w: 1100.0, h: 500.0, tall: true };
+        assert_eq!(fit(wide_on_tall, &[], &mon()), (100.0, 300.0, 1100.0, 500.0));
+        // Tall on a horizontal screen, carried to a vertical one: stays tall.
+        let tall_on_wide = Place { x: 100.0, y: 100.0, w: 400.0, h: 800.0, tall: false };
+        assert_eq!(fit(tall_on_wide, &[], &vertical()), (100.0, 100.0, 400.0, 800.0));
+        // Nearly square either way: never turned.
+        for (w, h) in [(800.0, 900.0), (900.0, 800.0)] {
+            let p = Place { x: 100.0, y: 100.0, w, h, tall: false };
+            assert_eq!(fit(p, &[], &vertical()), (100.0, 100.0, w, h), "{w}x{h}");
+            assert_eq!(fit(Place { tall: true, ..p }, &[], &mon()), (100.0, 100.0, w, h), "{w}x{h}");
+        }
+        // Going against it — turned (the far side of `SQUARE`).
+        let p = Place { x: 100.0, y: 100.0, w: 970.0, h: 800.0, tall: false };
+        assert_eq!(fit(p, &[], &vertical()).2, 800.0);
+    }
+
+    #[test]
+    fn an_app_has_a_place_for_each_kind_of_screen() {
+        let mut memory = WindowMemory::default();
+        let wide = Place { x: 300.0, y: 200.0, w: 900.0, h: 600.0, tall: false };
+        memory.adopt("foot", wide, "closed");
+        // Only the horizontal one: on a vertical screen it stands turned
+        // (it goes against it).
+        assert_eq!(memory.place_for("foot", 1920.0, 1200.0), Some(wide));
+        assert_eq!(memory.place_for("foot", 1250.0, 2000.0).map(|p| (p.w, p.h, p.tall)), Some((600.0, 900.0, true)));
+        // Put on a vertical screen at a size of its own: that is its place
+        // there, and the horizontal one is untouched.
+        let own = Place { x: 50.0, y: 100.0, w: 700.0, h: 1400.0, tall: true };
+        memory.adopt("foot", own, "closed");
+        assert_eq!(memory.place_for("foot", 1250.0, 2000.0), Some(own));
+        assert_eq!(memory.place_for("foot", 1920.0, 1200.0), Some(wide));
+        assert_eq!(memory.classes(), vec!["foot".to_owned()]);
+    }
+
+    #[test]
+    fn a_vertical_place_in_the_old_file_goes_to_its_own() {
+        let p = |w: f64, h: f64, tall: bool| Place { x: 10.0, y: 20.0, w, h, tall };
+        let wide = HashMap::from([
+            ("foot".to_owned(), p(900.0, 600.0, false)),
+            ("seam".to_owned(), p(600.0, 900.0, true)),
+            ("mpv".to_owned(), p(500.0, 800.0, true)),
+        ]);
+        let tall = HashMap::from([("mpv".to_owned(), p(400.0, 700.0, true))]);
+        let (places, changed) = sorted_places(wide, tall);
+        assert!(changed, "the files are written again");
+        assert_eq!(places[0].keys().collect::<Vec<_>>(), vec!["foot"]);
+        assert_eq!(places[1]["seam"], p(600.0, 900.0, true), "moved to the vertical file");
+        assert_eq!(places[1]["mpv"], p(400.0, 700.0, true), "the vertical file's own wins");
+        let (_, unchanged) = sorted_places(HashMap::from([("foot".to_owned(), p(900.0, 600.0, false))]), HashMap::new());
+        assert!(!unchanged);
     }
 
     #[test]
@@ -943,9 +1111,9 @@ mod tests {
         assert_eq!(room("seam", true), (2.0, 2.0, 2.0, 2.0), "the browser wears no bar");
         assert_eq!(room("firefox", true), (2.0, 2.0, 2.0, 2.0));
         assert_eq!(room("foot", false), (2.0, 2.0, 2.0, 2.0), "bars turned off");
-        // Max's laptop (1600 × 1000, nothing reserved): YouTube, 1111 × 500 on
-        // the TCL, came over turned 500 × 1000 at its very top — the bar off
-        // the screen (2026-12-10). Now it stops short of the edges.
+        // Max's laptop (1600 × 1000, nothing reserved): YouTube came over
+        // 1000 tall at its very top — the bar off the screen (2026-12-10).
+        // Now a window as tall as the screen stops short of its edges.
         let laptop = hypr::MonitorInfo {
             x: -639.0,
             y: 259.0,
@@ -956,9 +1124,12 @@ mod tests {
             scale: 2.0,
             name: "eDP-2".into(),
         };
-        let wide_on_tall = Place { x: 400.0, y: 0.0, w: 1111.0, h: 500.0, tall: true };
-        let (x, y, w, h) = fit(wide_on_tall, &[], &with_room(&laptop, room("webapp-youtube", true)));
-        assert_eq!((w, h), (500.0, 971.0), "turned, as tall as leaves its bar room");
+        let tall_on_tall = Place { x: 400.0, y: 0.0, w: 500.0, h: 1111.0, tall: true };
+        let over = fit(tall_on_tall, &[], &with_room(&laptop, room("webapp-youtube", true)));
+        assert_eq!((over.2, over.3), (1111.0, 500.0), "turned: tall goes against a horizontal screen");
+        let high = Place { x: 400.0, y: 0.0, w: 1000.0, h: 1111.0, tall: false };
+        let (x, y, w, h) = fit(high, &[], &with_room(&laptop, room("webapp-youtube", true)));
+        assert_eq!((w, h), (1000.0, 971.0), "as tall as leaves its bar room");
         assert_eq!(y, 27.0, "its bar just on the screen");
         assert!(x >= 2.0 && x + w <= 1598.0);
         // A place kept against the top opens under the bar's room, never over it.

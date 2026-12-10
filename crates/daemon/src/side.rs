@@ -49,7 +49,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info};
 
-use crate::window_memory::{for_screen, is_tall, Place};
+use crate::window_memory::{is_tall, Place};
 use crate::{hypr, App};
 
 /// How much of a parked window shows, in from the right edge (logical px).
@@ -585,18 +585,15 @@ impl App {
         for (addr, s) in found {
             let small = parked_size(&s);
             let home = if small {
-                // (The app's place as it stands on this screen: turned on
-                // one of the other shape — `window_memory::for_screen`.)
-                self.window_memory.place_of(&s.class).map_or(
-                    Place {
-                        x: ux - mon.x + (uw - default.0 as f64) / 2.0,
-                        y: uy - mon.y + (uh - default.1 as f64) / 2.0,
-                        w: default.0 as f64,
-                        h: default.1 as f64,
-                        tall: is_tall(mon.w, mon.h),
-                    },
-                    |p| for_screen(p, mon.w, mon.h),
-                )
+                // (The app's place for this kind of screen, else the other
+                // kind's as it stands here — `window_memory::place_for`.)
+                self.window_memory.place_for(&s.class, mon.w, mon.h).unwrap_or(Place {
+                    x: ux - mon.x + (uw - default.0 as f64) / 2.0,
+                    y: uy - mon.y + (uh - default.1 as f64) / 2.0,
+                    w: default.0 as f64,
+                    h: default.1 as f64,
+                    tall: is_tall(mon.w, mon.h),
+                })
             } else {
                 Place {
                     x: f64::from(s.x) - mon.x,
