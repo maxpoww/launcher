@@ -5193,6 +5193,7 @@ impl App {
         // simply replaces the carrier in it, so none is exempt from the
         // squircle. (Golem's theme has it off.)
         let mut presented = false;
+        let mut lost = false;
         match renderer.render(
             &scene,
             INK,
@@ -5210,7 +5211,11 @@ impl App {
         ) {
             Ok(crate::renderer::Frame::Presented) => presented = true,
             Ok(crate::renderer::Frame::Unchanged) => {}
+            Err(e) if crate::renderer::is_surface_lost(&e) => lost = true,
             Err(e) => warn!("desktop render failed: {e:#}"),
+        }
+        if lost {
+            self.part_surface_lost(crate::shell_screens::Part::Desktop);
         }
         if moving {
             // The ease's next frame: on the frame callback when this one

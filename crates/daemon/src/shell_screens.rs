@@ -251,6 +251,19 @@ impl App {
             .find_map(|r| r.fscale.as_mut().filter(|f| f.is(proxy)))
     }
 
+    /// `part`'s renderer lost its surface (`renderer::SurfaceLost`: the GPU
+    /// can no longer draw on it, as after a screen woke on 2026-12-10): it is
+    /// made again where it is, as a move to another screen is, and the
+    /// renderer moves onto the new one. Once: a remake on its way is let be.
+    pub(crate) fn part_surface_lost(&mut self, part: Part) {
+        if self.shell_screens.remakes.iter().any(|r| r.part == part) {
+            return;
+        }
+        warn!("{}: its surface is lost; made again on its screen", part.name());
+        let here = self.part_output(part).cloned();
+        self.remake_part(part, here, None, false);
+    }
+
     /// Make `part` again on `output` (`None`: wherever the compositor puts
     /// it); `then` runs once it is up there. A move of it already on is
     /// replaced (its `then` kept when this one has none). False when it

@@ -371,6 +371,7 @@ impl App {
         };
         let (layer, qh, pending) = (top.layer.as_ref(), &self.qh, &mut top.frame_pending);
         let mut presented = false;
+        let mut lost = false;
         match renderer.render(
             &scene,
             [1.0, 1.0, 1.0, 1.0],
@@ -388,7 +389,11 @@ impl App {
         ) {
             Ok(crate::renderer::Frame::Presented) => presented = true,
             Ok(crate::renderer::Frame::Unchanged) => {}
+            Err(e) if crate::renderer::is_surface_lost(&e) => lost = true,
             Err(e) => warn!("desktop menu surface: render failed: {e:#}"),
+        }
+        if lost {
+            self.part_surface_lost(crate::shell_screens::Part::DesktopTop);
         }
         if moving {
             self.desktop_top.dirty = true;

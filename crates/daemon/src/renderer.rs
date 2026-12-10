@@ -119,6 +119,31 @@ struct BoxBackdropInstance {
     _pad: f32,
 }
 
+/// A SURFACE THE GPU CAN NO LONGER DRAW ON (2026-12-10, the dev box's TCL
+/// waking from its sleep): the compositor took the surface's buffers back
+/// without a word, every acquire timed out, and reconfiguring it failed
+/// ("Surface does not support the adapter's queue family"). The bar tried
+/// again every frame, a 2 s stall each (two acquires' timeouts), until the
+/// dock was restarted by hand. Now the renderer says so ONCE and draws
+/// nothing more until it is moved onto a new surface ([`Renderer::retarget`]):
+/// its owner makes its layer again where it is (`App::part_surface_lost`,
+/// `App::dock_surface_lost`) — what a move to another screen does.
+#[derive(Debug)]
+pub(crate) struct SurfaceLost;
+
+impl std::fmt::Display for SurfaceLost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the surface is lost; it has to be made again")
+    }
+}
+
+impl std::error::Error for SurfaceLost {}
+
+/// Whether a render failed because its surface is lost ([`SurfaceLost`]).
+pub(crate) fn is_surface_lost(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<SurfaceLost>().is_some()
+}
+
 /// A wgpu error nobody asked to catch: logged, never fatal (see
 /// `on_uncaptured_error`). The first few in full, then one in a thousand, so
 /// an error repeated every frame cannot fill the log.
@@ -272,6 +297,9 @@ pub struct Renderer {
     /// It draws on the shell's one GPU device ([`SharedGpu`]): what lets it
     /// move to another surface ([`Renderer::retarget`]).
     on_shared_gpu: bool,
+    /// Its surface is lost ([`SurfaceLost`]): nothing is drawn until
+    /// [`Renderer::retarget`] gives it a new one.
+    lost: bool,
     /// Sustained ambient animation must be frame-throttled: true for a
     /// software adapter (llvmpipe — every frame costs real cores). The GL
     /// backend no longer is: its present doesn't block since `NoVblankWait`.
@@ -1066,6 +1094,7 @@ impl Renderer {
             queue,
             config,
             on_shared_gpu,
+            lost: false,
             frame_throttle,
             pace_by_gpu,
             grow_whole: adapter.get_info().backend == wgpu::Backend::Gl,
@@ -1162,6 +1191,7 @@ impl Renderer {
         })?;
         surface.configure(&self.device, &self.config);
         self.surface = surface;
+        self.lost = false;
         self.damage_prev = None;
         self.frost = None;
         Ok(())
@@ -2109,6 +2139,11 @@ impl Renderer {
 
         // A capture's frame goes into its own texture: no swapchain image.
         let cap = self.capture.take();
+        // A lost surface is not asked again (each ask was a 1 s timeout):
+        // nothing goes on it until it is made again.
+        if self.lost && cap.is_none() {
+            return Err(SurfaceLost.into());
+        }
         let frame = if cap.is_some() {
             None
         } else {
@@ -2143,9 +2178,15 @@ impl Renderer {
                     // A new swapchain: its first image is new as a whole.
                     self.damage_prev = None;
                     damage = None;
-                    self.surface
-                        .get_current_texture()
-                        .context("swapchain unrecoverable after reconfigure")?
+                    match self.surface.get_current_texture() {
+                        Ok(frame) => frame,
+                        Err(e) => {
+                            // (See `SurfaceLost`.)
+                            tracing::warn!("swapchain unrecoverable after reconfigure ({e}): the surface is lost");
+                            self.lost = true;
+                            return Err(SurfaceLost.into());
+                        }
+                    }
                 }
                 Err(e) => return Err(anyhow!("get_current_texture: {e}")),
             };

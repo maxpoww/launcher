@@ -2218,6 +2218,7 @@ impl App {
         };
         renderer.hold_lights(orbit_only);
         let (layer, qh, frame_pending) = (&self.layer, &self.qh, &mut self.frame_pending);
+        let mut lost = false;
         let unchanged = match renderer.render(
             &scene,
             dock_ink,
@@ -2236,11 +2237,18 @@ impl App {
         ) {
             Ok(crate::renderer::Frame::Unchanged) => true,
             Ok(crate::renderer::Frame::Presented) => false,
+            Err(e) if crate::renderer::is_surface_lost(&e) => {
+                lost = true;
+                false
+            }
             Err(e) => {
                 error!("render failed: {e:#}");
                 false
             }
         };
+        if lost {
+            self.dock_surface_lost();
+        }
         if (search_animating && self.search.expand != search_target)
             || lift_animating
             || fit_animating
@@ -2557,6 +2565,7 @@ impl App {
             &mut || ask_frame(layer, qh, pending, asked),
         ) {
             Ok(frame) => self.options_frame_drawn(Some(frame)),
+            Err(e) if crate::renderer::is_surface_lost(&e) => self.part_surface_lost(crate::shell_screens::Part::Options),
             Err(e) => error!("options render failed: {e:#}"),
         }
     }

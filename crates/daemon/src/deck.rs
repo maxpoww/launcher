@@ -719,6 +719,7 @@ impl App {
 
         let scene = self.deck_scene();
         let mut presented = false;
+        let mut lost = false;
         if let Some(renderer) = self.deck_renderer.as_mut() {
             // squircle 12 matches the system rounding_power, so a thumbnail quad
             // picks up the tile's corners; thumb_base MAX keeps that mask on
@@ -748,8 +749,12 @@ impl App {
             ) {
                 Ok(crate::renderer::Frame::Presented) => presented = true,
                 Ok(crate::renderer::Frame::Unchanged) => {}
+                Err(e) if crate::renderer::is_surface_lost(&e) => lost = true,
                 Err(e) => tracing::warn!("deck render failed: {e:#}"),
             }
+        }
+        if lost {
+            self.part_surface_lost(crate::shell_screens::Part::Deck);
         }
         if !busy {
             self.deck_last_frame = None;

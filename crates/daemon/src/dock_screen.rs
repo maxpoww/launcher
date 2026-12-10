@@ -442,6 +442,18 @@ impl App {
         self.move_dock_to(Some(output), vec![command.clone()], false)
     }
 
+    /// The dock's renderer lost its surface (`renderer::SurfaceLost`): the
+    /// dock is made again on its screen, as a move is. Once: a move on its way
+    /// is let be.
+    pub(crate) fn dock_surface_lost(&mut self) {
+        if self.dock_screens.moving.is_some() {
+            return;
+        }
+        warn!("dock: its surface is lost; made again on its screen");
+        let here = self.dock_screens.output.clone();
+        self.move_dock_to(here, Vec::new(), false);
+    }
+
     /// Make the dock again on `output` (see the module's note). False when it
     /// cannot be (no kit): it stays where it is.
     fn move_dock_to(&mut self, output: Option<WlOutput>, then: Vec<Command>, old_gone: bool) -> bool {

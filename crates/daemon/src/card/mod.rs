@@ -5617,6 +5617,7 @@ impl App {
             &mut self.card_frame_pending,
         );
         let mut presented = false;
+        let mut lost = false;
         match renderer.render(
             &scene,
             paint.ink,
@@ -5634,7 +5635,11 @@ impl App {
         ) {
             Ok(crate::renderer::Frame::Presented) => presented = true,
             Ok(crate::renderer::Frame::Unchanged) => {}
+            Err(e) if crate::renderer::is_surface_lost(&e) => lost = true,
             Err(e) => warn!("card render failed: {e:#}"),
+        }
+        if lost {
+            self.part_surface_lost(crate::shell_screens::Part::Card);
         }
         // A picture on screen that has no pixels (never asked for, or pushed
         // out of its layer by newer ones) is asked for.
