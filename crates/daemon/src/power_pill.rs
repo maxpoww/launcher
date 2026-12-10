@@ -101,7 +101,7 @@ const CHIP_GAP: f32 = 8.0;
 const BREATH_PERIOD: f32 = 1.8;
 // (Max, 2026-11-03: 0.8 and 0.85 were "too red".)
 const BREATH_DEPTH: f32 = 0.5;
-const BREATH_RED: f32 = 0.6;
+pub(crate) const BREATH_RED: f32 = 0.6;
 /// Golem's own red (its palette's, the shell's red before palettes, #e05252):
 /// the breath's where the palette's is no red to the eye (Iris's dark red is a
 /// pastel pink, #fba0ad).
@@ -216,7 +216,7 @@ pub(crate) fn machine(verb: &'static str) {
 
 /// How far toward the red a breath begun at `from` is now: 0 → `BREATH_DEPTH`
 /// and back, a cosine (no edge to see); held half-way under reduced motion.
-fn breath_since(from: Instant) -> f32 {
+pub(crate) fn breath_since(from: Instant) -> f32 {
     if animation::reduce_motion() {
         return BREATH_DEPTH / 2.0;
     }
@@ -227,7 +227,7 @@ fn breath_since(from: Instant) -> f32 {
 /// The breath's red: the palette's own when it reads red (the menus' test,
 /// `desktop_menu::reads_red`), else Golem's; made `PASTEL` (part white), then
 /// LINEAR, as a fill is drawn (an sRGB red given as it is came out salmon).
-fn breath_red() -> [f32; 4] {
+pub(crate) fn breath_red() -> [f32; 4] {
     let linear = |c: [f32; 4]| -> [f32; 4] {
         std::array::from_fn(|i| if i == 3 { 1.0 } else { crate::options::srgb_to_linear(c[i]) })
     };

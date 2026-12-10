@@ -29,7 +29,8 @@
 //!   what failed) and "Recording the screen" — then, as a
 //!   gear's live pill does, the body TURNS INTO ITS PILL and sets off to its
 //!   place right of the card's (the card reborn behind it, its edge on the
-//!   pill's): the dot and the time it has run. Resting on it opens "· Stop",
+//!   pill's): the dot — recording red — and the time it has run, the pill
+//!   breathing red as the power pill does once the power key is pressed. Resting on it opens "· Stop",
 //!   and a click stops it. It says its end in place — "Saved" (a click opens
 //!   the folder), or that it could not be kept — and comes home into the
 //!   card's pill the same way backwards. (It was a task on the task pill and
@@ -89,6 +90,12 @@ const G_SAVED: &str = "\u{f00c}";
 const G_MIC_OFF: &str = "\u{f036d}";
 /// The dot is a solid disc: smaller than an outline symbol to weigh as much.
 const REC_SCALE: f32 = 0.62;
+/// …and RECORDING RED, whatever the palette (Max, 2026-12-10: *"it needs to
+/// be more red"* — on Morandi the palette's red, mixed into the ink as every
+/// reading's colour is, read pale): the universal sign of a recording, at
+/// full strength. sRGB, as the bar's words are. (What FAILED keeps the
+/// palette's red: THE STANDARD D7.)
+const REC_RED: [f32; 3] = [1.0, 0.231, 0.188];
 const REC_INK: f32 = 0.86;
 
 /// The half ring round the symbol while a dictation is written out: turns a
@@ -146,6 +153,8 @@ struct Note {
 #[derive(Debug)]
 struct RecPill {
     look: Look,
+    /// Since when it stands: its breath counts from there.
+    born: Instant,
     /// Stopped: its file is being closed.
     saving: bool,
     /// Over: kept (its folder) or not.
@@ -369,6 +378,13 @@ impl App {
             lp.said_until = Some(Instant::now() + END_SAID);
         }
         self.schedule_card_moments_frame();
+    }
+
+    /// Whether the recording's pill breathes now: standing, recording.
+    fn card_live_breathes(&self) -> bool {
+        self.card.moments.live.as_ref().is_some_and(|lp| {
+            lp.end.is_none() && !lp.saving && lp.flight.is_none() && lp.q.pos > 0.01 && !crate::animation::reduce_motion()
+        })
     }
 
     /// Whether the recording's pill still says its film is being saved.
@@ -639,13 +655,15 @@ impl App {
         if let (Some(q), Some(lp)) = (follow, self.card.moments.live.as_mut()) {
             lp.q = Glide::at(q);
         }
-        // (The dictation breathes and its ring turns; the key's sign fills.)
+        // (The dictation breathes and its ring turns; the key's sign fills;
+        // the recording's pill breathes while it records.)
         let alive = self
             .card
             .moments
             .shown
             .as_ref()
-            .is_some_and(|(s, _)| matches!(s, Said::Dictation | Said::Hold) && !self.card.moments.leaving);
+            .is_some_and(|(s, _)| matches!(s, Said::Dictation | Said::Hold) && !self.card.moments.leaving)
+            || self.card_live_breathes();
         self.card_moments_measure();
         self.sync_options_input();
         self.draw_options();
@@ -882,6 +900,16 @@ impl App {
         Rect::new(self.options_left_start(), PILL_MARGIN_Y, ph, ph)
     }
 
+    /// A symbol's colour: the gear's (`symbol_tint`), but a recording's dot
+    /// in recording red ([`REC_RED`]).
+    fn card_tint(&self, l: &Look) -> [f32; 4] {
+        if l.glyph == G_REC && l.signal == Some(Signal::Red) {
+            let ink = self.options_text_color();
+            return [REC_RED[0], REC_RED[1], REC_RED[2], ink[3]];
+        }
+        self.symbol_tint(l)
+    }
+
     /// A screenshot's small picture: the preview's, or the one kept while
     /// it folds.
     fn card_moment_thumb(&self) -> Option<u32> {
@@ -1116,7 +1144,7 @@ impl App {
                 // the new one in on its back half.
                 let (a_old, a_new) = if changing { (a * (1.0 - (m * 2.0).min(1.0)), a * back(m)) } else { (0.0, a) };
                 if let Some(was) = &st.was {
-                    self.push_moment_symbol(scene, was, self.symbol_tint(was), c, row.y, a_old, lerp(MORPH_SIZE, 1.0, a_old), row);
+                    self.push_moment_symbol(scene, was, self.card_tint(was), c, row.y, a_old, lerp(MORPH_SIZE, 1.0, a_old), row);
                 }
                 self.push_card_moment_symbol(scene, said, l, c, row, a_new);
                 // The words come in as the body's end uncovers them.
@@ -1174,7 +1202,7 @@ impl App {
                 scene.icons.push(IconInst { rect: tile, layer, tint: [0.0; 4], ring: -1.0, plate: crate::content::NO_PLATE });
                 scene.icon_fade.push(a);
             }
-            _ => self.push_moment_symbol(scene, l, self.symbol_tint(l), c, row.y, a, size, row),
+            _ => self.push_moment_symbol(scene, l, self.card_tint(l), c, row.y, a, size, row),
         }
         if let (Said::Dictation, Some(Show::Writing(since, _))) = (said, self.card.dictate_show.as_ref()) {
             // (The renderer draws rounded boxes, not arcs: the ring is dots
@@ -1217,7 +1245,7 @@ impl App {
         let y = r.y;
         self.push_plain_pill(scene, r, 1.0);
         let ink = ICON_PX * lp.look.scale * lp.look.ink * s;
-        let tint = self.symbol_tint(&lp.look);
+        let tint = self.card_tint(&lp.look);
         if fl.home {
             self.push_moment_ground(scene, r, &ground(&lp.look), 1.0 - m, 0.0, now);
             let out = 1.0 - (m * 2.0).min(1.0);
@@ -1229,7 +1257,7 @@ impl App {
         }
         self.push_moment_ground(scene, r, &ground(&fl.was), 1.0 - m, 0.0, now);
         self.push_moment_ground(scene, r, &ground(&lp.look), m, 0.0, now);
-        let was_tint = self.symbol_tint(&fl.was);
+        let was_tint = self.card_tint(&fl.was);
         if fl.was.glyph == lp.look.glyph && fl.was.scale == lp.look.scale {
             self.push_moment_symbol(scene, &lp.look, lerp4(was_tint, tint, m), c, y, 1.0, 1.0, r);
         } else {
@@ -1261,12 +1289,26 @@ impl App {
         let wq = open_up * open_up * (3.0 - 2.0 * open_up);
         let dw = ph * d;
         let r = Rect::new(full.x, PILL_MARGIN_Y + (ph - dw) / 2.0, if wq > 0.0 { lerp(ph, full.w, wq) } else { dw }, dw);
-        self.push_plain_pill(scene, r, 1.0);
+        // WHILE IT RECORDS IT BREATHES RED, as the power pill does once the
+        // power key is pressed — the same breath, the same red, its ground
+        // the same wash swelling toward it (Max, 2026-12-10: "yo lo haría
+        // latir, como el botón de apagar cuando se presiona el botón de
+        // apagado"; `power_pill.rs`).
+        if lp.end.is_none() && !lp.saving && r.w > 0.5 {
+            let radius = r.h.min(r.w) / 2.0;
+            push_neumorph(scene, r, radius, self.options_bar_is_bright(), 1.0);
+            let red = crate::power_pill::breath_red();
+            let k = crate::power_pill::breath_since(lp.born);
+            let color = lerp4(self.options_rest_wash(), [red[0], red[1], red[2], crate::power_pill::BREATH_RED], k);
+            scene.rects.push(RectInst { rect: r, radius, color, glass: 0.0, border: 0.0 });
+        } else {
+            self.push_plain_pill(scene, r, 1.0);
+        }
         self.push_moment_ground(scene, r, &ground(&lp.look), q, lp.g.clamp(0.0, 1.0), now);
         let area = self.card_live_area(&lp.look);
         let c = full.x + lerp(dw / 2.0, area / 2.0, wq);
         let sa = ((q - 0.25) / 0.35).clamp(0.0, 1.0);
-        self.push_moment_symbol(scene, &lp.look, self.symbol_tint(&lp.look), c, full.y, sa, lerp(MORPH_SIZE, 1.0, sa), r);
+        self.push_moment_symbol(scene, &lp.look, self.card_tint(&lp.look), c, full.y, sa, lerp(MORPH_SIZE, 1.0, sa), r);
         let ink = ICON_PX * lp.look.scale * lp.look.ink * s;
         let wx = c + words_off(ink, s);
         let open = lp.g.max(lp.sh).clamp(0.0, 1.0);
@@ -1303,6 +1345,7 @@ impl RecPill {
     fn new(look: Look) -> Self {
         Self {
             look,
+            born: Instant::now(),
             saving: false,
             end: None,
             said_until: None,
