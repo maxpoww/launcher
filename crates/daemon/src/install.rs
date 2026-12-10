@@ -326,6 +326,42 @@ fn attr_prefixes_id(attr: &str, id: &str) -> bool {
     key == n || (key.len() >= FUZZY_MIN && n.starts_with(&key))
 }
 
+/// The package a `.desktop` file comes from, by where it really lives:
+/// `/nix/store/<hash>-audacity-4.0.0/share/applications/…` → `audacity`.
+/// The name ends where nix's own `parseDrvName` ends it: at the first `-`
+/// that is not followed by a letter (`google-chrome-131.0` → `google-chrome`).
+/// `None` for a file outside the store (the owner's own, a Flatpak's).
+fn store_package(real: &std::path::Path) -> Option<String> {
+    let rest = real.strip_prefix("/nix/store").ok()?;
+    let dir = rest.components().next()?.as_os_str().to_str()?;
+    let (_hash, name) = dir.split_once('-')?;
+    let b = name.as_bytes();
+    let end = (0..b.len())
+        .find(|&i| b[i] == b'-' && !b.get(i + 1).is_some_and(|c| c.is_ascii_alphabetic()))
+        .unwrap_or(b.len());
+    (end > 0).then(|| name[..end].to_owned())
+}
+
+/// A confirmed GUI package none of whose ids is live may still be THERE
+/// under a NEW id: an update renamed its `.desktop` (NixOS 26.11's
+/// Audacity 4: `audacity` → `org.audacityteam.Audacity`), and the F13
+/// sweep took it for drift and forced an apply at every dock start.
+/// The proof is the file itself: a scanned app whose id relates to the
+/// attr AND whose `.desktop` lives in a store path named for the package
+/// (`apps` = id + where its file really lives). A boot into an older
+/// generation has no such file, so a real drift still forces its apply;
+/// an app of the same name from elsewhere (a Flatpak) is not the package.
+fn renamed_app(
+    attr: &str,
+    apps: &[(String, std::path::PathBuf)],
+    claimed: &HashSet<String>,
+) -> Option<String> {
+    apps.iter()
+        .filter(|(id, _)| !claimed.contains(id.as_str()) && ids_relate(attr, id))
+        .find(|(_, real)| store_package(real).is_some_and(|p| ids_relate(attr, &p)))
+        .map(|(id, _)| id.clone())
+}
+
 /// Resolve one finished install to its scanned app: a shipped desktop id
 /// present in the scan wins; else a newly-appeared app related to the attr.
 /// An id already claimed by another install is never reused. Pure — the
@@ -1493,6 +1529,7 @@ impl App {
         // apply — that run reconciles everything on its own.
         if !self.reconciled && !current.is_empty() {
             self.reconciled = true;
+            self.relearn_renamed_apps(&current, &mut claimed);
             let drifted: Vec<String> = self
                 .managed
                 .confirmed_gui_attrs()
@@ -1516,6 +1553,57 @@ impl App {
         }
 
         self.known_app_ids = current;
+    }
+
+    /// Before the F13 sweep judges drift: a confirmed GUI package none of
+    /// whose ids is live but whose own `.desktop` is in the scan under a
+    /// new id (`renamed_app`) learns that id — it was never gone. Its grid
+    /// cell goes back where the old id stood (the scan had added the new id
+    /// last, as a new app: Audacity left page 1 for the end of page 2).
+    /// Runs once a dock lifetime, and reads links only for such packages.
+    fn relearn_renamed_apps(&mut self, current: &HashSet<String>, claimed: &mut HashSet<String>) {
+        let lost: Vec<(String, Vec<String>)> = self
+            .managed
+            .confirmed_gui_attrs()
+            .into_iter()
+            .filter(|(attr, ids)| {
+                !self.busy_ids.contains(attr)
+                    && !self.pending_installs.iter().any(|p| &p.attr == attr)
+                    && !self.uninstalling.values().any(|a| a == attr)
+                    && !ids.iter().any(|d| current.contains(d))
+            })
+            .collect();
+        for (attr, old_ids) in lost {
+            let apps: Vec<(String, std::path::PathBuf)> = self
+                .entries
+                .iter()
+                .zip(&self.kinds)
+                .take(self.base_len)
+                .filter(|(e, k)| {
+                    **k == apps::EntryKind::App
+                        && current.contains(&e.id)
+                        && ids_relate(&attr, &e.id)
+                })
+                .filter_map(|(e, _)| {
+                    let real = std::fs::canonicalize(e.path.as_ref()?).ok()?;
+                    Some((e.id.clone(), real))
+                })
+                .collect();
+            let Some(new_id) = renamed_app(&attr, &apps, claimed) else {
+                continue;
+            };
+            info!(
+                "reconcile: {attr} is installed as {new_id} now (was {}); learned",
+                old_ids.join(", ")
+            );
+            claimed.insert(new_id.clone());
+            self.managed
+                .note_installed(&attr, std::slice::from_ref(&new_id), true);
+            let in_order = |id: &str| self.order.pages().iter().any(|p| p.iter().any(|x| x == id));
+            if let Some(old) = old_ids.iter().find(|d| in_order(d.as_str())) {
+                self.order.move_before(&new_id, old);
+            }
+        }
     }
 
     /// Re-upload every pending install's icon into its reserved texture
@@ -1821,6 +1909,65 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn a_store_path_names_its_package() {
+        use std::path::Path;
+        let p = |s: &str| store_package(Path::new(s));
+        assert_eq!(
+            p("/nix/store/93zy88srv6cjlmrjlhzd2y6jqhz40llq-audacity-4.0.0/share/applications/org.audacityteam.Audacity.desktop")
+                .as_deref(),
+            Some("audacity")
+        );
+        assert_eq!(
+            p("/nix/store/abc-google-chrome-131.0.6778.85/share/applications/google-chrome.desktop").as_deref(),
+            Some("google-chrome")
+        );
+        assert_eq!(p("/nix/store/abc-vlc-3.0.21/x.desktop").as_deref(), Some("vlc"));
+        assert_eq!(p("/nix/store/abc-foo/x.desktop").as_deref(), Some("foo"));
+        // Not the store: the owner's own file, a Flatpak's export.
+        assert_eq!(p("/home/max/.local/share/applications/audacity.desktop"), None);
+        assert_eq!(
+            p("/var/lib/flatpak/exports/share/applications/org.audacityteam.Audacity.desktop"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_package_renamed_by_an_update_is_learned_from_its_own_file() {
+        use std::path::PathBuf;
+        let app = |id: &str, real: &str| (id.to_owned(), PathBuf::from(real));
+        // NixOS 26.11, the dev box: Audacity 4 ships org.audacityteam.Audacity
+        // where 3.7 shipped audacity.
+        let apps = vec![
+            app("gimp", "/nix/store/h1-gimp-3.0.4/share/applications/gimp.desktop"),
+            app(
+                "org.audacityteam.Audacity",
+                "/nix/store/93zy-audacity-4.0.0/share/applications/org.audacityteam.Audacity.desktop",
+            ),
+        ];
+        assert_eq!(
+            renamed_app("audacity", &apps, &HashSet::new()).as_deref(),
+            Some("org.audacityteam.Audacity")
+        );
+        // Claimed by another package this pass: not taken twice.
+        assert_eq!(renamed_app("audacity", &apps, &set(&["org.audacityteam.Audacity"])), None);
+        // The same app from elsewhere is not the package: a real drift (an
+        // older generation without it) still forces the apply.
+        let flatpak = vec![app(
+            "org.audacityteam.Audacity",
+            "/var/lib/flatpak/exports/share/applications/org.audacityteam.Audacity.desktop",
+        )];
+        assert_eq!(renamed_app("audacity", &flatpak, &HashSet::new()), None);
+        // A related id from ANOTHER package (a plugin's own launcher) is not it.
+        let other = vec![app(
+            "audacity-helper",
+            "/nix/store/h2-sound-tools-1.0/share/applications/audacity-helper.desktop",
+        )];
+        assert_eq!(renamed_app("audacity", &other, &HashSet::new()), None);
+        // Nothing related at all.
+        assert_eq!(renamed_app("krita", &apps, &HashSet::new()), None);
     }
 
     #[test]
