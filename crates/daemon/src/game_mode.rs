@@ -31,8 +31,13 @@
 //! workspace); that window is made full screen (a store's own window — a
 //! login, an update — is left as it is), the library lets the keyboard go and
 //! steps aside. When the workspace has no window left, the library is back
-//! with the keyboard. A game that never opens a window in [`START_WAIT`] is
-//! said, and the library stays.
+//! with the keyboard — unless the start is still WAITED FOR ([`Waiting`]):
+//! only a store's own windows came and went (Steam's "Launching…", which
+//! closes seconds before the game opens its own), and the library says
+//! "Starting …" again until the game comes (Max, 11-Dec: Counter-Strike 2 from
+//! Game Mode showed the desktop, the library came back as if nothing had
+//! started, and the game opened on the desktop). A game that never opens a
+//! window in [`START_WAIT`] is said, and the library stays.
 //!
 //! WAYS IN AND OUT: Super+F11 (Golem's `binds/shell.lua` → `waverunner-ctl
 //! game-mode toggle`) and Controls → Games → Open Game Mode. Out: Super+F11
@@ -87,6 +92,29 @@ pub(crate) enum Phase {
     Starting { key: String, title: String, since: Instant },
     /// A window is on the Game Mode workspace: the library is aside.
     Playing { title: String },
+}
+
+/// A start whose game has not opened a window of its own yet. It outlives
+/// [`Phase::Starting`]: a store's own window on the workspace sets the phase
+/// to Playing (the person may have to answer it), and the start is still
+/// waited for when that window goes.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Waiting {
+    pub key: String,
+    pub title: String,
+    pub since: Instant,
+}
+
+/// The phase once the Game Mode workspace has no window left: a start still
+/// inside its [`START_WAIT`] is waited for again ("Starting …"); otherwise the
+/// library.
+pub(crate) fn phase_when_empty(waiting: Option<&Waiting>, now: Instant) -> Phase {
+    match waiting {
+        Some(w) if now.saturating_duration_since(w.since) < START_WAIT => {
+            Phase::Starting { key: w.key.clone(), title: w.title.clone(), since: w.since }
+        }
+        _ => Phase::Library,
+    }
 }
 
 /// A key of the library's, whatever hand or verb pressed it.
@@ -325,6 +353,8 @@ pub(crate) struct GameMode {
     pointer: Option<(f32, f32)>,
     /// A wheel's travel not yet a whole step.
     wheel: f32,
+    /// The start not yet answered by a window of the game's own.
+    waiting: Option<Waiting>,
 }
 
 impl GameMode {
@@ -564,6 +594,7 @@ impl App {
         };
         self.game.shown = 0.0;
         self.game.note = None;
+        self.game.waiting = None;
         self.game.lutris_asked = false;
         self.game_mode_load();
         self.game_mode_settle();
@@ -576,6 +607,7 @@ impl App {
         info!("game mode: close");
         self.game.phase = Phase::Off;
         self.game.note = None;
+        self.game.waiting = None;
         let (shown, _) = crate::hypr::special_state(WORKSPACE);
         if shown == Some(true) {
             crate::hypr::dispatch(&format!("hl.dsp.workspace.toggle_special(\"{SPECIAL}\")"));
@@ -654,6 +686,7 @@ impl App {
         if matches!(self.game.phase, Phase::Starting { .. }) {
             if nav == Nav::Back {
                 self.game.phase = Phase::Library;
+                self.game.waiting = None;
                 self.schedule_frame();
             }
             return;
@@ -693,9 +726,13 @@ impl App {
         std::thread::spawn(move || write_played(&key));
         let since = Instant::now();
         self.game.phase = Phase::Starting { key: game.key.clone(), title: game.title.clone(), since };
+        self.game.waiting = Some(Waiting { key: game.key.clone(), title: game.title.clone(), since });
         self.game.note = None;
         let timer = calloop::timer::Timer::from_duration(START_WAIT);
         let _ = self.loop_handle.insert_source(timer, move |_, _, app: &mut App| {
+            if app.game.waiting.as_ref().is_some_and(|w| w.since == since) {
+                app.game.waiting = None;
+            }
             if let Phase::Starting { since: s, title, .. } = &app.game.phase {
                 if *s == since {
                     let said = fill(tr("{game} did not open a window."), &[("game", title)]);
@@ -755,6 +792,7 @@ impl App {
         let store = STORE_CLASSES.iter().any(|s| s.eq_ignore_ascii_case(class));
         if !store {
             crate::hypr::fullscreen_on(addr);
+            self.game.waiting = None;
         }
         let title = match &self.game.phase {
             Phase::Starting { title, .. } | Phase::Playing { title } => title.clone(),
@@ -777,10 +815,22 @@ impl App {
         if windows.iter().any(|(a, _)| a != addr) {
             return;
         }
-        info!("game mode: its workspace is empty; the library is back");
-        self.game.phase = Phase::Library;
-        self.game_mode_load();
+        self.game_mode_emptied();
         self.game_mode_settle();
+    }
+
+    /// The workspace has no window left while a window was on it: a start
+    /// still waited for (only a store's own windows came and went) says
+    /// "Starting …" again; otherwise the library is back.
+    fn game_mode_emptied(&mut self) {
+        self.game.phase = phase_when_empty(self.game.waiting.as_ref(), Instant::now());
+        if let Phase::Starting { title, .. } = &self.game.phase {
+            info!("game mode: its workspace is empty; {title} is still on its way");
+        } else {
+            info!("game mode: its workspace is empty; the library is back");
+            self.game.waiting = None;
+            self.game_mode_load();
+        }
     }
 
     /// The compositor showed or hid a special workspace (`activespecial`).
@@ -801,8 +851,7 @@ impl App {
             info!("game mode: its emptied workspace was put away; shown again with the library");
             crate::hypr::dispatch(&format!("hl.dsp.workspace.toggle_special(\"{SPECIAL}\")"));
             if matches!(self.game.phase, Phase::Playing { .. }) {
-                self.game.phase = Phase::Library;
-                self.game_mode_load();
+                self.game_mode_emptied();
             }
             self.game_mode_settle();
             return;
@@ -1164,6 +1213,21 @@ mod tests {
         // A small screen at a big scale: still one of each, never nothing.
         let g = Geo::of(Rect::new(0.0, 0.0, 800.0, 500.0), 2.0);
         assert!(g.rows >= 1 && g.per_row >= 1);
+    }
+
+    #[test]
+    fn a_start_still_waited_for_says_starting_again_when_the_store_s_window_goes() {
+        let since = Instant::now();
+        let w = Waiting { key: "steam:730".into(), title: "Counter-Strike 2".into(), since };
+        // Steam's "Launching…" closed 27 s in, the game not there yet.
+        assert_eq!(
+            phase_when_empty(Some(&w), since + Duration::from_secs(27)),
+            Phase::Starting { key: "steam:730".into(), title: "Counter-Strike 2".into(), since }
+        );
+        // Past the wait (a long update): the library, as before.
+        assert_eq!(phase_when_empty(Some(&w), since + START_WAIT), Phase::Library);
+        // Nothing waited for (the game's own window closed): the library.
+        assert_eq!(phase_when_empty(None, since), Phase::Library);
     }
 
     #[test]
