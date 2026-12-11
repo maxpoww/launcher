@@ -105,6 +105,20 @@ pub(crate) struct Waiting {
     pub since: Instant,
 }
 
+/// Whether the window at `addr` is a game a store started (not the store's
+/// own window): its program's ancestors hold a store's (Steam's `reaper`,
+/// Heroic, Lutris…). Asked only of a window that opened off the Game Mode
+/// workspace while a start is waited for.
+fn started_by_a_store(addr: &str, class: &str) -> bool {
+    let Some(pid) = crate::hypr::window_pids().into_iter().find(|(_, a, _)| a == addr).map(|(_, _, p)| p) else {
+        return false;
+    };
+    let pid = u32::try_from(pid).unwrap_or(0);
+    let ancestors = options_engine::ancestors_of(pid);
+    let facts = options_engine::GameFacts { class, pid, fullscreen: true, ancestors: &ancestors, gamemode: &[] };
+    options_engine::game_on_screen(&facts).is_some()
+}
+
 /// The phase once the Game Mode workspace has no window left: a start still
 /// inside its [`START_WAIT`] is waited for again ("Starting …"); otherwise the
 /// library.
@@ -594,7 +608,11 @@ impl App {
         };
         self.game.shown = 0.0;
         self.game.note = None;
-        self.game.waiting = None;
+        // (A start whose store's window is still on the workspace — Game
+        // Mode was put away meanwhile — is still waited for.)
+        if windows.is_empty() {
+            self.game.waiting = None;
+        }
         self.game.lutris_asked = false;
         self.game_mode_load();
         self.game_mode_settle();
@@ -770,17 +788,23 @@ impl App {
         }
         let ours = workspace == WORKSPACE;
         // A game that opened elsewhere while it was waited for (a rule, a
-        // store on another screen) is brought here, by its known class.
-        let waited = match &self.game.phase {
-            Phase::Starting { key, .. } => self
-                .game
-                .games
-                .iter()
-                .find(|g| &g.key == key)
-                .and_then(|g| g.window_class.as_deref())
-                .is_some_and(|c| c.eq_ignore_ascii_case(class)),
-            _ => false,
-        };
+        // store on another screen, the focus moved while its store's own
+        // window was up) is brought here: by its known class, or — a game
+        // whose class nobody knows ahead, Counter-Strike 2's `cs2` for
+        // Steam's `steam_app_730` — because its program was started by a
+        // store and it is not the store's own window (the boost's judgement,
+        // `options_engine::game_on_screen`, asked as if it filled the screen).
+        let waited = !ours
+            && self.game.waiting.as_ref().is_some_and(|w| {
+                let known = self
+                    .game
+                    .games
+                    .iter()
+                    .find(|g| g.key == w.key)
+                    .and_then(|g| g.window_class.as_deref())
+                    .is_some_and(|c| c.eq_ignore_ascii_case(class));
+                known || started_by_a_store(addr, class)
+            });
         if !ours && !waited {
             return;
         }
