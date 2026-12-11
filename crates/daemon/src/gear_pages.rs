@@ -672,7 +672,7 @@ fn run_detached(bin: impl Into<String>, args: Vec<String>) {
     let bin: String = bin.into();
     let _ = std::thread::Builder::new()
         .name("gear-cmd".into())
-        .spawn(move || match Command::new(&bin).args(&args).output() {
+        .spawn(move || match crate::launch::without_dock_pin(&mut Command::new(&bin)).args(&args).output() {
             Ok(o) if o.status.success() => {}
             Ok(o) => warn!(
                 "gear: {bin} {args:?}: {}",

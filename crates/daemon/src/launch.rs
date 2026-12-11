@@ -116,6 +116,16 @@ fn dock_only_vars() -> &'static [&'static str] {
     }
 }
 
+/// A `Command` that starts something for the person (an `xdg-open`, a
+/// program a page runs) without the dock's own Vulkan pin — what
+/// [`launch_env`] does for a launch.
+pub(crate) fn without_dock_pin(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    for v in dock_only_vars() {
+        cmd.env_remove(v);
+    }
+    cmd
+}
+
 /// `vars` less the ticket and `drop`, with `chosen` put in place of their
 /// namesakes.
 fn env_with(
@@ -124,8 +134,10 @@ fn env_with(
     drop: &[&str],
 ) -> Vec<CString> {
     let mut env: Vec<CString> = vars
-        .filter(|(k, _)| k != WORKSPACE_TICKET && !chosen.iter().any(|(c, _)| k.to_str() == Some(*c)))
-        .filter(|(k, _)| !drop.iter().any(|d| k.to_str() == Some(*d)))
+        .filter(|(k, _)| {
+            let name = k.to_str();
+            k != WORKSPACE_TICKET && !chosen.iter().any(|(c, _)| name == Some(*c)) && !drop.iter().any(|d| name == Some(*d))
+        })
         .filter_map(|(k, v)| {
             let mut kv = k.as_bytes().to_vec();
             kv.push(b'=');
@@ -289,15 +301,26 @@ pub(crate) fn system_tool(what: &str) -> String {
 /// Skipped for lines starting with an env assignment or shell syntax — those
 /// are for `sh` to judge.
 fn warn_if_unresolvable(line: &str) {
-    let Some(tok) = line.split_whitespace().next() else {
+    let Some(tok) = first_program(line) else {
         return;
     };
-    if tok.contains('=') || tok.starts_with(['(', '{', '!']) {
-        return;
-    }
     if !on_path(tok) {
         tracing::warn!("launch: '{tok}' not found on PATH — the command will exit 127 silently");
     }
+}
+
+/// The program a launch line starts, as the shell will look it up: the first
+/// word, without the quotes the line was built with (Game Mode quotes every
+/// word: `'steam' '-silent' …` — its quotes made every Steam start warn that
+/// `'steam'` was not on the PATH, Max's log of 11-Dec). None for what is not
+/// a program name (an assignment, a group, a negation).
+fn first_program(line: &str) -> Option<&str> {
+    let tok = line.split_whitespace().next()?;
+    if tok.contains('=') || tok.starts_with(['(', '{', '!']) {
+        return None;
+    }
+    let tok = tok.trim_matches(|c| c == '\'' || c == '"');
+    (!tok.is_empty()).then_some(tok)
 }
 
 /// Shell command printing the Golem tool banner, shared by every
@@ -357,6 +380,15 @@ mod tests {
     }
 
     #[test]
+    fn the_program_of_a_quoted_launch_line_is_its_name() {
+        assert_eq!(first_program("'steam' '-silent' 'steam://rungameid/730'"), Some("steam"));
+        assert_eq!(first_program("\"heroic\" --no-gui"), Some("heroic"));
+        assert_eq!(first_program("firefox -P golem"), Some("firefox"));
+        assert_eq!(first_program("FOO=1 x-term"), None);
+        assert_eq!(first_program("''"), None);
+    }
+
+    #[test]
     fn shell_quote_wraps_and_escapes() {
         assert_eq!(shell_quote("nvim"), "'nvim'");
         assert_eq!(shell_quote("echo 'hi'"), r"'echo '\''hi'\'''");
@@ -378,9 +410,15 @@ mod tests {
         let vars = [("HOME", "/home/x"), ("VK_DRIVER_FILES", intel), ("VK_ICD_FILENAMES", intel)]
             .into_iter()
             .map(|(k, v)| (k.into(), v.into()));
-        let env = env_with(vars, &[], &["VK_DRIVER_FILES", "VK_ICD_FILENAMES"]);
+        // (The dock pinned its driver: what `pin_vulkan_driver` leaves for the log.)
+        let _ = crate::renderer::PINNED_DRIVER.set("card1 (i915): intel_icd".into());
+        let env = env_with(vars, &[], dock_only_vars());
         let text: Vec<&str> = env.iter().filter_map(|c| c.to_str().ok()).collect();
         assert_eq!(text, ["HOME=/home/x"]);
+        let mut cmd = std::process::Command::new("true");
+        without_dock_pin(&mut cmd);
+        let removed: Vec<_> = cmd.get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_owned()).collect();
+        assert_eq!(removed, ["VK_DRIVER_FILES", "VK_ICD_FILENAMES"]);
     }
 
     #[test]
