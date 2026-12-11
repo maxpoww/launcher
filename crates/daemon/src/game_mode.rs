@@ -110,11 +110,14 @@ pub(crate) struct Waiting {
 /// Heroic, Lutris…). Asked only of a window that opened off the Game Mode
 /// workspace while a start is waited for.
 fn started_by_a_store(addr: &str, class: &str) -> bool {
-    let Some(pid) = crate::hypr::window_pids().into_iter().find(|(_, a, _)| a == addr).map(|(_, _, p)| p) else {
-        return false;
-    };
-    let pid = u32::try_from(pid).unwrap_or(0);
-    let ancestors = options_engine::ancestors_of(pid);
+    // (No pid for it — an X11 window without _NET_WM_PID, a window not listed
+    // yet: the class still judges, `steam_app_…`, an emulator, gamescope.)
+    let pid = crate::hypr::window_pids()
+        .into_iter()
+        .find(|(_, a, _)| a == addr)
+        .and_then(|(_, _, p)| u32::try_from(p).ok())
+        .unwrap_or(0);
+    let ancestors = if pid > 1 { options_engine::ancestors_of(pid) } else { Vec::new() };
     let facts = options_engine::GameFacts { class, pid, fullscreen: true, ancestors: &ancestors, gamemode: &[] };
     options_engine::game_on_screen(&facts).is_some()
 }

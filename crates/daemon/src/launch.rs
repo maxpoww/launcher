@@ -109,7 +109,13 @@ fn launch_env(exec: &str) -> Vec<CString> {
 /// VK_ERROR_DEVICE_LOST. The owner's own setting (made before the dock
 /// started, when nothing is pinned) goes on as it was.
 fn dock_only_vars() -> &'static [&'static str] {
-    if crate::renderer::PINNED_DRIVER.get().is_some() {
+    dock_only_vars_when(crate::renderer::PINNED_DRIVER.get().is_some())
+}
+
+/// [`dock_only_vars`], given whether the dock pinned its driver (a test sets
+/// no process-wide state).
+fn dock_only_vars_when(pinned: bool) -> &'static [&'static str] {
+    if pinned {
         &["VK_DRIVER_FILES", "VK_ICD_FILENAMES"]
     } else {
         &[]
@@ -120,7 +126,11 @@ fn dock_only_vars() -> &'static [&'static str] {
 /// program a page runs) without the dock's own Vulkan pin — what
 /// [`launch_env`] does for a launch.
 pub(crate) fn without_dock_pin(cmd: &mut std::process::Command) -> &mut std::process::Command {
-    for v in dock_only_vars() {
+    without(cmd, dock_only_vars())
+}
+
+fn without<'a>(cmd: &'a mut std::process::Command, vars: &[&str]) -> &'a mut std::process::Command {
+    for v in vars {
         cmd.env_remove(v);
     }
     cmd
@@ -410,13 +420,17 @@ mod tests {
         let vars = [("HOME", "/home/x"), ("VK_DRIVER_FILES", intel), ("VK_ICD_FILENAMES", intel)]
             .into_iter()
             .map(|(k, v)| (k.into(), v.into()));
-        // (The dock pinned its driver: what `pin_vulkan_driver` leaves for the log.)
-        let _ = crate::renderer::PINNED_DRIVER.set("card1 (i915): intel_icd".into());
-        let env = env_with(vars, &[], dock_only_vars());
+        let vars: Vec<(std::ffi::OsString, std::ffi::OsString)> = vars.collect();
+        // The dock pinned its driver: neither name goes on.
+        let env = env_with(vars.clone().into_iter(), &[], dock_only_vars_when(true));
         let text: Vec<&str> = env.iter().filter_map(|c| c.to_str().ok()).collect();
         assert_eq!(text, ["HOME=/home/x"]);
+        // Nothing pinned (the owner set them before the dock started): they go on.
+        let env = env_with(vars.into_iter(), &[], dock_only_vars_when(false));
+        assert_eq!(env.len(), 3);
+        // A Command started for the person (the gear's xdg-open) leaves them out the same way.
         let mut cmd = std::process::Command::new("true");
-        without_dock_pin(&mut cmd);
+        without(&mut cmd, dock_only_vars_when(true));
         let removed: Vec<_> = cmd.get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_owned()).collect();
         assert_eq!(removed, ["VK_DRIVER_FILES", "VK_ICD_FILENAMES"]);
     }
