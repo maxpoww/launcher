@@ -84,10 +84,11 @@ fn spoil_in_place(name: &str) -> bool {
     true
 }
 
-/// The environment a launched app gets: this process's, less the ticket,
-/// with the language and the time zone chosen in the control panel in place
-/// of the session's (an app started now follows a choice made a moment ago;
-/// the rest of the session follows at the next login).
+/// The environment a launched app gets: this process's, less the ticket
+/// and the dock's own Vulkan pin, with the language and the time zone chosen
+/// in the control panel in place of the session's (an app started now follows
+/// a choice made a moment ago; the rest of the session follows at the next
+/// login).
 /// Built in the parent — nothing may allocate between `fork` and `exec`.
 fn launch_env(exec: &str) -> Vec<CString> {
     let mut chosen = crate::controls::session_vars(&crate::display::GolemSettings::load());
@@ -96,13 +97,35 @@ fn launch_env(exec: &str) -> Vec<CString> {
         chosen.retain(|(c, _)| *c != k);
         chosen.push((k, v));
     }
-    env_with(std::env::vars_os(), &chosen)
+    env_with(std::env::vars_os(), &chosen, dock_only_vars())
 }
 
-/// `vars` less the ticket, with `chosen` put in place of their namesakes.
-fn env_with(vars: impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)>, chosen: &[(&str, String)]) -> Vec<CString> {
+/// The variables the dock set for ITSELF and never hands on: the Vulkan
+/// driver list `renderer::pin_vulkan_driver` named (the compositor's card's
+/// driver, so the shell starts without waking a second GPU). Handed on, every
+/// app started from here saw that one driver — on a laptop with two GPUs the
+/// integrated one — and a game ran on it: Max, 11-Dec, Counter-Strike 2 from
+/// Game Mode on the Intel at 4K beside an RTX 4050, "GPU HANG" and
+/// VK_ERROR_DEVICE_LOST. The owner's own setting (made before the dock
+/// started, when nothing is pinned) goes on as it was.
+fn dock_only_vars() -> &'static [&'static str] {
+    if crate::renderer::PINNED_DRIVER.get().is_some() {
+        &["VK_DRIVER_FILES", "VK_ICD_FILENAMES"]
+    } else {
+        &[]
+    }
+}
+
+/// `vars` less the ticket and `drop`, with `chosen` put in place of their
+/// namesakes.
+fn env_with(
+    vars: impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+    chosen: &[(&str, String)],
+    drop: &[&str],
+) -> Vec<CString> {
     let mut env: Vec<CString> = vars
         .filter(|(k, _)| k != WORKSPACE_TICKET && !chosen.iter().any(|(c, _)| k.to_str() == Some(*c)))
+        .filter(|(k, _)| !drop.iter().any(|d| k.to_str() == Some(*d)))
         .filter_map(|(k, v)| {
             let mut kv = k.as_bytes().to_vec();
             kv.push(b'=');
@@ -344,9 +367,20 @@ mod tests {
         let vars = [("LANG", "en_US.UTF-8"), ("HOME", "/home/x"), (WORKSPACE_TICKET, "t")]
             .into_iter()
             .map(|(k, v)| (k.into(), v.into()));
-        let env = env_with(vars, &[("LANG", "es_BO.UTF-8".to_owned()), ("TZ", "America/La_Paz".to_owned())]);
+        let env = env_with(vars, &[("LANG", "es_BO.UTF-8".to_owned()), ("TZ", "America/La_Paz".to_owned())], &[]);
         let text: Vec<&str> = env.iter().filter_map(|c| c.to_str().ok()).collect();
         assert_eq!(text, ["HOME=/home/x", "LANG=es_BO.UTF-8", "TZ=America/La_Paz"]);
+    }
+
+    #[test]
+    fn the_dock_s_own_vulkan_pin_is_not_handed_to_a_game() {
+        let intel = "/run/opengl-driver/share/vulkan/icd.d/intel_icd.x86_64.json";
+        let vars = [("HOME", "/home/x"), ("VK_DRIVER_FILES", intel), ("VK_ICD_FILENAMES", intel)]
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()));
+        let env = env_with(vars, &[], &["VK_DRIVER_FILES", "VK_ICD_FILENAMES"]);
+        let text: Vec<&str> = env.iter().filter_map(|c| c.to_str().ok()).collect();
+        assert_eq!(text, ["HOME=/home/x"]);
     }
 
     #[test]
