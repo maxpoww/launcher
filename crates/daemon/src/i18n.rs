@@ -577,12 +577,14 @@ mod tests {
         assert_eq!(laid["Wi-Fi"], es["Wi-Fi"]);
     }
 
-    /// Latin America's Spanish speaks with "vos" in places ("Presioná una
-    /// tecla"); Spain never does, nor says "acá" — and its word is
-    /// "computador", not "ordenador" (six later strings had slipped,
-    /// 2026-12-12). What Spain reads, laid over Spanish, holds none of them.
+    /// Spanish speaks with "tú", in Latin America's catalogue too (Max's
+    /// decision 38, 2026-12-12: some twenty strings said "vos" — "Presioná una
+    /// tecla" on the first lock — beside 2,800 that never did, and an
+    /// installer that says "Selecciona"). Spain says no "acá" either, and its
+    /// word is "computador", not "ordenador" (six later strings had slipped).
+    /// What Spain reads, laid over Spanish, holds none of them.
     #[test]
-    fn spain_is_not_spoken_to_with_vos() {
+    fn spanish_is_not_spoken_with_vos() {
         let table = |tag: &str| -> HashMap<String, String> {
             let (_, text) = EMBEDDED.iter().find(|(t, _)| *t == tag).expect("built in");
             serde_json::from_str(text).expect("parses")
@@ -592,6 +594,7 @@ mod tests {
             // (The search words of the About page name every word for it.)
             assert!(!there.contains("ordenador") || en.contains("computer name"), "es_ES: {en:?} → {there:?}");
         }
+        let latin_america = laid.clone();
         laid.extend(spain);
         let vos = [
             "Presioná", "Elegí", "Hacé", "Tocá", "tocá", "Agregá", "Preguntá", "Probá", "probá", "Subí", "Abrí",
@@ -603,6 +606,13 @@ mod tests {
                 assert!(!there.contains(word), "Spain reads {word:?}: {en:?} → {there:?}");
             }
         }
+        for (en, there) in &latin_america {
+            // ("acá" is Latin America's own word; only the verbs are held.)
+            for word in vos.iter().filter(|w| **w != " acá") {
+                assert!(!there.contains(word), "Spanish says {word:?}: {en:?} → {there:?}");
+            }
+        }
+        assert_eq!(latin_america["Press any key to unlock"], "Presiona una tecla para desbloquear");
         assert_eq!(laid["Press any key to unlock"], "Pulsa una tecla para desbloquear");
     }
 
