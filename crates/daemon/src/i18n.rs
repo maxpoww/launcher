@@ -577,6 +577,35 @@ mod tests {
         assert_eq!(laid["Wi-Fi"], es["Wi-Fi"]);
     }
 
+    /// Latin America's Spanish speaks with "vos" in places ("Presioná una
+    /// tecla"); Spain never does, nor says "acá" — and its word is
+    /// "computador", not "ordenador" (six later strings had slipped,
+    /// 2026-12-12). What Spain reads, laid over Spanish, holds none of them.
+    #[test]
+    fn spain_is_not_spoken_to_with_vos() {
+        let table = |tag: &str| -> HashMap<String, String> {
+            let (_, text) = EMBEDDED.iter().find(|(t, _)| *t == tag).expect("built in");
+            serde_json::from_str(text).expect("parses")
+        };
+        let (mut laid, spain) = (table("es"), table("es_ES"));
+        for (en, there) in &spain {
+            // (The search words of the About page name every word for it.)
+            assert!(!there.contains("ordenador") || en.contains("computer name"), "es_ES: {en:?} → {there:?}");
+        }
+        laid.extend(spain);
+        let vos = [
+            "Presioná", "Elegí", "Hacé", "Tocá", "tocá", "Agregá", "Preguntá", "Probá", "probá", "Subí", "Abrí",
+            "iniciá", "escribí ", "escribís", "entrás", "preguntás", "Instalalo", "Formateala", "Prendela",
+            "Descargalo", " acá",
+        ];
+        for (en, there) in &laid {
+            for word in vos {
+                assert!(!there.contains(word), "Spain reads {word:?}: {en:?} → {there:?}");
+            }
+        }
+        assert_eq!(laid["Press any key to unlock"], "Pulsa una tecla para desbloquear");
+    }
+
     #[test]
     fn a_search_folds_case_and_accents() {
         assert_eq!(fold("Energía"), "energia");
