@@ -336,7 +336,8 @@ pub(crate) fn materialize_entry() {
         .filter(|p| p.exists())
         .map_or_else(|| "waverunner-ctl".to_owned(), |p| p.to_string_lossy().into_owned());
     let contents = format!(
-        "[Desktop Entry]\nType=Application\nName=Standard Files\nName[es]=Archivos de Standard\n\
+        "[Desktop Entry]\nType=Application\nName=Files\nName[es]=Archivos\nName[fr]=Fichiers\n\
+         Name[de]=Dateien\nName[it]=File\nName[pt]=Arquivos\nName[pt_PT]=Ficheiros\n\
          Comment=Your folders, in a window\nComment[es]=Tus carpetas, en una ventana\n\
          Exec={ctl} files %f\nIcon=golem-files\nStartupWMClass={APP_ID}\n\
          MimeType=inode/directory;\nCategories=System;FileManager;\nTerminal=false\n"

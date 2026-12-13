@@ -80,13 +80,32 @@ fn recorder() -> PathBuf {
     std::env::var_os("WAVERUNNER_WF_RECORDER").map_or_else(|| PathBuf::from("wf-recorder"), PathBuf::from)
 }
 
-/// Videos → Screencasts, in the owner's own Videos folder.
+/// Videos → Screencasts (in Spanish Vídeos → Grabaciones de pantalla), in the
+/// owner's own Videos folder.
 fn folder() -> PathBuf {
     let home = crate::filer::home();
     let conf = std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from);
     let text = std::fs::read_to_string(conf.join("user-dirs.dirs")).unwrap_or_default();
     let videos = crate::filer::user_dir(&text, &home, "VIDEOS").filter(|d| *d != home).unwrap_or_else(|| home.join("Videos"));
-    videos.join("Screencasts")
+    captures_dir(&videos, crate::i18n::trc("Screencasts|folder"), "Screencasts")
+}
+
+/// A captures folder named in the owner's language (Max, 2026-12-13: the
+/// subfolders in each person's language, not "Screenshots" in a Spanish
+/// Imágenes): the one in that language when it is there; else the English one
+/// a machine made before (its pictures stay where they are: nothing is moved);
+/// else a new one in that language. Golem's `golem-screenshot` keeps the same
+/// rule, so the two never split the pictures between two folders.
+fn captures_dir(parent: &Path, own: &str, english: &str) -> PathBuf {
+    let shown = parent.join(own);
+    if shown.is_dir() {
+        return shown;
+    }
+    let before = parent.join(english);
+    if before.is_dir() {
+        return before;
+    }
+    shown
 }
 
 /// `Screencast 2026-11-16 14-03-21.mp4`: the screenshots' way of naming.
@@ -101,7 +120,7 @@ pub(crate) fn shots_folder() -> PathBuf {
     let conf = std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from);
     let text = std::fs::read_to_string(conf.join("user-dirs.dirs")).unwrap_or_default();
     let pictures = crate::filer::user_dir(&text, &home, "PICTURES").filter(|d| *d != home).unwrap_or_else(|| home.join("Pictures"));
-    pictures.join("Screenshots")
+    captures_dir(&pictures, crate::i18n::trc("Screenshots|folder"), "Screenshots")
 }
 
 /// A REGION OF THE SCREEN as a picture, asked from the card: the owner drags
@@ -360,6 +379,24 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_captures_folder_is_the_owners_language_unless_an_english_one_is_already_there() {
+        let base = std::env::temp_dir().join(format!("captures-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        // Nothing yet: the owner's language.
+        assert_eq!(captures_dir(&base, "Capturas de pantalla", "Screenshots"), base.join("Capturas de pantalla"));
+        // A machine from before: its English folder goes on (nothing moved).
+        std::fs::create_dir(base.join("Screenshots")).unwrap();
+        assert_eq!(captures_dir(&base, "Capturas de pantalla", "Screenshots"), base.join("Screenshots"));
+        // Once the owner's own exists (made or renamed by hand), that one.
+        std::fs::create_dir(base.join("Capturas de pantalla")).unwrap();
+        assert_eq!(captures_dir(&base, "Capturas de pantalla", "Screenshots"), base.join("Capturas de pantalla"));
+        // English: the same name both ways.
+        assert_eq!(captures_dir(&base, "Screenshots", "Screenshots"), base.join("Screenshots"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn the_time_reads_as_a_clock() {

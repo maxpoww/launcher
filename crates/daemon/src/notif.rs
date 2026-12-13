@@ -183,6 +183,25 @@ pub(crate) fn amber() -> [f32; 4] {
     crate::palette::accent_srgb()
 }
 
+/// How much of the accent the lock screen's bell shows with notifications
+/// unread: a ground that reads as the colour itself (Max, 2026-12-13: "la
+/// campana se pone de color"), the glyph white on it.
+const LOCK_BELL_AMBER_A: f32 = 0.45;
+
+/// The lock's bell ground with notifications unread: `accent` at
+/// [`LOCK_BELL_AMBER_A`] IN THE PICTURE the lock shows. The bell reaches the lock
+/// as a file (`stats.rs` `lock_bell_tick`, the renderer's `capture`), and the
+/// capture un-premultiplies the stored sRGB bytes: a faint tint mixed into the
+/// white wash (the bar's own recipe) came out pure white, so the lock's bell only
+/// went a lighter grey (13-Dec, measured in a VM: 255,255,255 at 31 %). The fill
+/// is chosen so the stored bytes are the accent × alpha, which that capture
+/// turns back into the accent.
+fn lock_bell_amber(accent: [f32; 4]) -> [f32; 4] {
+    let a = LOCK_BELL_AMBER_A;
+    let fill = |c: f32| crate::options::srgb_to_linear((c * a).clamp(0.0, 1.0)) / a;
+    [fill(accent[0]), fill(accent[1]), fill(accent[2]), a]
+}
+
 /// Below this a morph progress counts as "not showing at all" — a visibility
 /// test, not a settle threshold (the settle comes from
 /// [`animation::settle_t`], measured in real geometry).
@@ -2534,15 +2553,7 @@ impl App {
         // battery in its colour.)
         let unread = self.notif_unread() > 0;
         if unread {
-            let amber_fill = [amber()[0], amber()[1], amber()[2], 0.72];
-            base = lerp4(base, amber_fill, 0.33);
-            scene.overlay_shadows.push(ShadowInst {
-                rect,
-                radius,
-                blur: 3.0,
-                color: [amber()[0], amber()[1], amber()[2], 0.22],
-                edges: [1.0, 1.0, 1.0, 1.0],
-            });
+            base = lock_bell_amber(amber());
         }
         scene.rects.push(RectInst {
             rect,
@@ -4166,6 +4177,28 @@ fn mk_line(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The lock's bell, as its capture writes it: a fill drawn premultiplied,
+    /// stored as sRGB bytes, then divided by its alpha (renderer `capture`).
+    fn as_captured(fill: [f32; 4]) -> [u8; 4] {
+        let a = (fill[3] * 255.0).round();
+        let stored = |c: f32| (crate::options::linear_to_srgb(c * fill[3]) * 255.0).round();
+        let un = |c: f32| ((c * 255.0 + a / 2.0) / a).floor().min(255.0) as u8;
+        [un(stored(fill[0])), un(stored(fill[1])), un(stored(fill[2])), a as u8]
+    }
+
+    #[test]
+    fn the_lock_bell_with_unread_notes_shows_the_accent_not_white() {
+        // The peach accent (#ffbe98).
+        let accent = [1.0, 190.0 / 255.0, 152.0 / 255.0, 1.0];
+        let [r, g, b, a] = as_captured(lock_bell_amber(accent));
+        assert!(r >= 250 && (185..=195).contains(&g) && (147..=157).contains(&b), "{r},{g},{b}");
+        assert_eq!(a, (LOCK_BELL_AMBER_A * 255.0).round() as u8);
+        // What it replaced, the bar's recipe: white once captured (the bug).
+        let old = lerp4(crate::options::wash(true, 0.11), [accent[0], accent[1], accent[2], 0.72], 0.33);
+        let [r, g, b, _] = as_captured(old);
+        assert!(r == 255 && g == 255 && b == 255, "the old ground was white: {r},{g},{b}");
+    }
 
     fn sample(id: u32, ts: u64, summary: &str) -> ActiveNotification {
         ActiveNotification {

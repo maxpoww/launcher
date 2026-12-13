@@ -591,9 +591,8 @@ pub(crate) fn user_places() -> Vec<(&'static str, PathBuf)> {
         .iter()
         .map(|&k| (k, crate::filer::user_dir(&text, &home, k).unwrap_or_else(|| home.join(fallback(k)))))
         .collect();
-    if let Some(pics) = out.get(4).map(|(_, p)| p.clone()) {
-        out.push(("SCREENSHOTS", pics.join("Screenshots")));
-    }
+    // (The captures' own folder, in the owner's language: `record.rs`.)
+    out.push(("SCREENSHOTS", crate::record::shots_folder()));
     let mut seen = std::collections::HashSet::new();
     out.retain(|(_, d)| d.is_dir() && d.as_path() != home.as_path() && seen.insert(d.components().collect::<PathBuf>()));
     out
