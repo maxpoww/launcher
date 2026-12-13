@@ -1536,6 +1536,14 @@ pub(crate) fn danger_srgb() -> [f32; 4] {
     let t = signals();
     srgb(shell_words(t.as_text(t.c[0x08])))
 }
+/// The palette's AMBER (its base09, the standard slot's orange), whatever its
+/// accent: the bell's colour (Max, 2026-12-13: "la campana siempre ámbar" —
+/// Morandi's accent is a blue-grey, its amber #d9a66b). The chips and buttons
+/// keep the accent.
+pub(crate) fn amber_srgb() -> [f32; 4] {
+    let t = signals();
+    srgb(shell_words(t.as_text(t.c[0x09])))
+}
 /// The palette's red as it is, for a FILL (the round power pill's breath):
 /// the words' red is lifted to read on the ground, which on a dark look
 /// turned a red ground pink.
@@ -5430,6 +5438,8 @@ mod tests {
         assert!(!dark.dynamic && dark.dark);
         assert_eq!((dark.id.as_str(), dark.name.as_str()), (DEFAULT_ID, "Morandi"));
         assert_eq!(dark.accent_slot, p.accent, "the palette's own accent, always");
+        // The bell's amber is the amber slot, not Morandi's blue-grey accent.
+        assert_ne!(dark.c[0x09], dark.accent(), "Morandi's amber is not its accent");
         assert!(rel_lum(dark.bg()) < rel_lum(dark.ink()), "dark: light ink on a dark ground");
         let light = resolve(&golem_choice(), false);
         assert!(!light.dynamic);
