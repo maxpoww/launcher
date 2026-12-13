@@ -825,10 +825,12 @@ The big daemon files are cohesive but long — go straight to the function:
   writes dconf's icon-theme for the apps.
 - `palette.rs` — THE PALETTE (Max, 2026-10-14: "the pallete have to be everywhere, like omarchy
   does"): sixteen colours in the base16 layout (base00 ground … base07 brightest ink, base08..0F
-  the hues), a dark and a light variant and an accent slot. Golem's own is `assets/palettes/
-  golem.json` (its base01 IS Seam's chrome colour rgb(29,32,38); its light greys ARE the light Files
-  Max tuned), beside Catppuccin, Gruvbox and Nord (tinted-theming base16, hues in the standard
-  slots so the accent's names stay true; `every_built_in_palette_reads_and_reads_well`); the owner's go in
+  the hues), a dark and a light variant and an accent slot. The DEFAULT is Morandi (`DEFAULT_ID`, the
+  curated box's `morandi`; Max, 2026-12-13: "our palettes are all 6 colours … get rid of the Standard
+  palette … for now lets use MORANDI"): Dynamic's stand-in, the shell's own at Off, the fallback.
+  Standard's own eight-colour `golem.json` is ERASED; a saved `"golem"` reads as Morandi; its file
+  lives on only as the generators' test fixture (`tests/fixtures/standard-palette.json`). The curated
+  box is `assets/palettes/golem-palettes.json` (six-colour souls); the owner's go in
   `~/.config/golem/palettes/*.json`. The choice is `colors` in `settings.json` (`ColorChoice`:
   `dynamic`, `palette`, `dark_websites`); the ACCENT is always the palette's own (its file's
   `accent` slot — Max, 2026-10-15: "should come from the pallete, not apart"; no picker). DYNAMIC ON (default) = the shell

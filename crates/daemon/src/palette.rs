@@ -52,8 +52,15 @@ use crate::display::GolemSettings;
 /// One colour, sRGB bytes.
 pub(crate) type Rgb = [u8; 3];
 
-/// Golem's palette, the default.
+/// What a saved choice called Standard's own palette: eight colours, erased
+/// 2026-12-13 (Max: "our palettes are all 6 colours … get rid of the Standard
+/// palette … for now let's use MORANDI"). A choice that still says it gets the
+/// default ([`DEFAULT_ID`]).
 pub(crate) const GOLEM: &str = "golem";
+
+/// The default palette (Morandi, for now): what a choice of the erased "golem"
+/// gets, Dynamic's stand-in while it has no picture, and the shell's own at Off.
+pub(crate) const DEFAULT_ID: &str = "morandi";
 
 /// The palette made from the wallpaper (see [`dynamic_palette`]).
 pub(crate) const DYNAMIC_ID: &str = "dynamic";
@@ -62,12 +69,6 @@ pub(crate) const DYNAMIC_ID: &str = "dynamic";
 /// palette is kept off them.
 const STOCK: &str = include_str!("../assets/palettes/stock.json");
 
-/// The palettes inside the daemon: (id, file), Golem's first. The others are
-/// base16 schemes from tinted-theming (MIT) whose hues sit in the standard
-/// slots (red in base08… brown in base0F), as every role here assumes.
-const BUILT_IN: &[(&str, &str)] = &[
-    (GOLEM, include_str!("../assets/palettes/golem.json")),
-];
 
 /// THE CURATED BOX (Max, 2026-10-16; made in ~/Golem/work/palettes): the
 /// palettes the Colours page offers, in its order — greys and neutrals, the
@@ -325,8 +326,8 @@ impl ColorChoice {
     pub(crate) fn palette_id(&self) -> &str {
         match (self.palette.as_deref(), self.dynamic) {
             (_, Some(true)) | (None, None) => DYNAMIC_ID,
+            (Some(GOLEM), _) | (None, Some(false)) => DEFAULT_ID,
             (Some(p), _) => p,
-            (None, Some(false)) => GOLEM,
         }
     }
     /// The Apps slider, the old switch carried over (off → 0).
@@ -792,9 +793,7 @@ fn curated() -> &'static [Palette] {
 /// checks every one of them must pass.
 #[cfg(test)]
 pub(crate) fn shipped() -> Vec<Palette> {
-    let mut out: Vec<Palette> = BUILT_IN.iter().filter_map(|(id, text)| parse(id, text)).collect();
-    out.extend(curated().iter().cloned());
-    out
+    curated().to_vec()
 }
 
 /// Every palette there is: the curated box in its order, then the owner's by name.
@@ -810,7 +809,7 @@ pub(crate) fn all() -> Vec<Palette> {
                 return None;
             }
             let id = p.file_stem()?.to_str()?.to_owned();
-            if BUILT_IN.iter().any(|(b, _)| *b == id) || curated().iter().any(|c| c.id == id) {
+            if id == GOLEM || curated().iter().any(|c| c.id == id) {
                 return None;
             }
             parse(&id, &std::fs::read_to_string(&p).ok()?)
@@ -941,6 +940,11 @@ pub(crate) fn resolve(choice: &ColorChoice, dark: bool) -> Theme {
         all().into_iter().find(|p| p.id == want)
     }
     .unwrap_or_else(golem);
+    resolve_with(choice, want, p, dark)
+}
+
+/// [`resolve`] once the palette is found (`want` = the choice's palette id).
+fn resolve_with(choice: &ColorChoice, want: &str, p: Palette, dark: bool) -> Theme {
     // Each surface through its levels: Auto's defaults and Ambient's sun apply
     // here (the programs and the web through the held look, if one).
     let apps = choice.levels(Surface::Apps, crate::lighting::ambient_line(), dark);
@@ -977,8 +981,10 @@ pub(crate) fn resolve(choice: &ColorChoice, dark: bool) -> Theme {
     }
 }
 
+/// The default palette ([`DEFAULT_ID`], Morandi for now): Dynamic's stand-in,
+/// the shell's own at Off, and what an unknown choice falls back to.
 pub(crate) fn golem() -> Palette {
-    parse(GOLEM, BUILT_IN[0].1).expect("Golem's palette parses")
+    curated().iter().find(|p| p.id == DEFAULT_ID).cloned().expect("the default palette is in the curated box")
 }
 
 /// The makers' colours, in the same look as `t`: what the programs wear
@@ -1491,7 +1497,7 @@ pub(crate) fn current() -> Arc<Theme> {
     if let Some(t) = CURRENT.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
         return t.clone();
     }
-    Arc::new(resolve(&ColorChoice { palette: Some(GOLEM.to_owned()), ..Default::default() }, true))
+    Arc::new(resolve(&ColorChoice { palette: Some(DEFAULT_ID.to_owned()), ..Default::default() }, true))
 }
 
 /// Whether the shell colours itself from the screen (the default).
@@ -1599,7 +1605,7 @@ fn signals() -> Arc<Theme> {
     // read of the settings file here.)
     let dark = SHELL_IS_DARK.load(Ordering::Relaxed);
     OWN[usize::from(dark)]
-        .get_or_init(|| Arc::new(resolve(&ColorChoice { palette: Some(GOLEM.to_owned()), ..Default::default() }, dark)))
+        .get_or_init(|| Arc::new(resolve(&ColorChoice { palette: Some(DEFAULT_ID.to_owned()), ..Default::default() }, dark)))
         .clone()
 }
 
@@ -4811,6 +4817,19 @@ mod tests {
         ColorChoice { palette: Some(GOLEM.to_owned()), ..Default::default() }
     }
 
+    /// Standard's own eight-colour palette, erased 2026-12-13: kept only as the
+    /// fixture the generators are checked against (its colours are known).
+    const STANDARD_TEST: &str = include_str!("../tests/fixtures/standard-palette.json");
+
+    fn fixture() -> Palette {
+        parse("standard-test", STANDARD_TEST).expect("the fixture parses")
+    }
+
+    fn fixture_theme(dark: bool) -> Theme {
+        let c = ColorChoice { palette: Some("standard-test".to_owned()), ..Default::default() };
+        resolve_with(&c, "standard-test", fixture(), dark)
+    }
+
     /// A theme of a palette as made, in a look.
     fn plain(p: &Palette, dark: bool) -> Theme {
         Theme {
@@ -5396,42 +5415,47 @@ mod tests {
     }
 
     #[test]
-    fn golems_palette_reads_and_resolves() {
-        let p = parse(GOLEM, BUILT_IN[0].1).expect("parses");
-        assert_eq!(p.name, "Standard");
-        assert_eq!(p.accent, 0x09);
-        assert_eq!(p.dark[0x09], [0xff, 0xbe, 0x98], "the desktop's peach");
+    fn the_default_is_morandi_and_a_choice_of_the_erased_standard_gets_it() {
+        // (Max, 2026-12-13: our palettes are six colours; Standard's own,
+        // eight, erased — "for now let's use MORANDI".)
+        let p = golem();
+        assert_eq!((p.id.as_str(), p.name.as_str()), (DEFAULT_ID, "Morandi"));
+        assert!(curated().iter().all(|c| c.id != GOLEM), "no palette called golem is left");
+        // A settings file that still names it, or the old "dynamic off": Morandi.
+        let named: ColorChoice = serde_json::from_str(r#"{"palette":"golem"}"#).unwrap();
+        assert_eq!(named.palette_id(), DEFAULT_ID);
+        let old: ColorChoice = serde_json::from_str(r#"{"dynamic":false,"accent":"base0D"}"#).unwrap();
+        assert_eq!(old.palette_id(), DEFAULT_ID);
         let dark = resolve(&golem_choice(), true);
         assert!(!dark.dynamic && dark.dark);
-        assert_eq!(dark.accent(), [0xff, 0xbe, 0x98]);
+        assert_eq!((dark.id.as_str(), dark.name.as_str()), (DEFAULT_ID, "Morandi"));
+        assert_eq!(dark.accent_slot, p.accent, "the palette's own accent, always");
         assert!(rel_lum(dark.bg()) < rel_lum(dark.ink()), "dark: light ink on a dark ground");
         let light = resolve(&golem_choice(), false);
         assert!(!light.dynamic);
-        assert_eq!(light.accent_slot, 0x09, "the palette's own accent, always");
-        // An old settings file that still names an accent of its own: ignored.
-        let old: ColorChoice = serde_json::from_str(r#"{"dynamic":false,"accent":"base0D"}"#).unwrap();
-        assert_eq!(old.palette_id(), GOLEM);
-        assert_eq!(resolve(&old, true).accent_slot, 0x09);
         assert!(rel_lum(light.bg()) > rel_lum(light.ink()), "light: dark ink on a light ground");
+        // No palette at all is still Dynamic (the default since October).
+        assert_eq!(ColorChoice::default().palette_id(), DYNAMIC_ID);
     }
 
     #[test]
     fn golems_light_is_the_files_window_max_tuned() {
         // 2026-10-14: Files' light look, tuned by eye — the palette carries it now.
-        let t = resolve(&golem_choice(), false);
+        let t = fixture_theme(false);
         assert_eq!(t.surface(), [0xdc, 0xd9, 0xd1], "ground");
         assert_eq!(t.raised(), [0xce, 0xcb, 0xc2], "side");
         assert_eq!(t.bg(), [0xea, 0xe7, 0xe0], "fields");
         assert_eq!(t.ink(), [0x27, 0x25, 0x1f], "ink");
         // And the dock's red stays the dock's red.
-        assert_eq!(resolve(&golem_choice(), true).c[0x08], [0xe0, 0x52, 0x52]);
+        assert_eq!(fixture_theme(true).c[0x08], [0xe0, 0x52, 0x52]);
     }
 
     #[test]
     fn every_built_in_palette_reads_and_reads_well() {
-        // (Golem's palette is the fallback behind the box, not one of its tiles.)
-        for (id, text) in BUILT_IN {
-            let p = &parse(id, text).unwrap_or_else(|| panic!("{id} parses"));
+        // (The default, Morandi, is the fallback behind the box and one of its
+        // tiles; the fixture is Standard's old file.)
+        for p in [fixture(), golem()] {
+            let (id, p) = (p.id.clone(), &p);
             for (dark, c) in [(true, p.dark), (false, p.light)] {
                 let t = Theme { c, ..plain(p, dark) };
                 // The ground is on the look's side, and the ink reads on it.
@@ -5443,8 +5467,7 @@ mod tests {
 
     #[test]
     fn a_palette_without_a_light_variant_is_turned_over() {
-        let text = BUILT_IN[0].1;
-        let mut v: serde_json::Value = serde_json::from_str(text).unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(STANDARD_TEST).unwrap();
         v.as_object_mut().unwrap().remove("light");
         let p = parse("x", &v.to_string()).unwrap();
         assert_eq!(p.light[0], p.dark[7]);
@@ -5464,7 +5487,7 @@ mod tests {
 
     #[test]
     fn the_files_carry_the_palette() {
-        let t = resolve(&golem_choice(), true);
+        let t = fixture_theme(true);
         let foot = foot_ini(&t);
         assert!(foot.contains("initial-color-theme=dark") && foot.contains("[colors-light]"));
         assert!(foot.contains("background=16171a"));
@@ -5515,7 +5538,8 @@ mod tests {
         assert_eq!(json["web"], false, "websites stay as made unless asked");
         assert_eq!(json["apps"], true);
         assert_eq!(json["webapp_hosts"][0], "open.spotify.com");
-        assert_eq!(json["web_bg"], "#1d2026");
+        // (The websites' ground under a default choice: the default palette's, Morandi's.)
+        assert_eq!(json["web_bg"], "#1c1916");
         let nvim = nvim_lua(&t);
         assert!(nvim.contains("base09 = '#ffbe98',") && nvim.contains("vim.o.background = 'dark'"));
     }

@@ -2357,15 +2357,18 @@ mod tests {
         // The palette's ground for the compositor's start; the focused
         // border only when the shell wears the palette (dynamic colour off);
         // THE STANDARD (D10): no dim, the unfocused border the ink at `line`.
+        // (The default palette's ground: Morandi's since Standard's own was
+        // erased, 2026-12-13.)
         assert!(
-            lua.contains("hl.config({ general = { col = { inactive_border = 'rgba(ffffff1f)' } }, misc = { background_color = 0xff16171a }, decoration = { dim_strength = 0 } })"),
+            lua.contains("hl.config({ general = { col = { inactive_border = 'rgba(ffffff1f)' } }, misc = { background_color = 0xff14110e }, decoration = { dim_strength = 0 } })"),
             "{lua}"
         );
         assert!(!lua.contains("active_border = {"), "{lua}");
         store.colors = Some(crate::palette::ColorChoice { palette: Some(crate::palette::GOLEM.to_owned()), ..Default::default() });
         let lua = store.lua();
-        assert!(lua.contains("active_border = { colors = { 'rgba(ffbe98ff)' }, angle = 90 }, inactive_border = 'rgba(ffffff1f)'"), "{lua}");
-        assert!(lua.contains("background_color = 0xff16171a"), "{lua}");
+        // A choice that still names the erased "golem" wears the default: Morandi's accent.
+        assert!(lua.contains("active_border = { colors = { 'rgba(74a3c4ff)' }, angle = 90 }, inactive_border = 'rgba(ffffff1f)'"), "{lua}");
+        assert!(lua.contains("background_color = 0xff14110e"), "{lua}");
     }
 
     #[test]

@@ -632,18 +632,12 @@ fn palette_cards(groups: &mut Vec<Group>, picked: &crate::palette::ColorChoice) 
     groups.push(Group { tiles: true, ..group(None, "colors-palette", 110.0, choices) });
 }
 
-/// The cards' choices, in order: Dynamic, Standard's own, `palettes`, "+".
+/// The cards' choices, in order: Dynamic, `palettes`, "+". (Standard's own
+/// eight-colour palette had a card of its own here until it was erased,
+/// 2026-12-13; the default, Morandi, is in the curated box.)
 fn palette_choices(now: &str, card_dark: bool, palettes: Vec<crate::palette::Palette>) -> Vec<Choice> {
     let mut choices = vec![Choice { swatch: Vec::new(), ..choice(tr("Dynamic"), now == crate::palette::DYNAMIC_ID, crate::palette::DYNAMIC_ID) }];
-    // STANDARD'S OWN PALETTE, a card of its own (the manual's findings, 22-Nov:
-    // once another palette was picked, Standard's could not be picked again —
-    // it is not in the curated box, and only "Dynamic" led back to a default).
-    let standard = crate::palette::golem();
-    choices.push(Choice {
-        swatch: crate::palette::swatch(&standard, card_dark),
-        ..choice(standard.name.clone(), now == crate::palette::GOLEM, crate::palette::GOLEM)
-    });
-    choices.extend(palettes.into_iter().filter(|p| p.id != crate::palette::GOLEM).map(|p| {
+    choices.extend(palettes.into_iter().map(|p| {
         let swatch = crate::palette::swatch(&p, card_dark);
         Choice { swatch, ..choice(p.name.clone(), p.id == now, p.id.clone()) }
     }));
@@ -3838,21 +3832,18 @@ pub(crate) fn reassert() {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn standard_s_own_palette_is_a_card_after_dynamic_and_comes_back_once_left() {
-        // (The manual's findings, 22-Nov: once another was picked it could
-        // not be picked again.)
+    fn the_cards_are_dynamic_the_curated_box_and_plus_with_no_standard_card() {
+        // (Standard's own eight-colour palette was erased, 2026-12-13: the
+        // default, Morandi, is one of the curated box's cards.)
         let c = super::palette_choices("jade", true, crate::palette::all());
         let values: Vec<&str> = c.iter().map(|c| c.value.as_str()).collect();
         assert_eq!(values[0], crate::palette::DYNAMIC_ID);
-        assert_eq!(values[1], crate::palette::GOLEM);
-        assert_eq!(c[1].text, "Standard");
-        assert!(!c[1].swatch.is_empty(), "its card has a picture like the others");
-        assert_eq!(values.iter().filter(|v| **v == crate::palette::GOLEM).count(), 1, "one Standard card");
+        assert!(!values.contains(&crate::palette::GOLEM), "no Standard card");
+        assert_eq!(values.iter().filter(|v| **v == crate::palette::DEFAULT_ID).count(), 1, "one Morandi card");
         assert_eq!(*values.last().unwrap(), "new");
         assert!(c.iter().any(|c| c.value == "jade" && c.on), "the one in use is the one on");
-        assert!(!c[1].on);
-        let c = super::palette_choices(crate::palette::GOLEM, true, crate::palette::all());
-        assert!(c[1].on, "Standard picked: its card is on");
+        let c = super::palette_choices(crate::palette::DEFAULT_ID, true, crate::palette::all());
+        assert!(c.iter().any(|c| c.value == crate::palette::DEFAULT_ID && c.on), "Morandi picked: its card is on");
         assert_eq!(c.iter().filter(|c| c.on).count(), 1);
     }
 
