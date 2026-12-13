@@ -183,22 +183,14 @@ pub(crate) fn amber() -> [f32; 4] {
     crate::palette::accent_srgb()
 }
 
-/// THE BELL'S AMBER (Max, 2026-12-13: "la campana siempre ámbar"): the
-/// palette's amber slot, not its accent — the bar's bell, the lock's bell and
-/// the "+N" badge that carries the bell's unread while the preview is out. (The
-/// chips and buttons that borrow [`amber`] keep the accent: under Morandi a
-/// blue-grey.)
-pub(crate) fn bell_amber() -> [f32; 4] {
-    crate::palette::amber_srgb()
-}
-
 /// How much of the bell's amber the lock screen's bell shows with
 /// notifications unread: a ground that reads as the colour itself (Max,
 /// 2026-12-13: "la campana se pone de color"), the glyph white on it.
 const LOCK_BELL_AMBER_A: f32 = 0.45;
 
 /// The lock's bell ground with notifications unread: `accent` (the bell's
-/// amber, [`bell_amber`]) at [`LOCK_BELL_AMBER_A`] IN THE PICTURE the lock shows. The bell reaches the lock
+/// amber, OPTIONS' own: [`amber`]) at [`LOCK_BELL_AMBER_A`] IN THE PICTURE the
+/// lock shows. The bell reaches the lock
 /// as a file (`stats.rs` `lock_bell_tick`, the renderer's `capture`), and the
 /// capture un-premultiplies the stored sRGB bytes: a faint tint mixed into the
 /// white wash (the bar's own recipe) came out pure white, so the lock's bell only
@@ -2041,7 +2033,7 @@ impl App {
                     radius: chip_h / 2.0,
                     // Border-accent fill (softened relative to the bell, since a
                     // flat chip reads stronger than the bell's blended tint).
-                    color: [bell_amber()[0], bell_amber()[1], bell_amber()[2], 0.2 * a],
+                    color: [amber()[0], amber()[1], amber()[2], 0.2 * a],
                     glass: 0.0,
                     border: 0.0,
                 });
@@ -2490,7 +2482,7 @@ impl App {
             let soft = 1.0;
             let u = (1.0 - self.notif.peek_t) * alpha;
             // Fill: blend the wash toward amber so the pill body reads warm (gently).
-            let amber_fill = [bell_amber()[0], bell_amber()[1], bell_amber()[2], 0.72];
+            let amber_fill = [amber()[0], amber()[1], amber()[2], 0.72];
             base = lerp4(base, amber_fill, 0.33 * u * soft);
             // Glow: a tight amber halo around the pill, bridging the fill to the edge.
             let g = 0.22 * u * soft;
@@ -2499,7 +2491,7 @@ impl App {
                     rect,
                     radius,
                     blur: 3.0,
-                    color: [bell_amber()[0], bell_amber()[1], bell_amber()[2], g],
+                    color: [amber()[0], amber()[1], amber()[2], g],
                     edges: [1.0, 1.0, 1.0, 1.0],
                 });
             }
@@ -2562,7 +2554,7 @@ impl App {
         // battery in its colour.)
         let unread = self.notif_unread() > 0;
         if unread {
-            base = lock_bell_amber(bell_amber());
+            base = lock_bell_amber(amber());
         }
         scene.rects.push(RectInst {
             rect,

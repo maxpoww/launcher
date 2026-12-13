@@ -171,8 +171,8 @@ impl Signal {
 /// palette's grounds and on the shell's surface (`palette::danger_srgb`'s
 /// way; there is no accessor for the green and the blue).
 fn palette_word(slot: usize) -> [f32; 4] {
-    let t = crate::palette::current();
-    crate::palette::srgb(crate::palette::shell_words(t.as_text(t.c[slot])))
+    // (OPTIONS' own hues, whatever the palette: Max, 2026-12-13.)
+    crate::palette::options_word(slot)
 }
 
 /// What a reading's colour is decided from.
@@ -686,10 +686,10 @@ pub(crate) struct StatsState {
     /// [`SETTLE_POINTS`] (`measure_stats` decides them).
     signals: Vec<(PageKind, Option<Signal>)>,
     /// What the network pill names when it opens (`net::pill_facts`): the
-    /// Wi-Fi network in use, and whether the radio is on — asked off the loop
-    /// while the readout is out, again when the link changes or after
-    /// `NET_ASK_AGAIN`.
-    net_facts: Option<(Option<String>, Option<bool>)>,
+    /// Wi-Fi network in use, whether the radio is on, and NetworkManager's
+    /// signal for it (the aerial's fallback) — asked off the loop while the
+    /// readout is out, again when the link changes or after `NET_ASK_AGAIN`.
+    net_facts: Option<(Option<String>, Option<bool>, Option<u8>)>,
     net_asked: Option<(String, Instant)>,
     net_busy: bool,
     /// THE LOCK SCREEN'S STRIP ([`App::lock_pills_tick`]): what its picture
@@ -1169,7 +1169,7 @@ impl App {
     /// The Wi-Fi network in use, when it is known.
     pub(crate) fn stats_net_name(&self) -> Option<String> {
         match &self.stats.net_facts {
-            Some((Some(name), _)) if !name.is_empty() => Some(name.clone()),
+            Some((Some(name), _, _)) if !name.is_empty() => Some(name.clone()),
             _ => None,
         }
     }
@@ -1427,24 +1427,27 @@ impl App {
         // link is. So the aerial keeps drawing the strength (which is what an
         // aerial is for) and the figure is the negotiated bitrate.
         let net = &ctx.network;
+        // The aerial's strength: the kernel's reading, else NetworkManager's
+        // (some drivers keep theirs from a normal user: `net::pill_facts`).
+        let signal = net.signal_pct.or_else(|| self.stats.net_facts.as_ref().and_then(|f| f.2));
         out.push(match net.link {
             // Blue while the link is up; yellow on a weak wireless signal.
             NetworkLink::Wireless => Reading {
                 kind: PageKind::Net,
-                icon: net.signal_pct.map_or(ICON_WIFI_NONE, wifi_glyph),
+                icon: signal.map_or(ICON_WIFI_NONE, wifi_glyph),
                 value: rate_text(net.throughput_bps),
                 reserve: RESERVE_RATE,
                 // The network's name and its signal (Max, 2026-11-17: "quiero
                 // que wifi muestre el nombre de la red"; 2026-11-18: "agrega el
                 // porcentaje de signal al wifi"); the signal alone until the name
                 // is in, the speed with neither.
-                hover: match (&self.stats.net_facts, net.signal_pct) {
-                    (Some((Some(name), _)), Some(p)) if !name.is_empty() => format!("{name} · {p}%"),
-                    (Some((Some(name), _)), None) if !name.is_empty() => name.clone(),
+                hover: match (&self.stats.net_facts, signal) {
+                    (Some((Some(name), _, _)), Some(p)) if !name.is_empty() => format!("{name} · {p}%"),
+                    (Some((Some(name), _, _)), None) if !name.is_empty() => name.clone(),
                     (_, Some(p)) => format!("{p}%"),
                     _ => rate_text(net.throughput_bps),
                 },
-                measure: net.signal_pct.map_or(Measure::Is(Signal::Blue), |p| Measure::Scale {
+                measure: signal.map_or(Measure::Is(Signal::Blue), |p| Measure::Scale {
                     value: f32::from(p),
                     limits: &[40.0],
                     worse_up: false,
@@ -1466,7 +1469,7 @@ impl App {
                 reserve: "",
                 // Off when the Wi-Fi radio is off; else disconnected.
                 hover: match &self.stats.net_facts {
-                    Some((_, Some(false))) => tr("Off").to_owned(),
+                    Some((_, Some(false), _)) => tr("Off").to_owned(),
                     _ => tr("Disconnected").to_owned(),
                 },
                 // (Neutral, THE STANDARD D7: off is never red.)

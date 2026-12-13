@@ -614,9 +614,13 @@ fn send_detail(
 }
 
 /// What the gear's network pill says when it opens: the Wi-Fi network in use
-/// (its connection's name) and whether the Wi-Fi radio is on. Two quick
-/// questions; a `None` where NetworkManager does not answer.
-pub(crate) fn pill_facts() -> (Option<String>, Option<bool>) {
+/// (its connection's name), whether the Wi-Fi radio is on, and the signal of
+/// the access point in use as NetworkManager has it (0–100). That last one is
+/// the readout's fallback: its own reading (`/proc/net/wireless`) is empty for
+/// a normal user on some drivers — Broadcom's `wl`, the 2013–2017 MacBook Airs:
+/// the aerial drew its "no signal" symbol (a "!") on a working link (13-Dec).
+/// Quick questions; a `None` where NetworkManager does not answer.
+pub(crate) fn pill_facts() -> (Option<String>, Option<bool>, Option<u8>) {
     let name = nmcli(&["-t", "-f", "NAME,TYPE", "con", "show", "--active"]).ok().and_then(|out| {
         out.lines()
             .map(split_terse)
@@ -624,7 +628,20 @@ pub(crate) fn pill_facts() -> (Option<String>, Option<bool>) {
             .map(|f| f[0].clone())
     });
     let radio = nmcli(&["-t", "-f", "WIFI", "radio"]).ok().map(|o| o.trim() == "enabled");
-    (name, radio)
+    let signal = nmcli(&["-t", "-f", "IN-USE,SIGNAL", "dev", "wifi", "list", "--rescan", "no"])
+        .ok()
+        .and_then(|out| in_use_signal(&out));
+    (name, radio, signal)
+}
+
+/// The signal of the access point marked in use (`*`) in
+/// `nmcli -t -f IN-USE,SIGNAL dev wifi list`.
+fn in_use_signal(out: &str) -> Option<u8> {
+    out.lines()
+        .map(split_terse)
+        .find(|f| f.len() >= 2 && f[0] == "*")
+        .and_then(|f| f[1].trim().parse::<u8>().ok())
+        .map(|s| s.min(100))
 }
 
 /// Run `nmcli`; `Ok(stdout)` on success, `Err(stderr)` otherwise.
@@ -875,6 +892,14 @@ pub(crate) fn wifi_qr_payload(ssid: &str, password: &str, secured: bool) -> Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_signal_in_use_is_the_starred_access_point_s() {
+        assert_eq!(in_use_signal(" :55\n*:64\n :30\n"), Some(64));
+        assert_eq!(in_use_signal(" :55\n :30\n"), None, "not connected");
+        assert_eq!(in_use_signal(""), None);
+        assert_eq!(in_use_signal("*:abc\n"), None);
+    }
 
     #[test]
     fn terse_fields_unescape_their_colons() {

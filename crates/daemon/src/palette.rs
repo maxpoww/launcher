@@ -59,8 +59,35 @@ pub(crate) type Rgb = [u8; 3];
 pub(crate) const GOLEM: &str = "golem";
 
 /// The default palette (Morandi, for now): what a choice of the erased "golem"
-/// gets, Dynamic's stand-in while it has no picture, and the shell's own at Off.
+/// gets, and Dynamic's stand-in while it has no picture. (The shell does not
+/// wear it: OPTIONS has its own colours, [`OPTIONS_ID`].)
 pub(crate) const DEFAULT_ID: &str = "morandi";
+
+/// OPTIONS' OWN COLOURS (Max, 2026-12-13: "los colores de la paleta no son los
+/// de OPTIONS. los de options son colores fijos. la paleta es un tema para las
+/// apps, websites, etc."): the bar, its pills, the bell, the alarms, the chips
+/// and buttons, the boxes' ground, the lock screen — always these, whatever the
+/// palette and the Shell slider. They are the colours Standard's own palette
+/// had (its file, kept as OPTIONS'; never offered as a palette).
+pub(crate) const OPTIONS_ID: &str = "options";
+const OPTIONS_OWN: &str = include_str!("../assets/palettes/options.json");
+
+/// OPTIONS' own colours as a palette (dark and light).
+pub(crate) fn options_own() -> Palette {
+    parse(OPTIONS_ID, OPTIONS_OWN).expect("OPTIONS' own colours parse")
+}
+
+/// OPTIONS' own colours resolved in a look: what the shell's signals, the
+/// boxes and the lock screen wear.
+pub(crate) fn options_theme(dark: bool) -> Arc<Theme> {
+    static OWN: [std::sync::OnceLock<Arc<Theme>>; 2] = [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
+    OWN[usize::from(dark)]
+        .get_or_init(|| {
+            let c = ColorChoice { palette: Some(OPTIONS_ID.to_owned()), ..Default::default() };
+            Arc::new(resolve_with(&c, OPTIONS_ID, options_own(), dark))
+        })
+        .clone()
+}
 
 /// The palette made from the wallpaper (see [`dynamic_palette`]).
 pub(crate) const DYNAMIC_ID: &str = "dynamic";
@@ -1536,14 +1563,7 @@ pub(crate) fn danger_srgb() -> [f32; 4] {
     let t = signals();
     srgb(shell_words(t.as_text(t.c[0x08])))
 }
-/// The palette's AMBER (its base09, the standard slot's orange), whatever its
-/// accent: the bell's colour (Max, 2026-12-13: "la campana siempre ámbar" —
-/// Morandi's accent is a blue-grey, its amber #d9a66b). The chips and buttons
-/// keep the accent.
-pub(crate) fn amber_srgb() -> [f32; 4] {
-    let t = signals();
-    srgb(shell_words(t.as_text(t.c[0x09])))
-}
+
 /// The palette's red as it is, for a FILL (the round power pill's breath):
 /// the words' red is lifted to read on the ground, which on a dark look
 /// turned a red ground pink.
@@ -1600,25 +1620,22 @@ pub(crate) fn warn_srgb() -> [f32; 4] {
     srgb(signals().c[0x0A])
 }
 
-/// Whose colours the shell's signals wear: the palette's while the Shell
-/// slider takes colour, GOLEM'S OWN at Off (Max, 2026-10-17: "i have the
-/// shell off on the slider, and it is still red" — a Dynamic palette from a
-/// desert wallpaper had made the bell, the chips and the card red).
+/// Whose colours the shell's signals wear: OPTIONS' OWN, always (Max,
+/// 2026-12-13: "los de options son colores fijos"; on 2026-10-17 a Dynamic
+/// palette from a desert wallpaper had made the bell, the chips and the card
+/// red) — whatever the palette, whatever the Shell slider.
 fn signals() -> Arc<Theme> {
-    if SHELL_COLOURED.load(Ordering::Relaxed) {
-        return current();
-    }
-    static OWN: [std::sync::OnceLock<Arc<Theme>>; 2] = [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
     // (Drawn every frame: the look is the flag `set_shell` keeps, never a
     // read of the settings file here.)
-    let dark = SHELL_IS_DARK.load(Ordering::Relaxed);
-    OWN[usize::from(dark)]
-        .get_or_init(|| Arc::new(resolve(&ColorChoice { palette: Some(DEFAULT_ID.to_owned()), ..Default::default() }, dark)))
-        .clone()
+    options_theme(SHELL_IS_DARK.load(Ordering::Relaxed))
 }
 
-/// The Shell slider is above Off.
-static SHELL_COLOURED: AtomicBool = AtomicBool::new(true);
+/// A hue of OPTIONS' own as the shell writes in it (the bar's readings:
+/// `stats.rs`), read as text on the shell's surface.
+pub(crate) fn options_word(slot: usize) -> [f32; 4] {
+    let t = signals();
+    srgb(shell_words(t.as_text(t.c[slot])))
+}
 /// The shell's own look, as `set_shell` last resolved it.
 static SHELL_IS_DARK: AtomicBool = AtomicBool::new(true);
 
@@ -2242,7 +2259,6 @@ pub(crate) fn shell() -> Option<([f32; 4], [f32; 4])> {
 
 fn set_shell(picked: &ColorChoice, system_dark: bool) {
     let lv = picked.levels(Surface::Shell, crate::lighting::ambient_line(), system_dark);
-    SHELL_COLOURED.store(lv.tint != Some(0), Ordering::Relaxed);
     SHELL_IS_DARK.store(lv.dark, Ordering::Relaxed);
     let plan = shell_plan(picked, system_dark);
     SCREEN_ON.store(matches!(plan, ShellPlan::Screen), Ordering::Relaxed);
@@ -2414,14 +2430,17 @@ pub(crate) fn shell_plan_look(picked: &ColorChoice, dark: bool) -> ShellPlan {
     } else if lv.tint == Some(0) {
         // OFF is neutral (Max, 2026-10-17: the dock box and the Super+H
         // boxes "have a reddish ground" — they sampled a desert wallpaper):
-        // Golem's own ground and ink — moved by the Lighting and the
+        // OPTIONS' own ground and ink — moved by the Lighting and the
         // Saturation as any palette's (Max, 2026-10-27: no slider is dead).
-        let g = golem();
+        let g = options_own();
         ShellPlan::Walked { unlit: if lv.dark { g.dark } else { g.light }, dark: lv.dark, sat: lv.sat }
     } else if want == DYNAMIC_ID {
         ShellPlan::Screen
     } else {
-        let p = if want == DRAFT_ID { preview() } else { all().into_iter().find(|p| p.id == want) }.unwrap_or_else(golem);
+        // OPTIONS' own colours, whatever the palette (Max, 2026-12-13: "la
+        // paleta es un tema para las apps, websites"): the Shell slider walks
+        // toward them; the chosen palette is the apps' and the web's.
+        let p = options_own();
         let base = if lv.dark { p.dark } else { p.light };
         ShellPlan::Walked { unlit: tint::walk_unlit(&base, p.dark[p.accent], lv.dark, lv.tint), dark: lv.dark, sat: lv.sat }
     }
@@ -2865,7 +2884,8 @@ fn foot_ini(t: &Theme) -> String {
 /// a missing file still locks — in Golem's own colours and English). The
 /// password field's empty word is the shell's language's.
 fn hyprlock_conf(t: &Theme) -> String {
-    hyprlock_conf_with(t, &lock_back(), &lock_face())
+    // (The lock screen is OPTIONS': its own colours, whatever the palette.)
+    hyprlock_conf_with(&options_theme(t.dark), &lock_back(), &lock_face())
 }
 
 /// THE STANDARD LOCK SCREEN'S WORDS AND SWITCHES (2026-11-27; the study "The
@@ -4827,7 +4847,7 @@ mod tests {
 
     /// Standard's own eight-colour palette, erased 2026-12-13: kept only as the
     /// fixture the generators are checked against (its colours are known).
-    const STANDARD_TEST: &str = include_str!("../tests/fixtures/standard-palette.json");
+    const STANDARD_TEST: &str = OPTIONS_OWN;
 
     fn fixture() -> Palette {
         parse("standard-test", STANDARD_TEST).expect("the fixture parses")
@@ -4882,7 +4902,8 @@ mod tests {
         let picked = ColorChoice { palette: Some(GOLEM.to_owned()), shell_dark: Some(true), ..Default::default() };
         let plan = shell_plan(&picked, true);
         assert!(plan.follows_lighting());
-        let p = golem();
+        // (The shell walks OPTIONS' own colours, whatever the palette: 13-Dec.)
+        let p = options_own();
         for v in [0u8, 20, 50, 80, 100] {
             let (surface, ink) = plan.pair(v).expect("a palette gives a pair");
             // The old way: walk, light, make readable, read the surface and the ink.
@@ -4893,11 +4914,11 @@ mod tests {
         let (dim, _) = plan.pair(10).unwrap();
         let (bright, _) = plan.pair(90).unwrap();
         assert!(dim[0] <= bright[0] && dim != bright, "less light, a darker ground");
-        // Off is Golem's own neutral pair, moved by the Lighting too.
+        // Off is OPTIONS' own neutral pair, moved by the Lighting too.
         let off = ColorChoice { shell_tint: Some(0), ..picked.clone() };
         let plan = shell_plan(&off, true);
-        let t = resolve(&ColorChoice { palette: Some(GOLEM.to_owned()), ..Default::default() }, true);
-        assert_eq!(plan.pair(50), Some((linear(t.surface()), linear(t.ink()))), "as made: Golem's own pair");
+        let t = options_theme(true);
+        assert_eq!(plan.pair(50), Some((linear(t.surface()), linear(t.ink()))), "as made: OPTIONS' own pair");
         assert_ne!(plan.pair(10), plan.pair(90));
         // Dynamic: the shell reads the screen, there is no pair.
         let dynamic = ColorChoice { palette: Some(DYNAMIC_ID.to_owned()), ..Default::default() };
@@ -5420,6 +5441,27 @@ mod tests {
         // A red sunset: the accent in red's slot or orange's.
         let red = from_pixels(&vec![[0xd8, 0x40, 0x30]; 100]);
         assert!(matches!(red.accent, 0x08 | 0x09), "{:x}", red.accent);
+    }
+
+    #[test]
+    fn options_wears_its_own_colours_whatever_the_palette() {
+        // (Max, 2026-12-13: "los colores de la paleta no son los de OPTIONS. los
+        // de options son colores fijos.")
+        let own = options_own();
+        assert_eq!(own.dark[own.accent], [0xff, 0xbe, 0x98], "the bell's and the chips' peach");
+        assert_eq!(own.dark[0x08], [0xe0, 0x52, 0x52], "the alarms' red");
+        assert!(curated().iter().all(|c| c.id != OPTIONS_ID), "never offered as a palette");
+        // The shell walks OPTIONS' own, never the chosen palette's.
+        let walked = |palette: &str| match shell_plan_look(&ColorChoice { palette: Some(palette.to_owned()), ..Default::default() }, true) {
+            ShellPlan::Walked { unlit, .. } => unlit,
+            ShellPlan::Screen => panic!("{palette}: the dark shell wears a ground"),
+        };
+        assert_eq!(walked("jade"), walked(DEFAULT_ID));
+        assert_eq!(walked("jade"), walked("chartreuse"));
+        // The signals (the bell, the alarms, the chips): OPTIONS' own, in both looks.
+        assert_eq!(options_theme(true).accent(), [0xff, 0xbe, 0x98]);
+        assert_eq!(options_theme(true).c[0x08], [0xe0, 0x52, 0x52]);
+        assert!(!options_theme(false).dark);
     }
 
     #[test]
