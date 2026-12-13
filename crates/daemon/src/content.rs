@@ -4948,7 +4948,8 @@ pub fn scene(
                 border: 0.0,
             });
             cgrid.labels.push(Label {
-                text: label.to_string(),
+                // Shown in the shell's language (the key stays English).
+                text: crate::i18n::tr(label).to_string(),
                 pos: (rect.x + pw / 2.0, rect.y + (ph - line * k) / 2.0),
                 max_w: pw,
                 font_px: font * k,

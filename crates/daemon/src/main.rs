@@ -5955,12 +5955,17 @@ impl App {
         let controls: Vec<&'static str> = picked.into_iter().map(|(l, _)| l).collect();
         // The near layer's type (Max: "make the pills big as the nearest layer").
         let font = options::FONT_PX * self.options_scale() * panel::LAYER_SCALE[0];
+        // Each pill keeps its English name (the click opens the page or the
+        // module by it) and is measured as it is SHOWN: in the shell's
+        // language, as the control panel names its pages (2026-12-13: a
+        // Spanish search for "cámara" showed "Privacy" and "Photography").
         self.search.controls = controls
             .into_iter()
             .map(|label| {
+                let shown = crate::i18n::tr(label);
                 let w = match self.renderer.as_mut() {
-                    Some(r) => r.measure_text(label, font, options::TEXT_FONT),
-                    None => options::est_text_w(label, font),
+                    Some(r) => r.measure_text(shown, font, options::TEXT_FONT),
+                    None => options::est_text_w(shown, font),
                 };
                 (label, w)
             })

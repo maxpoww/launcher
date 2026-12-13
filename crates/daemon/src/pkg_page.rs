@@ -278,7 +278,11 @@ impl App {
                 if let Some(l) = d.and_then(|d| d.license.clone()) {
                     facts.push(l);
                 }
-                facts.push(crate::i18n::tr("App to install").to_string());
+                // (Once it is on the machine the button says "Installed": the
+                // line no longer calls it an app to install. 2026-12-13.)
+                if self.page_install_state() != Button::Open {
+                    facts.push(crate::i18n::tr("App to install").to_string());
+                }
                 let text = match d.map(|d| d.description.trim()) {
                     Some(t) if !t.is_empty() => t.to_owned(),
                     Some(_) => String::new(),
