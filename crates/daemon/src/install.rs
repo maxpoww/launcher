@@ -1372,13 +1372,20 @@ impl App {
             // app is already pinned at its slot, so the notify only drives the
             // shine and self-cleans. (A box drop stays quiet — its app lives
             // inside the box, not on the dock.)
-            if (grid_dest || dock_slot.is_some()) && self.ui.target() != Target::Open {
+            // THE GRID OPEN TOO (Max, 2026-12-13: Audacity finished with the
+            // grid open and only bounced there — "que también vaya al dock"):
+            // the app goes to the dock the same way, its shine played there
+            // (the dock stands under the open grid) and its bounce with it;
+            // only the pop-up is left out, the dock being up already.
+            if grid_dest || dock_slot.is_some() {
                 self.install_notify.push(InstallNotify {
                     id: app_id.clone(),
                     shine_at: std::time::Instant::now(),
                     seen_running: false,
                 });
-                if self.ui.apply(Command::Show) {
+                if self.ui.target() == Target::Open {
+                    self.just_installed = Some(app_id.clone());
+                } else if self.ui.apply(Command::Show) {
                     // Popped up from hidden just for the shine: auto-hide in 3s.
                     self.arm_notify_dock_hide();
                 }

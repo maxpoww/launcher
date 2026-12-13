@@ -1202,19 +1202,18 @@ impl App {
             self.pending_webapps
                 .retain(|w| !webapp_done.contains(&w.id));
             for id in webapp_done {
-                if self.ui.target() != Target::Open {
-                    // Launcher closed: surface it on the dock with a one-shot
-                    // shine (mirrors the package path in resolve_pending_installs).
-                    self.install_notify.push(crate::install::InstallNotify {
-                        id,
-                        shine_at: Instant::now(),
-                        seen_running: false,
-                    });
-                    if self.ui.apply(waverunner_proto::Command::Show) {
-                        self.arm_notify_dock_hide(); // popped up: auto-hide in 3s
-                    }
-                } else {
-                    self.just_installed = Some(id); // bounce it in on the grid
+                // Surfaced on the dock with a one-shot shine, the grid open
+                // or not (mirrors the package path in resolve_pending_installs;
+                // Max, 2026-12-13: "que también vaya al dock").
+                self.install_notify.push(crate::install::InstallNotify {
+                    id: id.clone(),
+                    shine_at: Instant::now(),
+                    seen_running: false,
+                });
+                if self.ui.target() == Target::Open {
+                    self.just_installed = Some(id); // and its bounce, there
+                } else if self.ui.apply(waverunner_proto::Command::Show) {
+                    self.arm_notify_dock_hide(); // popped up: auto-hide in 3s
                 }
             }
             self.recompute_dock_order();
