@@ -1,4 +1,4 @@
-golem-pkg-names-v1	2026-12-15	flathub:4871	debian-dep11:2515	matched:1275
+golem-pkg-names-v1	2026-12-15	flathub:4871	debian-dep11:2515	matched:1270
 abiword	en	AbiWord	
 accerciser	en	Accerciser	accessibility;development;test
 accerciser	es		accesibilidad;desarrollo;pruebas
@@ -324,7 +324,6 @@ chess-clock	pt	Relógio de Xadrez
 chess-clock	pt_PT	Relógio de Xadrez	
 chewing-editor	en	Chewing Editor	
 chiaki	en	Chiaki	
-chromium	en	Chromium Web Browser	chrome;internet;google
 chromium-bsu	en	Chromium B.S.U.	shooter;space
 ciano	en	Ciano	converter;multimedia;audio;video;photo;photography
 ciano	fr		convertisseur;multimédia;vidéo;photographie
@@ -1383,7 +1382,6 @@ hedgewars	en	Hedgewars	game;strategy
 helix	en	Helix	text;editor;development;programming
 helix	fr		texte;éditeur
 helvum	en	Helvum	
-heroic	en	Heroic	play epic games launcher;epic games store launcher;amazon prime games launcher
 hex-a-hop	en	Hex-a-hop	
 hieroglyphic	en	Hieroglyphic	gtk;tools;latex;tex;symbols
 hieroglyphic	es		símbolos
@@ -1900,7 +1898,6 @@ onboard	en	Onboard	onscreen;keyboard;accessibility;utility
 one-click-backup	en	NIS One-Click-Backup	
 onioncircuits	en	Onion Circuits	tor;monitor;circuits
 onionshare-gui	en	OnionShare	tor;anonymity;privacy;onion service;file sharing;file hosting
-onlyoffice-desktopeditors	en	ONLYOFFICE Desktop Editors	text;document;opendocument text;microsoft word;microsoft works;odt;doc;docx;rtf
 open-scq30	en	OpenSCQ30	soundcore;bluetooth;wireless;headphones;earbuds;q30
 openclonk	en	OpenClonk	
 opencpn	en	OpenCPN	gps;navigation;chart
@@ -2333,7 +2330,6 @@ showtime	pt	Reprodutor de vídeo	vídeo;filme;clipe;reprodutor
 showtime	pt_PT	Reprodutor de vídeo	vídeo;filme;clipe.leitor;reprodutor
 shutter	en	Shutter	capture;print;screenshot;snapshot
 sigil	en	Sigil	
-signal-desktop	en	Signal Desktop	
 simple-scan	en	Document Scanner	scan;scanner;flatbed;adf;simple-scan;simplescan
 simple-scan	es	Escáner de documentos	escanear;escáner;plano
 simple-scan	fr	Numériseur de documents	numériser;numériseur à plat
@@ -2482,7 +2478,6 @@ tasks	pt		tarefas;gerenciamento;projeto;planejador;organizador;lembrete;lista de
 tasks	pt_PT		projeto;organizador;lembrete;lista
 tauno-monitor	en	Tauno Monitor	serial port monitor;arduino tool;embedded development software
 tauno-monitor	de		monitor für serielle schnittstellen;arduino-werkzeug;software für embedded-entwicklung
-teams-for-linux	en	Portal for Teams	teams for linux;microsoft teams client;linux chat app;unofficial microsoft teams;team collaboration software
 teeworlds	en	Teeworlds	game;multiplayer
 telegram-desktop	en	Telegram	tg;telegram;tdesktop;messaging;messenger;chat;sms;im
 telegraph	en	Telegraph	morse;code;translator;translate
