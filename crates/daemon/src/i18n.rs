@@ -57,6 +57,20 @@ const EMBEDDED: [(&str, &str); 7] = [
     ("pt_PT", include_str!("../assets/i18n/pt_PT.json")),
 ];
 
+/// The catalogues a language is read from whole, each holding every string
+/// the shell says (`es_ES` is not one: it holds only what Spain says
+/// otherwise, laid over Spanish) — for the tests, this module's and those of
+/// the tables translated where they are drawn.
+#[cfg(test)]
+pub(crate) const WHOLE: [&str; 6] = ["es", "fr", "de", "it", "pt", "pt_PT"];
+
+/// A built-in catalogue by its tag (tests).
+#[cfg(test)]
+pub(crate) fn catalogue_of(tag: &str) -> HashMap<String, String> {
+    let (_, text) = EMBEDDED.iter().find(|(t, _)| *t == tag).unwrap_or_else(|| panic!("{tag} is not built in"));
+    serde_json::from_str(text).unwrap_or_else(|e| panic!("{tag}.json does not parse: {e}"))
+}
+
 /// The tag of the language whose catalogue is loaded (none: English).
 static LANG: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
@@ -538,16 +552,6 @@ mod tests {
         assert_eq!(found, ["A", "B", "C", "D", "E|e", "F|f", "G"]);
     }
 
-    /// The catalogues a language is read from whole, each holding every
-    /// string the shell says (`es_ES` is not one: it holds only what Spain
-    /// says otherwise, laid over Spanish).
-    const WHOLE: [&str; 6] = ["es", "fr", "de", "it", "pt", "pt_PT"];
-
-    fn catalogue_of(tag: &str) -> HashMap<String, String> {
-        let (_, text) = EMBEDDED.iter().find(|(t, _)| *t == tag).unwrap_or_else(|| panic!("{tag} is not built in"));
-        serde_json::from_str(text).unwrap_or_else(|e| panic!("{tag}.json does not parse: {e}"))
-    }
-
     /// Every string the shell hands the translator is in every language: a
     /// new `tr("…")` — or `trc`, `tr_dyn` of a literal, a branch of a
     /// `tr(if …)`, an arm of a `tr(match …)` — without its entry in each of
@@ -657,6 +661,10 @@ mod tests {
         for (en, there) in &es {
             if !en.contains("computer name") {
                 assert!(!there.contains("computador ") && !there.ends_with("computador") && !there.contains("computadores"), "es: {en:?} → {there:?}");
+                // …and every "computadora" has Spain's word laid over it
+                // (2026-12-15: the speakers', the microphone's and two
+                // pairing questions said "computadora" in Spain too).
+                assert!(!there.to_lowercase().contains("computadora") || spain.contains_key(en), "es_ES: no \"computador\" for {en:?} → {there:?}");
             }
         }
         assert_eq!(es["This computer"], "Esta computadora");
