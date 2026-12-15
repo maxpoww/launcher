@@ -116,17 +116,23 @@ fn build(table: &str, lang: Option<&str>) -> HashMap<String, Named> {
         .collect()
 }
 
+/// One language's table: attr → its [`Named`].
+type Table = HashMap<String, Named>;
+
+/// A table read, by the language it was read for.
+type Kept = (Option<String>, &'static Table);
+
 /// The table in `lang` (a catalogue tag as `i18n::lang` gives it; None:
 /// English), read the first time it is asked for and kept: a handful of
 /// languages at most, a few hundred kilobytes each.
-pub(crate) fn in_lang(lang: Option<&str>) -> &'static HashMap<String, Named> {
-    static TABLES: Mutex<Vec<(Option<String>, &'static HashMap<String, Named>)>> = Mutex::new(Vec::new());
+pub(crate) fn in_lang(lang: Option<&str>) -> &'static Table {
+    static TABLES: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
     let key = lang.filter(|l| !l.is_empty()).map(str::to_owned);
     let mut tables = TABLES.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, t)) = tables.iter().find(|(k, _)| *k == key) {
         return t;
     }
-    let t: &'static HashMap<String, Named> = Box::leak(Box::new(build(TABLE, key.as_deref())));
+    let t: &'static Table = Box::leak(Box::new(build(TABLE, key.as_deref())));
     tables.push((key, t));
     t
 }
