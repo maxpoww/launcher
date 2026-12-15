@@ -1677,6 +1677,12 @@ impl Panel {
         self.pills.iter().filter(|p| p.shown).count()
     }
 
+    /// The field's search left no tile ("sudoku" among the modules): the grid
+    /// says "No results".
+    fn no_results(&self) -> bool {
+        !self.solo && !self.query.is_empty() && !self.pills.is_empty() && self.shown() == 0
+    }
+
     /// The rows the grid stands in now — what the card is cut to (Max,
     /// 2026-11-07: "la altura no es dinámica, hay aire abajo de los
     /// iconos"), as the card shrinks to the apps' rows: `None` keeps the
@@ -3963,6 +3969,27 @@ impl Panel {
                 labels.push(name(second, ly + content::SECOND_LINE));
             }
         }
+        // A search that left no tile says so where the first row stands, as
+        // the apps' does (Max, 2026-12-13: "sudoku" on the modules' field left
+        // it empty).
+        if self.no_results() && open_k < 0.999 {
+            let line = content::LABEL_LINE_PX + 2.0;
+            let mut color = content::faded_on(ink, paint.fill, crate::tokens::ink_secondary(), 4.5);
+            color[3] *= 1.0 - open_k;
+            labels.push(Label {
+                text: crate::i18n::tr("No results").to_owned(),
+                pos: (f.x + g.vp.x + g.vp.w / 2.0, f.y + g.vp.y + (g.cell_h - line) / 2.0),
+                max_w: g.vp.w,
+                font_px: crate::tokens::TYPE_BODY,
+                line_px: line,
+                centered: true,
+                dim: false,
+                cache: true,
+                family: None,
+                color: Some(color),
+                clip: None,
+            });
+        }
         // The page dots under the grid, the one up lit, its neighbours less
         // as the slide passes them (gone with the tiles under an open
         // setting).
@@ -4909,6 +4936,7 @@ impl App {
     /// come back in place.
     pub(crate) fn toggle_apps_grid(&mut self) {
         self.close_group();
+        self.panel_from_search = None;
         if self.ui.target() == Target::Open {
             if self.control_panel {
                 info!("apps: in place of the control panel");
@@ -5019,6 +5047,8 @@ impl App {
     fn toggle_panel(&mut self, modules: bool) {
         let what = if modules { "modules" } else { "control panel" };
         self.close_group();
+        // (Whatever the System row opened, the card is the field's now.)
+        self.panel_from_search = None;
         // (An app's page goes with the results it was opened from: the panel
         // took every click while the page stood under it — Max, 2026-10-30.)
         self.page_close();
@@ -5279,6 +5309,7 @@ impl App {
     /// A control from the apps grid's search: the card becomes the control
     /// panel with that setting opening out of its pill (a use in the game).
     pub(crate) fn open_control(&mut self, label: &'static str) {
+        self.panel_from_search = None;
         if crate::controls::box_of(label) == "Colours" {
             self.settings_box(label);
             return;
@@ -5384,6 +5415,7 @@ impl App {
                 return;
             }
         }
+        let was_up = self.panel.open_up();
         if self.panel.click(pos) {
             // A module's Apply: the wanted set goes to the system side, and
             // the card folds away.
@@ -5403,8 +5435,46 @@ impl App {
                 Some(PanelAction::Manual) => self.open_manual(),
                 None => {}
             }
+            // A click beside its choices folded what the search's System row
+            // opened: back to that search, as Escape goes.
+            if was_up && !self.panel.open_up() {
+                self.panel_back_to_search();
+            }
             self.schedule_frame();
         }
+    }
+
+    /// A setting or module was just opened from the search's System row with
+    /// `typed` in the field: folding it goes back there. (Colours opens in a
+    /// box of its own and leaves the search where it is.)
+    pub(crate) fn panel_opened_from_search(&mut self, typed: String) {
+        if self.control_panel && !typed.is_empty() {
+            self.panel_from_search = Some(typed);
+        }
+    }
+
+    /// What the search's System row opened folded: the card goes back to that
+    /// search, what was typed in the field again and its results (Max,
+    /// 2026-12-13: a module opened from there, then Escape, left the card on
+    /// the modules' field, where typing searched only modules). Whether it did.
+    pub(crate) fn panel_back_to_search(&mut self) -> bool {
+        let Some(typed) = self.panel_from_search.take() else {
+            return false;
+        };
+        if !self.control_panel || self.ui.target() != Target::Open {
+            return false;
+        }
+        info!("control panel: back to the search {typed:?} it was opened from");
+        self.control_panel = false;
+        self.control_panel_from_apps = false;
+        self.panel_reset_due = true;
+        self.search.query = typed;
+        self.search.open = true;
+        self.search.keyed = true;
+        self.search.chosen = false;
+        self.refilter();
+        self.schedule_frame();
+        true
     }
 
     /// Controls → Documentation: the manual opens in the browser — the
@@ -6276,6 +6346,7 @@ impl App {
     /// card is (the `display show …` verb: a key binding's way straight to
     /// a setting, and the pointer-free way to look at one).
     pub(crate) fn show_control(&mut self, label: &'static str) {
+        self.panel_from_search = None;
         // (Colours has its box mid-screen: `Panel::boxed`.)
         if crate::controls::box_of(label) == "Colours" {
             self.settings_box(label);
@@ -6632,6 +6703,30 @@ mod tests {
         assert_clean(&p, "the modules field");
         assert_eq!(p.matching_ranked("steam").first(), Some(&(2, "Gaming")), "a keyword finds its module");
         assert!(p.matching_ranked("resolution").is_empty(), "no settings in the modules");
+    }
+
+    /// Max, 2026-12-13: "sudoku" typed on the modules' field left it empty,
+    /// with no word: a field's search says "No results", as the apps' does —
+    /// and only when it found nothing.
+    #[test]
+    fn a_fields_search_that_finds_nothing_says_so() {
+        let paint = PanelPaint { ink: [1.0; 4], bright: false, highlight: [1.0, 1.0, 1.0, 0.1], plate: [0.5; 4], fill: [0.1, 0.1, 0.1, 1.0] };
+        let said = |p: &Panel| p.draw(paint).clipped.iter().flat_map(|c| &c.2).any(|l| l.text == "No results");
+        for mut p in [
+            Panel { items: crate::modules::items(), modules: true, ..Panel::default() },
+            Panel { items: &SETTINGS, ..Panel::default() },
+        ] {
+            let mut est = |t: &str, px: f32| crate::options::est_text_w(t, px);
+            p.field = Rect::new(0.0, 0.0, 960.0, 560.0);
+            p.grid_field = p.field;
+            p.ensure((960.0, 560.0), 960.0, 1.0, 1.0, &mut est);
+            assert!(!said(&p), "nothing typed");
+            p.set_query("sudoku");
+            assert_eq!(p.shown(), 0);
+            assert!(said(&p), "the modules: {}", p.is_modules());
+            p.set_query("a");
+            assert!(p.shown() > 0 && !said(&p), "something found");
+        }
     }
 
     #[test]

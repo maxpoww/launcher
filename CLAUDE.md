@@ -351,7 +351,9 @@ The big daemon files are cohesive but long — go straight to the function:
   behind it): ‹ Back at the top left, then ONE CENTRED COLUMN (Max, 2026-10-30: "i want it centered"),
   across and down the room left (`page_area`: under a dock on the left or the right the band runs down the
   card's side and is kept out; `COLUMN` 560 wide at most): its icon (the package keeps its entry while its
-  page is up, installed or not — `page_package`), its name, "version · licence · App to install" (a webapp:
+  page is up, installed or not — `page_package`), its name (the app's own, `pkg_names`), "package · version ·
+  licence · App to install" (`package_facts`: the package only when the app is called otherwise, "App to install"
+  only while it is not on the computer) (a webapp:
   "host · Web app"), what it does (two lines), the buttons as a centred row and, faint, its long description
   (`LONG_MAX` 6 lines). THE BOX CLOSING — off the screen or into the dock — sends the page away (and an
   open More: `sync_surface_state`, any target but Open; Max, 2026-10-30: "el dock se tiene que resetear
@@ -399,10 +401,21 @@ The big daemon files are cohesive but long — go straight to the function:
   named program's own (docker's plugins), a BUILD of a program found (`variant_of`: vlc-bin, python313),
   an offshoot far less used (krita's plugin). A Python app's pname is `bare_name`'d. The rank answers
   TWICE: names (and the descriptions of the broadly used) at once, then after `MORE_AFTER` (250 ms of
-  no typing) the whole description search joins More. A package's icon is its own or a VARIANT's
+  no typing) every description that SAYS each word typed joins More (`described`: words, never the
+  matcher's letters in order — "buscaminas" found rdiff-backup that way, 2026-12-13; what has only the
+  letters typed somewhere is found nowhere, and nothing found is "No results"). A package's icon is its own or a VARIANT's
   program's (`icon_candidates`: `-bin`… only — chrome-export had Chrome's). A FAILED install tile is
   not on the list (`restore_install_state` stages only live ones; the krita of 2026-10-26 hid krita for
   good) and Install on its page or a drag retries it (`retry_failed_install`).
+- `pkg_names.rs` — THE APPS' OWN NAMES in the shell's language (Max, 2026-12-13, Spanish: "buscaminas" never found
+  GNOME Mines): what each app is called in en es fr de it pt pt_PT and the words its translators gave a search, from
+  its .desktop/metainfo via AppStream — Flathub's and Debian's catalogues matched to the index by the desktop file
+  both launch (the package's own app, never a helper or a library's demo), the well-known ones no desktop file finds
+  by a curated table (`tools/pkg-names/aliases.tsv`: firefox, chrome, steam…), vendored as `assets/pkg-names.tsv` by
+  `tools/pkg-names/gen-pkg-names.sh` (regenerate with the index). An Install cell, its page and its installing tile
+  SHOW that name (`shown`: "Minas", the grid's name once installed; the page then names the package first); the
+  rank FINDS by it (`Used::named`, read again when the language changes): the own name fits at most as a name typed
+  ahead (common words — "Calculadora" — must not leave the others out), its words as `Fit::Keyword`.
 - `hypr.rs` — all compositor IPC (dispatch + JSON reads).
 - `panel.rs` — the control panel: THE APPS GRID of settings (2026-11-07, Max: "que se parezca y comporte
   como el grid de apps"; one grid, fixed order kin beside kin, as wide as the card, the card cut to its

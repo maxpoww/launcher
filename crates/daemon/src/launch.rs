@@ -314,23 +314,65 @@ fn warn_if_unresolvable(line: &str) {
     let Some(tok) = first_program(line) else {
         return;
     };
-    if !on_path(tok) {
+    if !on_path(&tok) {
         tracing::warn!("launch: '{tok}' not found on PATH — the command will exit 127 silently");
     }
 }
 
-/// The program a launch line starts, as the shell will look it up: the first
-/// word, without the quotes the line was built with (Game Mode quotes every
-/// word: `'steam' '-silent' …` — its quotes made every Steam start warn that
-/// `'steam'` was not on the PATH, Max's log of 11-Dec). None for what is not
-/// a program name (an assignment, a group, a negation).
-fn first_program(line: &str) -> Option<&str> {
-    let tok = line.split_whitespace().next()?;
-    if tok.contains('=') || tok.starts_with(['(', '{', '!']) {
+/// The program a launch line starts, as the shell will look it up: its first
+/// WORD as `sh` reads it — quotes taken off (Game Mode quotes every word:
+/// `'steam' '-silent' …`, and every Steam start warned that `'steam'` was not
+/// on the PATH: Max's log of 10-Dec), a word quoted whole with a space in it
+/// one word (a game's `'/home/max/Games/Hollow Knight/start.sh'`), a quote
+/// inside one (`shell_quote`'s `'it'\''s'`). None for what is not a program
+/// name: an assignment, a group, a negation, a quote never closed.
+fn first_program(line: &str) -> Option<String> {
+    let line = line.trim_start();
+    if line.starts_with(['(', '{', '!']) {
         return None;
     }
-    let tok = tok.trim_matches(|c| c == '\'' || c == '"');
-    (!tok.is_empty()).then_some(tok)
+    let mut word = String::new();
+    let mut chars = line.chars();
+    let mut quoted = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => {
+                quoted = true;
+                loop {
+                    match chars.next()? {
+                        '\'' => break,
+                        c => word.push(c),
+                    }
+                }
+            }
+            '"' => {
+                quoted = true;
+                loop {
+                    match chars.next()? {
+                        '"' => break,
+                        // (Inside double quotes a backslash keeps only these.)
+                        '\\' => match chars.next()? {
+                            c @ ('"' | '\\' | '$' | '`') => word.push(c),
+                            c => {
+                                word.push('\\');
+                                word.push(c);
+                            }
+                        },
+                        c => word.push(c),
+                    }
+                }
+            }
+            '\\' => match chars.next() {
+                Some(c) => word.push(c),
+                None => break,
+            },
+            c if c.is_whitespace() || matches!(c, ';' | '&' | '|' | '<' | '>' | '(' | ')') => break,
+            // `FOO=1 prog`: an assignment, the shell's to judge.
+            '=' if !quoted && !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') => return None,
+            c => word.push(c),
+        }
+    }
+    (!word.is_empty()).then_some(word)
 }
 
 /// Shell command printing the Golem tool banner, shared by every
@@ -391,11 +433,44 @@ mod tests {
 
     #[test]
     fn the_program_of_a_quoted_launch_line_is_its_name() {
-        assert_eq!(first_program("'steam' '-silent' 'steam://rungameid/730'"), Some("steam"));
-        assert_eq!(first_program("\"heroic\" --no-gui"), Some("heroic"));
-        assert_eq!(first_program("firefox -P golem"), Some("firefox"));
+        assert_eq!(first_program("'steam' '-silent' 'steam://rungameid/730'").as_deref(), Some("steam"));
+        assert_eq!(first_program("\"heroic\" --no-gui").as_deref(), Some("heroic"));
+        assert_eq!(first_program("firefox -P golem").as_deref(), Some("firefox"));
         assert_eq!(first_program("FOO=1 x-term"), None);
         assert_eq!(first_program("''"), None);
+        // A word quoted whole is one word, a space in it or a quote.
+        assert_eq!(first_program("'/opt/My Game/start.sh' --fullscreen").as_deref(), Some("/opt/My Game/start.sh"));
+        assert_eq!(first_program(&shell_quote("it's")).as_deref(), Some("it's"));
+        assert_eq!(first_program("\"/opt/a \\\"b\\\"/run\"").as_deref(), Some("/opt/a \"b\"/run"));
+        assert_eq!(first_program("/opt/My\\ Game/run --x").as_deref(), Some("/opt/My Game/run"));
+        assert_eq!(first_program("prog;other").as_deref(), Some("prog"));
+        // A quote never closed, a group, a negation: the shell's to judge.
+        assert_eq!(first_program("'/opt/unclosed --x"), None);
+        assert_eq!(first_program("(cd /tmp && ls)"), None);
+        assert_eq!(first_program("! false"), None);
+        // An `=` in a path is no assignment.
+        assert_eq!(first_program("/opt/a=b/prog").as_deref(), Some("/opt/a=b/prog"));
+    }
+
+    /// Max, 2026-12-10: "'steam' not found on PATH" in the log as Game Mode
+    /// started a game that started fine — the word was looked up with its
+    /// quotes. A program there, quoted as Game Mode and `launch` quote, is
+    /// never said to be missing; one truly missing still is.
+    #[test]
+    fn a_quoted_program_that_is_there_is_not_said_missing() {
+        let dir = std::env::temp_dir().join(format!("wr-launch-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("My Game")).unwrap();
+        let game = dir.join("My Game").join("start.sh");
+        std::fs::write(&game, "#!/bin/sh\n").unwrap();
+        let line = format!("{} {}", shell_quote(&game.to_string_lossy()), shell_quote("--fullscreen"));
+        let said = crate::logging::said_while(|| {
+            warn_if_unresolvable(&line);
+            warn_if_unresolvable("'sh' '-c' 'true'");
+        });
+        assert!(!said.contains("not found on PATH"), "{said}");
+        let said = crate::logging::said_while(|| warn_if_unresolvable("'waverunner-no-such-program-xyzzy' '-x'"));
+        assert!(said.contains("WARN") && said.contains("'waverunner-no-such-program-xyzzy' not found on PATH"), "{said}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

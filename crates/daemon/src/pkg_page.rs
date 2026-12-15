@@ -57,6 +57,24 @@ pub(crate) struct Page {
     pub leaving: bool,
 }
 
+/// The line under a package's name (`shown`): the package it comes in when
+/// the app is called otherwise ("Minas" comes in gnome-mines), its version,
+/// its licence and — only while it is not on this computer — that it is an
+/// app to install. (Once installed the button says "Installed", and the line
+/// went on saying "App to install" above it: Max, 2026-12-13.)
+fn package_facts(shown: &str, pname: &str, version: &str, licence: Option<&str>, installed: bool) -> String {
+    let mut facts: Vec<&str> = Vec::new();
+    if !shown.eq_ignore_ascii_case(pname) {
+        facts.push(pname);
+    }
+    facts.push(version);
+    facts.extend(licence);
+    if !installed {
+        facts.push(crate::i18n::tr("App to install"));
+    }
+    facts.into_iter().filter(|f| !f.is_empty()).collect::<Vec<_>>().join(" · ")
+}
+
 /// The page's sizes, at a scale of 1.
 const PAD: f32 = 30.0;
 const ICON: f32 = 96.0;
@@ -274,22 +292,17 @@ impl App {
         let (name, facts, text, long) = match &page.of {
             Of::Package(p) => {
                 let d = page.details.as_ref();
-                let mut facts = vec![p.version.clone()];
-                if let Some(l) = d.and_then(|d| d.license.clone()) {
-                    facts.push(l);
-                }
-                // (Once it is on the machine the button says "Installed": the
-                // line no longer calls it an app to install. 2026-12-13.)
-                if self.page_install_state() != Button::Open {
-                    facts.push(crate::i18n::tr("App to install").to_string());
-                }
+                // Its app's own name (`pkg_names`: "Minas").
+                let shown = crate::pkg_names::shown(&p.attr, &p.name);
+                let installed = self.page_install_state() == Button::Open;
+                let facts = package_facts(&shown, &p.name, &p.version, d.and_then(|d| d.license.as_deref()), installed);
                 let text = match d.map(|d| d.description.trim()) {
                     Some(t) if !t.is_empty() => t.to_owned(),
                     Some(_) => String::new(),
                     None => "…".to_owned(),
                 };
                 let long = d.and_then(|d| d.long.clone()).unwrap_or_default();
-                (p.name.clone(), facts.into_iter().filter(|f| !f.is_empty()).collect::<Vec<_>>().join(" · "), text, long)
+                (shown, facts, text, long)
             }
             Of::Webapp { name, url, .. } => {
                 let host = crate::web_actions::origin(url).map(|(_, h)| h).unwrap_or_default();
@@ -441,7 +454,8 @@ impl App {
             Button::Install => match &of {
                 Of::Package(p) => {
                     info!("page: installing {}", p.attr);
-                    self.start_pending_install(&p.attr, p.name.clone(), p.version.clone(), None, None);
+                    // (Its tile is named as its cell was: the app's own name.)
+                    self.start_pending_install(&p.attr, crate::pkg_names::shown(&p.attr, &p.name), p.version.clone(), None, None);
                 }
                 Of::Webapp { slug, .. } => {
                     if let Some(e) = entry {
@@ -506,5 +520,23 @@ impl App {
             _ => return false,
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Max, 2026-12-13: an app just installed from its page still said "App
+    /// to install" on the line above its "Installed" button.
+    #[test]
+    fn an_installed_apps_line_no_longer_calls_it_an_app_to_install() {
+        assert_eq!(package_facts("krita", "krita", "5.2.6", Some("GPL-3.0-or-later"), false), "5.2.6 · GPL-3.0-or-later · App to install");
+        assert_eq!(package_facts("krita", "krita", "5.2.6", Some("GPL-3.0-or-later"), true), "5.2.6 · GPL-3.0-or-later");
+        // The app called otherwise than its package says the package first.
+        assert_eq!(package_facts("Minas", "gnome-mines", "50.0", None, true), "gnome-mines · 50.0");
+        assert_eq!(package_facts("AbiWord", "abiword", "3.0.7", None, false), "3.0.7 · App to install", "a name that only differs in case");
+        // Nothing known: no empty facts between the dots.
+        assert_eq!(package_facts("x", "x", "", None, true), "");
     }
 }

@@ -3748,11 +3748,18 @@ const SCREENS_REST: std::time::Duration = std::time::Duration::from_secs(2);
 pub(crate) fn show_stand_in(picture: &str, fade: bool) {
     let _one = WALLPAPER_ONE.lock().unwrap_or_else(|e| e.into_inner());
     if WALLPAPER_WANT.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
-        info!("controls: no wallpaper was chosen: Standard's colours on the screen");
+        info!("controls: {}", stand_in_said(&crate::palette::golem().name));
         if show_wallpaper(picture, fade) {
             crate::wall_follow::stand_in_up(picture);
         }
     }
+}
+
+/// What the log says as the stand-in goes up: the DEFAULT palette's picture,
+/// by that palette's name (Max, 2026-12-13: it still said "Standard's colours"
+/// once the default was Morandi; Standard's own palette is gone).
+fn stand_in_said(palette: &str) -> String {
+    format!("no wallpaper was chosen: the default palette's picture ({palette}) on the screen")
 }
 
 /// Wait for the picture program to answer: it is started beside the dock, so
@@ -3831,6 +3838,16 @@ pub(crate) fn reassert() {
 
 #[cfg(test)]
 mod tests {
+    /// Max, 2026-12-13: the dock's log said "Standard's colours on the
+    /// screen" for the stand-in wallpaper, which is the DEFAULT palette's
+    /// picture — Morandi's, since Standard's own palette was erased.
+    #[test]
+    fn the_stand_in_is_said_by_the_default_palettes_name() {
+        let said = super::stand_in_said(&crate::palette::golem().name);
+        assert!(said.contains("Morandi"), "{said}");
+        assert!(!said.contains("Standard"), "{said}");
+    }
+
     #[test]
     fn the_cards_are_dynamic_the_curated_box_and_plus_with_no_standard_card() {
         // (Standard's own eight-colour palette was erased, 2026-12-13: the

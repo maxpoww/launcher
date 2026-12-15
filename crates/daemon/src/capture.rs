@@ -766,11 +766,12 @@ pub(crate) fn copy(kind: &str, bytes: &[u8]) -> bool {
     child.wait().is_ok_and(|s| s.success()) && wrote
 }
 
-/// The file `picture` is kept in, in `dir`: `Screenshot <when>.png`, the
-/// second inside one second `… (2).png`; it arrives whole under its name.
+/// The file `picture` is kept in, in `dir`: `Screenshot <when>.png` in the
+/// owner's language (`record::shot_word`), the second inside one second
+/// `… (2).png`; it arrives whole under its name.
 pub(crate) fn keep(picture: &[u8], dir: &Path, at: SystemTime) -> Option<PathBuf> {
     std::fs::create_dir_all(dir).ok()?;
-    let name = crate::record::stamped("Screenshot", "png", at);
+    let name = crate::record::stamped(crate::record::shot_word(), "png", at);
     let stem = name.strip_suffix(".png").unwrap_or(&name);
     for n in 1..=50 {
         let file = if n == 1 {

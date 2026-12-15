@@ -118,6 +118,7 @@ mod peek_slides;
 mod peek_syntax;
 mod peek_web;
 mod peek_page;
+mod pkg_names;
 mod pkg_page;
 mod deep_search;
 mod file_inside;
@@ -1115,6 +1116,7 @@ fn main() -> anyhow::Result<()> {
         controls_band: 0.0,
         files_second: 0.0,
         control_panel_from_apps: false,
+        panel_from_search: None,
         box_from_dock: false,
         box_drag: None,
         box_drag_page_at: None,
@@ -2585,6 +2587,10 @@ pub struct App {
     /// The panel was entered from the open apps grid: the gear goes back to
     /// the apps instead of closing the card.
     control_panel_from_apps: bool,
+    /// A setting or a module opened from the search's System row, up on the
+    /// card: what had been typed. Folding it (Escape, a click beside its
+    /// choices) goes back to that search (`panel_back_to_search`).
+    panel_from_search: Option<String>,
     /// Whether the currently open box was opened *from the dock* (a dock
     /// folder or pinned directory), as opposed to a grid folder tile. Arms
     /// the dock hover-switch even when the box opened into the grid.
@@ -4362,9 +4368,11 @@ impl App {
             }
             // Leaving the open card: the panel starts afresh next time — reset
             // once it is out of sight (the frame loop does it), never while it
-            // is still visibly sinking.
+            // is still visibly sinking. (And a setting opened from the search
+            // goes back to nothing: the search went with the card.)
             if prev == Target::Open && next != Target::Open {
                 self.panel_reset_due = true;
+                self.panel_from_search = None;
             }
             // Gone from a screen turned off while it was up there: home.
             if next == Target::Hidden && prev != Target::Hidden {
@@ -6886,6 +6894,8 @@ impl App {
             Hit::Control(i) if self.search.deep.is_some() => self.deep_tab(i),
             Hit::Control(i) => {
                 if let Some(&(label, _)) = self.search.controls.get(i) {
+                    // (What was typed: folding what opens goes back to it.)
+                    let typed = self.search.query.clone();
                     if self.search.control_modules.get(i).copied().unwrap_or(false) {
                         self.search.open = false;
                         self.search.query.clear();
@@ -6894,6 +6904,7 @@ impl App {
                     } else {
                         self.open_control(label);
                     }
+                    self.panel_opened_from_search(typed);
                 }
             }
             Hit::SearchButton => {
@@ -7932,8 +7943,15 @@ impl App {
                     self.close_group();
                     return;
                 }
-                // Likewise an open setting on the panel folds back first.
+                // Likewise an open setting on the panel folds back first —
+                // to the search it was opened from, when it was (its System
+                // row: Max, 2026-12-13, "que Esc vuelva a donde se venía").
                 if self.control_panel && self.panel_escape() {
+                    self.panel_back_to_search();
+                    return;
+                }
+                // (Opened from the search, not even up yet: back there too.)
+                if self.control_panel && self.panel_back_to_search() {
                     return;
                 }
                 // …then its search clears, before the card closes.

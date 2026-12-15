@@ -1,0 +1,24 @@
+# nixpkgs attr <TAB> the AppStream id (Flathub's or Debian's) of the SAME app, where
+# the desktop-file match cannot find it: the package ships no desktop file the index
+# knows (unfree, wrapped: google-chrome, steam), or names it otherwise (firefox.desktop
+# against org.mozilla.firefox), or only its helpers' (krita_csv…). The well-known
+# apps a search must find by their names and words in every language — a curated
+# claim, one app each, never a look-alike, and only where the catalogue calls the app
+# what nixpkgs' own desktop file does (Flathub's "Chromium Web Browser" and "Portal
+# for Teams" are not what the grid would show: left out).
+brave	com.brave.Browser
+discord	com.discordapp.Discord
+firefox	org.mozilla.firefox
+google-chrome	com.google.Chrome
+krita	org.kde.krita
+libreoffice	org.libreoffice.LibreOffice
+lutris	net.lutris.Lutris
+microsoft-edge	com.microsoft.Edge
+obsidian	md.obsidian.Obsidian
+slack	com.slack.Slack
+spotify	com.spotify.Client
+steam	com.valvesoftware.Steam
+thunderbird	org.mozilla.thunderbird
+vscode	com.visualstudio.code
+vscodium	com.vscodium.codium
+zoom-us	us.zoom.Zoom

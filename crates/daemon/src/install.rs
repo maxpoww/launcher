@@ -958,9 +958,12 @@ impl App {
     /// Append one transient Install-section entry for a ranked package
     /// (kind Package, its own icon from the reserved texture tail once it
     /// has come, the installer box until then) and return its index. The
-    /// entry id is the package attr — the install handle.
+    /// entry id is the package attr — the install handle. Its name is the
+    /// app's own in the shell's language where it is known (`pkg_names`:
+    /// GNOME Mines is "Minas" in Spanish, as the grid will call it), else its
+    /// pname.
     pub(crate) fn push_transient_pkg(&mut self, pkg: &nix::PkgEntry) -> usize {
-        let (id, name, version) = (pkg.attr.clone(), pkg.name.clone(), pkg.version.clone());
+        let (id, name, version) = (pkg.attr.clone(), crate::pkg_names::shown(&pkg.attr, &pkg.name), pkg.version.clone());
         let (layer, placeholder) = match self.pkg_icons.ready(&pkg.attr) {
             Some((slot, placeholder)) => (self.pkg_layer_base + slot as u32, placeholder),
             None => self.asset("asset-pkg").unwrap_or((0, true)),
