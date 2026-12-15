@@ -57,6 +57,19 @@ pub(crate) struct Page {
     pub leaving: bool,
 }
 
+/// The line under a package's name: its version, its licence and — only
+/// while it is not on this computer — that it is an app to install. (Once
+/// installed the button says "Installed", and the line went on saying "App
+/// to install" above it: Max, 2026-12-13.)
+fn package_facts(version: &str, licence: Option<&str>, installed: bool) -> String {
+    let mut facts: Vec<&str> = vec![version];
+    facts.extend(licence);
+    if !installed {
+        facts.push(crate::i18n::tr("App to install"));
+    }
+    facts.into_iter().filter(|f| !f.is_empty()).collect::<Vec<_>>().join(" · ")
+}
+
 /// The page's sizes, at a scale of 1.
 const PAD: f32 = 30.0;
 const ICON: f32 = 96.0;
@@ -274,22 +287,15 @@ impl App {
         let (name, facts, text, long) = match &page.of {
             Of::Package(p) => {
                 let d = page.details.as_ref();
-                let mut facts = vec![p.version.clone()];
-                if let Some(l) = d.and_then(|d| d.license.clone()) {
-                    facts.push(l);
-                }
-                // (Once it is on the machine the button says "Installed": the
-                // line no longer calls it an app to install. 2026-12-13.)
-                if self.page_install_state() != Button::Open {
-                    facts.push(crate::i18n::tr("App to install").to_string());
-                }
+                let installed = self.page_install_state() == Button::Open;
+                let facts = package_facts(&p.version, d.and_then(|d| d.license.as_deref()), installed);
                 let text = match d.map(|d| d.description.trim()) {
                     Some(t) if !t.is_empty() => t.to_owned(),
                     Some(_) => String::new(),
                     None => "…".to_owned(),
                 };
                 let long = d.and_then(|d| d.long.clone()).unwrap_or_default();
-                (p.name.clone(), facts.into_iter().filter(|f| !f.is_empty()).collect::<Vec<_>>().join(" · "), text, long)
+                (p.name.clone(), facts, text, long)
             }
             Of::Webapp { name, url, .. } => {
                 let host = crate::web_actions::origin(url).map(|(_, h)| h).unwrap_or_default();
@@ -506,5 +512,20 @@ impl App {
             _ => return false,
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Max, 2026-12-13: an app just installed from its page still said "App
+    /// to install" on the line above its "Installed" button.
+    #[test]
+    fn an_installed_apps_line_no_longer_calls_it_an_app_to_install() {
+        assert_eq!(package_facts("5.2.6", Some("GPL-3.0-or-later"), false), "5.2.6 · GPL-3.0-or-later · App to install");
+        assert_eq!(package_facts("5.2.6", Some("GPL-3.0-or-later"), true), "5.2.6 · GPL-3.0-or-later");
+        // Nothing known: no empty facts between the dots.
+        assert_eq!(package_facts("", None, true), "");
     }
 }
