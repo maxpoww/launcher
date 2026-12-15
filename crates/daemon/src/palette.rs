@@ -873,7 +873,7 @@ pub(crate) fn swatch_in_use() -> Option<Vec<Rgb>> {
     palette_of(id).map(|p| swatch(&p, c.levels_now(Surface::Wall).dark))
 }
 
-/// The swatch of Standard's own palette in the look the wallpaper has now:
+/// The swatch of the default palette (`golem`) in the look the wallpaper has now:
 /// what a desktop under Dynamic wears while there is no picture to make its
 /// colours from (`dynamic_palette`), so what its screen shows with no
 /// wallpaper chosen (`wall_follow::stand_in_picture`).

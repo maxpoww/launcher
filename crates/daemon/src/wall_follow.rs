@@ -23,10 +23,11 @@
 //! colores"). A desktop with none saved and none following wears its
 //! colours: with a palette in use the wallpaper FOLLOWS from then on, as a
 //! pick of the first tile; under Dynamic — what a new desktop starts with,
-//! wearing Standard's own palette while it has no picture to make its
-//! colours from — the screen shows that palette's picture, SHOWN AND NEVER
-//! SAVED (saved, it would be the picture Dynamic makes its colours from, and
-//! the default palette would no longer be Standard's own, to the letter).
+//! wearing the default palette (Morandi since 2026-12-13, `palette::golem`)
+//! while it has no picture to make its colours from — the screen shows that
+//! palette's picture, SHOWN AND NEVER SAVED (saved, it would be the picture
+//! Dynamic makes its colours from, and Dynamic's colours would no longer be
+//! the default palette's own, to the letter).
 //! The first wallpaper chosen ends either, as always.
 
 use std::path::{Path, PathBuf};
@@ -86,7 +87,7 @@ pub(crate) enum Unchosen {
     No,
     /// A palette is in use: the wallpaper follows it from now.
     Follows,
-    /// Dynamic with no picture: Standard's own palette's picture, shown and
+    /// Dynamic with no picture: the default palette's picture, shown and
     /// not saved.
     StandIn,
 }
@@ -202,8 +203,8 @@ pub(crate) fn stand_in_up(picture: &str) {
     *STAND_IN_UP.lock().unwrap_or_else(|e| e.into_inner()) = Some(picture.to_owned());
 }
 
-/// The picture a desktop with no wallpaper chosen shows under Dynamic:
-/// Standard's own palette, in the look the wallpaper has now, made for the
+/// The picture a desktop with no wallpaper chosen shows under Dynamic: the
+/// default palette's, in the look the wallpaper has now, made for the
 /// screen. `None`: a wallpaper is chosen (or follows), or the picture could
 /// not be made — the bare grey stands, as before.
 pub(crate) fn stand_in_picture() -> Option<String> {
@@ -228,7 +229,7 @@ fn stand_in_again() {
         crate::controls::show_stand_in(&picture, true);
     });
     if let Err(e) = spawned {
-        warn!("wallpaper: no thread for the picture of Standard's colours: {e}");
+        warn!("wallpaper: no thread for the default palette's picture: {e}");
     }
 }
 
@@ -358,7 +359,7 @@ mod tests {
     fn a_desktop_with_no_wallpaper_chosen_wears_its_colours() {
         // A palette in use: the wallpaper follows it.
         assert_eq!(unchosen(None, false, true), Unchosen::Follows);
-        // Dynamic (a new install): Standard's own picture, shown, not saved.
+        // Dynamic (a new install): the default palette's picture, shown, not saved.
         assert_eq!(unchosen(None, false, false), Unchosen::StandIn);
         // The owner's picture stands, under any palette.
         assert_eq!(unchosen(Some("/home/ana/Pictures/Wallpapers/sea.jpg"), false, true), Unchosen::No);
