@@ -594,8 +594,10 @@ fn index_and_rank(events: Sender<Event>, ranks: mpsc::Receiver<String>, icons: m
     let mut searcher = waverunner_core::Searcher::new();
     let mut pending: Option<String> = Some(first_query);
     // Each package's use, and the ones most use (made at the first rank, and
-    // again should the index change under it).
+    // again should the index change under it) — and its own name and words
+    // in the shell's language (`pkg_names`), again when the language changes.
     let mut uses: Vec<Used> = Vec::new();
+    let mut uses_lang: Option<Option<String>> = None;
     let mut popular: Vec<usize> = Vec::new();
     loop {
         let mut query = match pending.take() {
@@ -620,13 +622,16 @@ fn index_and_rank(events: Sender<Event>, ranks: mpsc::Receiver<String>, icons: m
             }
             continue;
         }
-        if uses.len() != pkgs.len() {
-            uses = uses_of(&pkgs);
+        let lang = crate::i18n::lang();
+        if uses.len() != pkgs.len() || uses_lang.as_ref() != Some(&lang) {
+            uses = uses_of(&pkgs, crate::pkg_names::in_lang(lang.as_deref()));
             popular = (0..pkgs.len()).filter(|&i| uses[i].share >= BROAD).collect();
+            uses_lang = Some(lang);
         }
-        // At each letter: the names, and what the programs most use do (the
-        // row is whole from the first answer)…
-        let mut pool = name_pool(&mut searcher, &query, &pkgs, &popular);
+        // At each letter: the names (the apps' own, in the shell's language,
+        // too), and what the programs most use do (the row is whole from the
+        // first answer)…
+        let mut pool = name_pool(&mut searcher, &query, &pkgs, &uses, &popular);
         let (main, more) = tiers(&query, &pkgs, &uses, &pool);
         debug!("pkg rank {query:?}: {} in the row, {} more, of {} in {:?}", main.len(), more.len(), pkgs.len(), started.elapsed());
         if events.send(Event::Ranked { hits: answer(&pkgs, &main, &more), main: main.len(), query: query.clone() }).is_err() {
@@ -644,12 +649,7 @@ fn index_and_rank(events: Sender<Event>, ranks: mpsc::Receiver<String>, icons: m
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
         let started = std::time::Instant::now();
-        let keys: Vec<&str> = pkgs.iter().map(|p| p.haystack.as_str()).collect();
-        for i in searcher.rank(&query, &keys) {
-            if !pool.contains(&i) {
-                pool.push(i);
-            }
-        }
+        described(&query, &pkgs, &mut pool);
         let (main, more) = tiers(&query, &pkgs, &uses, &pool);
         debug!("pkg rank {query:?} whole: {} in the row, {} more in {:?}", main.len(), more.len(), started.elapsed());
         if events.send(Event::Ranked { hits: answer(&pkgs, &main, &more), main: main.len(), query }).is_err() {
@@ -658,11 +658,13 @@ fn index_and_rank(events: Sender<Event>, ranks: mpsc::Receiver<String>, icons: m
     }
 }
 
-/// Each package's use, and whether its pname is its own (not another attr).
-fn uses_of(pkgs: &[PkgEntry]) -> Vec<Used> {
+/// Each package's use, whether its pname is its own (not another attr), and
+/// what it is called and found by in the shell's language (`names`, the
+/// `pkg_names` table of that language).
+fn uses_of(pkgs: &[PkgEntry], names: &'static std::collections::HashMap<String, crate::pkg_names::Named>) -> Vec<Used> {
     let attrs: std::collections::HashSet<&str> = pkgs.iter().map(|p| p.attr.as_str()).collect();
     pkgs.iter()
-        .map(|p| Used { own_name: p.name == p.attr || !attrs.contains(bare_name(&p.name)), ..used(p) })
+        .map(|p| Used { own_name: p.name == p.attr || !attrs.contains(bare_name(&p.name)), named: names.get(&p.attr), ..used(p) })
         .collect()
 }
 
@@ -674,18 +676,56 @@ fn answer(pkgs: &[PkgEntry], main: &[usize], more: &[usize]) -> Vec<PkgEntry> {
 /// How long the typing rests before the descriptions are searched for "More".
 const MORE_AFTER: Duration = Duration::from_millis(250);
 
-/// The packages `query` names (nucleo over the names, best first), then the
-/// programs most use (`popular`) whose description says every word of it.
-fn name_pool(searcher: &mut waverunner_core::Searcher, query: &str, pkgs: &[PkgEntry], popular: &[usize]) -> Vec<usize> {
+/// The packages `query` names (nucleo over the names, best first), the apps
+/// whose own name or words in the shell's language say it (`Used::named`:
+/// "buscaminas" is GNOME Mines in Spanish), then the programs most use
+/// (`popular`) whose description says every word of it.
+fn name_pool(searcher: &mut waverunner_core::Searcher, query: &str, pkgs: &[PkgEntry], uses: &[Used], popular: &[usize]) -> Vec<usize> {
     let names: Vec<&str> = pkgs.iter().map(|p| p.name.as_str()).collect();
     let mut pool = searcher.rank(query, &names);
+    let mut seen = vec![false; pkgs.len()];
+    for &i in &pool {
+        seen[i] = true;
+    }
+    let typed = crate::pkg_names::typed(query);
+    for (i, u) in uses.iter().enumerate().take(pkgs.len()) {
+        if !seen[i] && u.named.is_some_and(|n| n.says(&typed)) {
+            seen[i] = true;
+            pool.push(i);
+        }
+    }
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     for &i in popular {
-        if !pool.contains(&i) && says_all(&pkgs[i], &words) {
+        if !seen[i] && says_all(&pkgs[i], &words) {
+            seen[i] = true;
             pool.push(i);
         }
     }
     pool
+}
+
+/// Once the typing rests, every other package whose description SAYS every
+/// word typed (`says_all`: words, not letters) joins `pool` — for "More".
+/// (It was the matcher's letters-in-order over each description: the letters
+/// of "buscaminas" are somewhere in rdiff-backup's, in that order, and three
+/// such made the row with nothing better found — Max, 2026-12-13: "mejor 'Sin
+/// resultados' que tres cosas sin relación".)
+fn described(query: &str, pkgs: &[PkgEntry], pool: &mut Vec<usize>) {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return;
+    }
+    let mut seen = vec![false; pkgs.len()];
+    for &i in pool.iter() {
+        if let Some(s) = seen.get_mut(i) {
+            *s = true;
+        }
+    }
+    for (i, p) in pkgs.iter().enumerate() {
+        if !seen[i] && says_all(p, &words) {
+            pool.push(i);
+        }
+    }
 }
 
 // THE ROW AND "MORE" (Max, 2026-10-30: "the more common ones and then a +
@@ -714,6 +754,10 @@ fn name_pool(searcher: &mut waverunner_core::Searcher, query: &str, pkgs: &[PkgE
 // long: it goes on to the next pages, up to `ROW_ALL`. Only what is used less
 // stops at `ROW_MAX`.
 // Everything else is "More": the names first, then the rest, used first.
+// An app is also found by what it is CALLED in the shell's language and by
+// the words its translators gave a search (`pkg_names`, `Fit::Keyword`:
+// "buscaminas" is GNOME Mines). What has only the letters typed, in order,
+// somewhere — and nothing else about it — is found nowhere (2026-12-13).
 
 /// How widely each package is used, in parts per 10 000 machines, and the
 /// name it is also known by there ("code" for vscode); attr <TAB> share <TAB>
@@ -737,13 +781,16 @@ const ROW_MAX: usize = 6;
 const ROW_ALL: usize = 24;
 const FILL: usize = 3;
 
-/// A package's use: its share of machines, the other name it goes by, and
-/// whether its pname is its own (python313's "python3" is python3's).
+/// A package's use: its share of machines, the other name it goes by,
+/// whether its pname is its own (python313's "python3" is python3's), and
+/// what the app is called and found by in the shell's language
+/// (`pkg_names`; none for most packages).
 #[derive(Clone, Copy, Debug, Default)]
 struct Used {
     share: u16,
     also: Option<&'static str>,
     own_name: bool,
+    named: Option<&'static crate::pkg_names::Named>,
 }
 
 fn used(p: &PkgEntry) -> Used {
@@ -757,48 +804,60 @@ fn used(p: &PkgEntry) -> Used {
                 let attr = cols.next()?;
                 let share = cols.next()?.parse().ok()?;
                 let also = cols.next().filter(|s| !s.is_empty());
-                Some((attr, Used { share, also, own_name: false }))
+                Some((attr, Used { share, also, ..Used::default() }))
             })
             .collect()
     });
     table.get(p.attr.as_str()).copied().unwrap_or_default()
 }
 
-/// How a package's names meet what was typed, best first.
+/// How a package's names meet what was typed, best first. `Keyword`: one of
+/// the words its translators gave a search says it (`pkg_names`); `Loose`:
+/// nothing but its letters in order somewhere — no match at all for the row
+/// or "More" (`tiers`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Fit {
     Exact,
     Start,
     Word,
+    Keyword,
     Within,
     Loose,
 }
 
 /// The best fit of `query` (lowercase) against the package's attr (a KDE
-/// app's without `kdePackages.`), its pname when it is its own, and the name
-/// it is also known by.
+/// app's without `kdePackages.`), its pname when it is its own, the name it
+/// is also known by — and what the app is called in the shell's language and
+/// the words it is found by there (`Used::named`). The app's own name in the
+/// shell's language fits at most as a name typed ahead: those names are
+/// common words ("Calculadora", "Archivos", "Minas"), and a name typed whole
+/// leaves every other program out of the row; a word of it is a `Keyword`.
 fn fit_of(query: &str, p: &PkgEntry, u: Used) -> Fit {
+    let query = crate::i18n::fold(query);
+    let query = query.as_str();
+    let fit = |n: &str| {
+        let n = crate::i18n::fold(n);
+        if n == query {
+            Fit::Exact
+        } else if n.starts_with(query) {
+            Fit::Start
+        } else if n.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(query)) {
+            Fit::Word
+        } else if query.chars().count() >= WITHIN_FROM && n.contains(query) {
+            Fit::Within
+        } else {
+            Fit::Loose
+        }
+    };
     let tail = p.attr.strip_prefix("kdePackages.").unwrap_or(&p.attr);
     let name = if u.own_name { bare_name(&p.name) } else { "" };
-    [tail, name, u.also.unwrap_or("")]
-        .iter()
-        .filter(|n| !n.is_empty())
-        .map(|n| {
-            let n = n.to_lowercase();
-            if n == query {
-                Fit::Exact
-            } else if n.starts_with(query) {
-                Fit::Start
-            } else if n.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(query)) {
-                Fit::Word
-            } else if query.chars().count() >= WITHIN_FROM && n.contains(query) {
-                Fit::Within
-            } else {
-                Fit::Loose
-            }
-        })
-        .min()
-        .unwrap_or(Fit::Loose)
+    let own = [tail, name, u.also.unwrap_or("")].into_iter().filter(|n| !n.is_empty()).map(fit).min().unwrap_or(Fit::Loose);
+    let Some(named) = u.named else {
+        return own;
+    };
+    let local = if named.local.is_empty() { Fit::Loose } else { fit(&named.local).max(Fit::Start) };
+    let said = if named.says(&crate::pkg_names::typed(query)) { Fit::Keyword } else { Fit::Loose };
+    own.min(local).min(said)
 }
 
 /// A pname without the interpreter a Python app is built for
@@ -924,6 +983,9 @@ fn tiers(query: &str, pkgs: &[PkgEntry], uses: &[Used], pool: &[usize]) -> (Vec<
             Fit::Exact => share >= KNOWN || !part(i),
             Fit::Start => share >= KNOWN,
             Fit::Word => share >= KNOWN && !part(i),
+            // (An app by a word its translators gave it — "buscaminas" is GNOME
+            // Mines in Spanish —, unless a used program has the name typed.)
+            Fit::Keyword => named.is_empty() && share >= KNOWN && !part(i),
             Fit::Within => named.is_empty() && share >= BROAD && app(i),
             // (An app by any word of its description; what has no .desktop
             // in the index — unfree, wrapped: chromium, google-chrome — by
@@ -944,7 +1006,7 @@ fn tiers(query: &str, pkgs: &[PkgEntry], uses: &[Used], pool: &[usize]) -> (Vec<
     row.retain(|r| !programs.iter().any(|b| variant_of(&key(r.0), b)));
     // (What only has the word somewhere: broadly used, or near the best of
     // its kind.)
-    let inside = |fit: Fit| matches!(fit, Fit::Word | Fit::Within | Fit::Loose);
+    let inside = |fit: Fit| matches!(fit, Fit::Word | Fit::Keyword | Fit::Within | Fit::Loose);
     let best = row.iter().filter(|r| inside(r.1)).map(|r| r.2).max().unwrap_or(0);
     row.retain(|r| !inside(r.1) || r.2 >= BROAD || u32::from(r.2) * NEAR_TOP >= u32::from(best));
     // (An offshoot far less used than its program waits under More: its
@@ -962,24 +1024,31 @@ fn tiers(query: &str, pkgs: &[PkgEntry], uses: &[Used], pool: &[usize]) -> (Vec<
     };
     row.sort_by(|a, b| rank(a).cmp(&rank(b)).then(b.2.cmp(&a.2)).then(pkgs[a.0].name.len().cmp(&pkgs[b.0].name.len())));
     let mut main: Vec<usize> = row.iter().enumerate().filter(|(at, r)| *at < ROW_MAX || r.2 >= BROAD).take(ROW_ALL).map(|(_, r)| r.0).collect();
-    if main.is_empty() {
-        main = found.iter().filter(|f| f.1 <= Fit::Word).take(FILL).map(|f| f.0).collect();
-    }
-    if main.is_empty() {
-        main = pool.iter().copied().take(FILL).collect();
-    }
-    // More: the names, the names with it inside, what says it — each most
-    // used first —, then what only has its letters in order, as the
-    // matcher ranked it (krita's letters are in "kernel/userspace
-    // communication": no use orders that).
+    // What the query is about: a name, a word of its translators', its name
+    // with it inside, or a description that says every word. NOT its letters
+    // in order and nothing else — the letters of "buscaminas" are scattered
+    // through rdiff-backup's description, and of "krita" through "kernel/
+    // userspace communication" (Max, 2026-12-13: "mejor 'Sin resultados' que
+    // tres cosas sin relación").
     let class = |&(i, fit, _): &(usize, Fit, u16)| match fit {
-        Fit::Exact | Fit::Start | Fit::Word => 0,
-        Fit::Within => 1,
-        Fit::Loose if says_all(&pkgs[i], &words) => 2,
-        Fit::Loose => 3,
+        Fit::Exact | Fit::Start | Fit::Word => Some(0u8),
+        Fit::Keyword | Fit::Within => Some(1),
+        Fit::Loose if says_all(&pkgs[i], &words) => Some(2),
+        Fit::Loose => None,
     };
-    let mut rest: Vec<(usize, u8, (usize, Fit, u16))> = found.iter().copied().enumerate().filter(|(_, f)| !main.contains(&f.0)).map(|(at, f)| (at, class(&f), f)).collect();
-    rest.sort_by(|(pa, ca, a), (pb, cb, b)| ca.cmp(cb).then(if *ca == 3 { std::cmp::Ordering::Equal } else { b.2.cmp(&a.2) }).then(pa.cmp(pb)));
+    // With nothing known, the best few of it are the row (nothing, when it
+    // found nothing: the section says "No results").
+    if main.is_empty() {
+        main = found.iter().filter(|f| f.1 <= Fit::Keyword).take(FILL).map(|f| f.0).collect();
+    }
+    if main.is_empty() {
+        main = found.iter().filter(|&f| class(f).is_some()).take(FILL).map(|f| f.0).collect();
+    }
+    // More: the names, the names with it inside and its translators' words,
+    // what says it — each most used first.
+    let mut rest: Vec<(usize, u8, (usize, Fit, u16))> =
+        found.iter().copied().enumerate().filter(|(_, f)| !main.contains(&f.0)).filter_map(|(at, f)| Some((at, class(&f)?, f))).collect();
+    rest.sort_by(|(pa, ca, a), (pb, cb, b)| ca.cmp(cb).then(b.2.cmp(&a.2)).then(pa.cmp(pb)));
     (main, rest.into_iter().map(|(_, _, f)| f.0).collect())
 }
 
@@ -2315,22 +2384,19 @@ mod tests {
     }
 
     /// Every package `query` finds, as "More" sees it once the typing rests:
-    /// the names, then the descriptions.
-    fn whole_pool(query: &str, pkgs: &[PkgEntry]) -> Vec<usize> {
+    /// the names (the apps' own in the shell's language too), then the
+    /// descriptions — as the rank thread asks.
+    fn whole_pool(query: &str, pkgs: &[PkgEntry], uses: &[Used]) -> Vec<usize> {
         let mut searcher = waverunner_core::Searcher::new();
-        let mut pool = name_pool(&mut searcher, query, pkgs, &[]);
-        let keys: Vec<&str> = pkgs.iter().map(|p| p.haystack.as_str()).collect();
-        for i in searcher.rank(query, &keys) {
-            if !pool.contains(&i) {
-                pool.push(i);
-            }
-        }
+        let mut pool = name_pool(&mut searcher, query, pkgs, uses, &[]);
+        described(query, pkgs, &mut pool);
         pool
     }
 
-    /// The uses of `pkgs` as `uses_of` finds them, with these shares.
+    /// The uses of `pkgs` as `uses_of` finds them, with these shares (and no
+    /// names of the apps' own: a test gives those itself).
     fn uses_with(pkgs: &[PkgEntry], shares: &[u16]) -> Vec<Used> {
-        uses_of(pkgs).into_iter().zip(shares).map(|(u, &share)| Used { share, also: None, ..u }).collect()
+        uses_of(pkgs, crate::pkg_names::none()).into_iter().zip(shares).map(|(u, &share)| Used { share, also: None, ..u }).collect()
     }
 
     /// `query`'s row and "More" over `pkgs` (attr, name, description, share),
@@ -2341,6 +2407,17 @@ mod tests {
 
     /// The same, `apps` shipping a .desktop file.
     fn row_and_more_apps(query: &str, list: &[(&str, &str, &str, u16)], apps: &[&str]) -> (Vec<String>, Vec<String>) {
+        row_and_more_named(query, list, apps, &[])
+    }
+
+    /// The same, the apps of `named` called and found as the shell's language
+    /// says them (`pkg_names`).
+    fn row_and_more_named(
+        query: &str,
+        list: &[(&str, &str, &str, u16)],
+        apps: &[&str],
+        named: &[(&str, &'static crate::pkg_names::Named)],
+    ) -> (Vec<String>, Vec<String>) {
         let pkgs: Vec<PkgEntry> = list
             .iter()
             .map(|(a, n, d, _)| {
@@ -2351,10 +2428,79 @@ mod tests {
                 p
             })
             .collect();
-        let uses = uses_with(&pkgs, &list.iter().map(|l| l.3).collect::<Vec<_>>());
-        let (main, more) = tiers(query, &pkgs, &uses, &whole_pool(query, &pkgs));
+        let mut uses = uses_with(&pkgs, &list.iter().map(|l| l.3).collect::<Vec<_>>());
+        for (u, p) in uses.iter_mut().zip(&pkgs) {
+            u.named = named.iter().find(|(a, _)| *a == p.attr).map(|(_, n)| *n);
+        }
+        let (main, more) = tiers(query, &pkgs, &uses, &whole_pool(query, &pkgs, &uses));
         let attrs = |v: Vec<usize>| v.into_iter().map(|i| pkgs[i].attr.clone()).collect();
         (attrs(main), attrs(more))
+    }
+
+    /// An app's name and words in a language, as `pkg_names` makes them.
+    fn named(name: &str, local: &str, words: &[&str]) -> &'static crate::pkg_names::Named {
+        Box::leak(Box::new(crate::pkg_names::Named {
+            name: name.to_owned(),
+            local: local.to_owned(),
+            words: words.iter().map(|w| (*w).to_owned()).collect(),
+        }))
+    }
+
+    /// What the Spanish VM found for "buscaminas" (Max, 2026-12-13), with the
+    /// index's own descriptions and shares: its letters are in two of them.
+    const MINES: [(&str, &str, &str, u16); 4] = [
+        ("bingo", "bingo", "Like `go get` but for Go tools! CI Automating versioning of Go binaries in a nes", 0),
+        ("cargo-c", "cargo-c", "Cargo subcommand to build and install C-ABI compatible dynamic and static librar", 181),
+        ("gnome-mines", "gnome-mines", "Clear hidden mines from a minefield", 1268),
+        ("rdiff-backup", "rdiff-backup", "Backup system trying to combine best a mirror and an incremental backup system", 60),
+    ];
+
+    #[test]
+    fn an_app_is_found_by_its_name_and_words_in_the_shells_language() {
+        let minas = named("Minas", "minas", &["minas", "buscaminas", "mines", "minesweeper"]);
+        let spanish = [("gnome-mines", minas)];
+        let (main, more) = row_and_more_named("buscaminas", &MINES, &["gnome-mines"], &spanish);
+        assert_eq!(main, ["gnome-mines"], "its Spanish translators' word");
+        assert!(more.is_empty(), "{more:?}");
+        // Typed ahead, and by its Spanish name.
+        assert_eq!(row_and_more_named("buscam", &MINES, &["gnome-mines"], &spanish).0, ["gnome-mines"]);
+        assert_eq!(row_and_more_named("minas", &MINES, &["gnome-mines"], &spanish).0, ["gnome-mines"]);
+        assert_eq!(row_and_more_named("Minas", &MINES, &["gnome-mines"], &spanish).0, ["gnome-mines"], "any case");
+        // Its English word, in any language.
+        assert_eq!(row_and_more_named("minesweeper", &MINES, &["gnome-mines"], &spanish).0, ["gnome-mines"]);
+        // Accents are optional: what Spanish writes "música" is found as "musica".
+        let music = named("Música", "musica", &["musica", "reproductor", "music"]);
+        let list = [("gnome-music", "gnome-music", "Music player and management application for GNOME", 2200)];
+        assert_eq!(row_and_more_named("música", &list, &["gnome-music"], &[("gnome-music", music)]).0, ["gnome-music"]);
+        assert_eq!(row_and_more_named("musica", &list, &["gnome-music"], &[("gnome-music", music)]).0, ["gnome-music"]);
+    }
+
+    /// "mejor 'Sin resultados' que tres cosas sin relación" (Max, 2026-12-13):
+    /// letters of what was typed scattered through a description are no match
+    /// — not for the row, not for More.
+    #[test]
+    fn letters_scattered_through_a_description_find_nothing() {
+        let (main, more) = row_and_more_apps("buscaminas", &MINES, &["gnome-mines"]);
+        assert!(main.is_empty() && more.is_empty(), "no results: {main:?} / {more:?}");
+        // A WORD of a description still finds it.
+        let (main, more) = row_and_more_apps("minefield", &MINES, &["gnome-mines"]);
+        assert_eq!((main, more), (vec!["gnome-mines".to_owned()], Vec::<String>::new()), "what it does says the word");
+    }
+
+    /// A common word that is an app's name in Spanish ("Calculadora") does not
+    /// leave the other programs out, as a program's own name typed whole does.
+    #[test]
+    fn an_apps_name_in_the_shells_language_leaves_room_for_others() {
+        let list = [
+            ("gnome-calculator", "gnome-calculator", "Application that solves mathematical equations", 2604),
+            ("kdePackages.kcalc", "kcalc", "Scientific calculator", 2481),
+        ];
+        let spanish = [
+            ("gnome-calculator", named("Calculadora", "calculadora", &["calculadora", "calculo", "calculator"])),
+            ("kdePackages.kcalc", named("KCalc", "", &["kcalc", "calculadora", "cientifica"])),
+        ];
+        let (main, _) = row_and_more_named("calculadora", &list, &["gnome-calculator", "kdePackages.kcalc"], &spanish);
+        assert_eq!(main, ["gnome-calculator", "kdePackages.kcalc"], "its name first, then what its words say");
     }
 
     #[test]
@@ -2454,7 +2600,7 @@ mod tests {
         let pkgs = vec![entry("vscode".into(), "vscode".into(), "1".into(), "Code editor developed by Microsoft"), entry("code-server".into(), "code-server".into(), "1".into(), "Run VS Code on a remote server")];
         let mut uses = uses_with(&pkgs, &[1531, 0]);
         uses[0].also = Some("code");
-        let (main, _) = tiers("code", &pkgs, &uses, &whole_pool("code", &pkgs));
+        let (main, _) = tiers("code", &pkgs, &uses, &whole_pool("code", &pkgs, &uses));
         assert_eq!(main.first(), Some(&0), "\"code\" is vscode");
     }
 
@@ -2514,11 +2660,11 @@ mod tests {
 
     #[test]
     fn a_description_says_a_word_not_part_of_one() {
-        // "git" in "digital" is not git.
+        // "git" in "digital" is not git — not even under More.
         let list = [("darktable", "darktable", "Virtual lighttable and darkroom for digital photographers", 900), ("gitg", "gitg", "GNOME GUI client to view git repositories", 464)];
         let (main, more) = row_and_more("git", &list);
         assert_eq!(main, ["gitg"]);
-        assert_eq!(more, ["darktable"]);
+        assert!(more.is_empty(), "{more:?}");
         let (main, _) = row_and_more_apps("photographer", &list, &["darktable"]);
         assert_eq!(main, ["darktable"], "a plural is the word");
     }
@@ -2528,7 +2674,8 @@ mod tests {
         let list = [("thin-provisioning-tools", "thin-provisioning-tools", "", 900), ("ng-a", "ng-a", "", 0)];
         let (main, more) = row_and_more("ng-", &list);
         assert_eq!(main, ["ng-a"]);
-        assert_eq!(more, ["thin-provisioning-tools"]);
+        // (Its letters are in "provisioning-tools": no match at all.)
+        assert!(more.is_empty(), "{more:?}");
     }
 
     #[test]
@@ -2561,7 +2708,8 @@ mod tests {
         let list = [("s-tui", "python3.14-s-tui", "Stress-Terminal UI monitoring tool", 651), ("python3", "python3", "High-level dynamically-typed programming language", 9988)];
         let (main, more) = row_and_more("python", &list);
         assert_eq!(main, ["python3"]);
-        assert_eq!(more, ["s-tui"]);
+        // (Its pname is its interpreter's and its own: nothing says "python".)
+        assert!(more.is_empty(), "{more:?}");
         let (main, _) = row_and_more("s-tui", &list);
         assert_eq!(main, ["s-tui"], "found by its own name");
     }
@@ -2592,7 +2740,7 @@ mod tests {
             .collect();
         let mut uses = uses_with(&pkgs, &[1531, 581]);
         uses[0].also = Some("code");
-        let (main, more) = tiers("code", &pkgs, &uses, &whole_pool("code", &pkgs));
+        let (main, more) = tiers("code", &pkgs, &uses, &whole_pool("code", &pkgs, &uses));
         assert_eq!((main, more), (vec![0], vec![1]));
     }
 
@@ -2633,7 +2781,9 @@ mod tests {
     }
 
     #[test]
-    fn more_puts_what_only_has_the_letters_last() {
+    fn what_only_has_the_letters_is_no_match() {
+        // krita's letters are in "kernel/userspace communication", in order:
+        // More once put it last; it is not about krita at all (2026-12-13).
         let list = [
             ("libnfnetlink", "libnfnetlink", "Low-level library for netfilter related kernel/userspace communication", 9000),
             ("krita-plugin-gmic", "krita-plugin-gmic", "GMic plugin for Krita", 300),
@@ -2641,7 +2791,7 @@ mod tests {
             ("painty", "painty", "Plugins and brushes made for Krita", 0),
         ];
         let (_, more) = row_and_more("krita", &list);
-        assert_eq!(more, ["krita-plugin-gmic", "painty", "libnfnetlink"]);
+        assert_eq!(more, ["krita-plugin-gmic", "painty"]);
     }
 
     #[test]
@@ -2679,17 +2829,23 @@ mod tests {
     #[test]
     #[ignore = "needs the real nixpkgs cache"]
     fn rank_the_real_index_is_fast_enough() {
-        let Ok(pkgs) = load_cache(&cache_path()) else {
+        // (The index the dock is given, else this machine's cache; PKG_LANG=es
+        // ranks with the apps' Spanish names and words.)
+        let index = std::env::var("WAVERUNNER_PKG_INDEX").map_or_else(|_| cache_path(), PathBuf::from);
+        let Ok(pkgs) = load_cache(&index) else {
             eprintln!("no cache; skipping");
             return;
         };
-        let uses = uses_of(&pkgs);
+        let lang = std::env::var("PKG_LANG").ok();
+        let uses = uses_of(&pkgs, crate::pkg_names::in_lang(lang.as_deref()));
         let popular: Vec<usize> = (0..pkgs.len()).filter(|&i| uses[i].share >= BROAD).collect();
         let mut searcher = waverunner_core::Searcher::new();
         let queries = std::env::var("QUERIES").unwrap_or_else(|_| "krita,chrome,git,ng-,code,python,fire,firefox,obs,vlc,media player,browser,steam,zed,ghost,office,spotify,discord,zzqx".into());
         for query in queries.split(',') {
             let started = std::time::Instant::now();
-            let pool = name_pool(&mut searcher, query, &pkgs, &popular);
+            // (The answer once the typing rests: the descriptions too.)
+            let mut pool = name_pool(&mut searcher, query, &pkgs, &uses, &popular);
+            described(query, &pkgs, &mut pool);
             let (main, more) = tiers(query, &pkgs, &uses, &pool);
             let took = started.elapsed();
             let names = |v: &[usize], n: usize| v.iter().take(n).map(|&i| format!("{}({})", pkgs[i].attr, uses[i].share)).collect::<Vec<_>>().join(" ");
@@ -2702,6 +2858,7 @@ mod tests {
             let named = main.iter().any(|&i| fit_of(&q, &pkgs[i], uses[i]) == Fit::Exact);
             let about = |i: usize| match fit_of(&q, &pkgs[i], uses[i]) {
                 Fit::Exact | Fit::Start | Fit::Word => true,
+                Fit::Keyword => !named,
                 Fit::Within => !named && is_app(&pkgs[i]),
                 Fit::Loose => !named && if is_app(&pkgs[i]) { says_all(&pkgs[i], &words) } else { is_said(&pkgs[i], &words) },
             };

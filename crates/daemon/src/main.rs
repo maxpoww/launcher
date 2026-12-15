@@ -118,6 +118,7 @@ mod peek_slides;
 mod peek_syntax;
 mod peek_web;
 mod peek_page;
+mod pkg_names;
 mod pkg_page;
 mod deep_search;
 mod file_inside;
