@@ -1534,12 +1534,32 @@ fn run(args: &[&str]) -> Option<String> {
     if out.status.success() {
         Some(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
-        let e = String::from_utf8_lossy(&out.stderr);
-        if !e.trim().is_empty() {
-            warn!("term: tmux {}: {}", args.first().unwrap_or(&""), e.trim());
-        }
+        said_no(args, &String::from_utf8_lossy(&out.stderr));
         None
     }
+}
+
+/// What tmux said when `args` did not go through, in the log. A QUESTION's
+/// "no" is an answer, said at info: `has-session` asks whether the tabs'
+/// server is up before one is started, and the terminal's first opening
+/// heard "error connecting to …" as a warning every time (Max, 2026-12-13).
+/// Anything else not going through is a warning.
+fn said_no(args: &[&str], err: &str) {
+    let err = err.trim();
+    if err.is_empty() {
+        return;
+    }
+    let what = args.first().unwrap_or(&"");
+    if asks(args) {
+        info!("term: tmux {what}: {err}");
+    } else {
+        warn!("term: tmux {what}: {err}");
+    }
+}
+
+/// A tmux command that only asks: its "no" is an answer, not a failure.
+fn asks(args: &[&str]) -> bool {
+    args.first() == Some(&"has-session")
 }
 
 /// THE CONTROL CLIENT AS THE ENGINE'S WAY TO TMUX (iTerm2's): its commands
@@ -1603,9 +1623,7 @@ fn ctl_run(args: &[&str]) -> Option<Option<String>> {
                 Ok(Ok(text)) => out.push_str(&text),
                 Ok(Err(e)) => {
                     ok = false;
-                    if !e.trim().is_empty() {
-                        warn!("term: tmux {}: {}", args.first().unwrap_or(&""), e.trim());
-                    }
+                    said_no(args, &e);
                 }
                 // (No answer: the client is gone or stuck; a process from now.)
                 Err(_) => {
@@ -4327,6 +4345,24 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Max, 2026-12-13: the terminal's first opening logged `WARN term: tmux
+    /// has-session: error connecting to …` — the question "is the server up?"
+    /// asked before starting it, answered no. That is said at info; a command
+    /// that did not go through is still a warning.
+    #[test]
+    fn a_question_answered_no_is_no_warning() {
+        let said = crate::logging::said_while(|| {
+            said_no(&["has-session", "-t", SESSION], "error connecting to /run/user/1000/tmux-1000/golem (No such file or directory)\n");
+            said_no(&["new-window", "-d", "-t", "golem:3"], "create window failed: index 3 in use");
+            said_no(&["kill-window", "-t", "golem:9"], "  ");
+        });
+        let line = |what: &str| said.lines().find(|l| l.contains(what)).unwrap_or_default().to_owned();
+        assert!(line("has-session").contains("INFO") && line("has-session").contains("error connecting"), "{said}");
+        assert!(!said.lines().any(|l| l.contains("has-session") && l.contains("WARN")), "{said}");
+        assert!(line("new-window").contains("WARN"), "{said}");
+        assert!(!said.contains("kill-window"), "nothing said, nothing logged: {said}");
+    }
 
     #[test]
     fn what_is_typed_names_a_tab_and_a_command() {
