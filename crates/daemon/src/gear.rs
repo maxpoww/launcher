@@ -1545,7 +1545,7 @@ impl App {
                 )
             } else if ap.active {
                 (
-                    [tr("Connected"), ap.band(), ap.rate.as_str()]
+                    [tr("Connected"), tr(ap.band()), ap.rate.as_str()]
                         .iter()
                         .filter(|p| !p.is_empty())
                         .copied()
@@ -1725,7 +1725,7 @@ impl App {
             },
         ));
         if ap.freq_mhz > 0 {
-            items.push(kv(tr("Band"), crate::i18n::fill(tr("{0} · channel {1}"), &[("0", &ap.band()), ("1", &ap.chan)])));
+            items.push(kv(tr("Band"), crate::i18n::fill(tr("{0} · channel {1}"), &[("0", &tr(ap.band())), ("1", &ap.chan)])));
         }
         if ap.active && !ap.rate.is_empty() {
             items.push(kv(tr("Speed"), ap.rate.clone()));

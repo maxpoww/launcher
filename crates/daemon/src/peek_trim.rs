@@ -115,7 +115,7 @@ fn save(
     word: &str,
 ) -> anyhow::Result<PathBuf> {
     use anyhow::Context;
-    let ffmpeg = crate::thumbs::ffmpeg_tool().context("ffmpeg is not here")?;
+    let ffmpeg = crate::thumbs::ffmpeg_tool().context(crate::i18n::tr("ffmpeg is not here"))?;
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -156,7 +156,7 @@ fn save(
         .arg(&tmp)
         .stdin(std::process::Stdio::null())
         .output()
-        .context("running ffmpeg")?;
+        .context(crate::i18n::tr("running ffmpeg"))?;
     if !out.status.success() || !tmp.is_file() {
         let _ = std::fs::remove_file(&tmp);
         anyhow::bail!(
@@ -164,7 +164,7 @@ fn save(
             String::from_utf8_lossy(&out.stderr)
                 .lines()
                 .last()
-                .unwrap_or("failed")
+                .unwrap_or(crate::i18n::tr("failed"))
         );
     }
     let to = match how {
@@ -175,7 +175,7 @@ fn save(
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs());
             std::fs::copy(path, versions.join(format!("{stamp}-{name}")))
-                .context("keeping the original")?;
+                .context(crate::i18n::tr("keeping the original"))?;
             path.to_path_buf()
         }
         SaveAs::Copy => (1..)
@@ -189,14 +189,14 @@ fn save(
             .find(|p| !p.exists())
             .unwrap_or_else(|| dir.join(format!("{stem} ({word}){ext}"))),
     };
-    std::fs::rename(&tmp, &to).context("writing")?;
+    std::fs::rename(&tmp, &to).context(crate::i18n::tr("writing"))?;
     Ok(to)
 }
 
 /// Keep the frame `at` seconds into the video `path` as a JPEG beside it.
 fn snap(path: &Path, at: f32, word: &str) -> anyhow::Result<PathBuf> {
     use anyhow::Context;
-    let ffmpeg = crate::thumbs::ffmpeg_tool().context("ffmpeg is not here")?;
+    let ffmpeg = crate::thumbs::ffmpeg_tool().context(crate::i18n::tr("ffmpeg is not here"))?;
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -217,7 +217,7 @@ fn snap(path: &Path, at: f32, word: &str) -> anyhow::Result<PathBuf> {
             })
         })
         .find(|p| !p.exists())
-        .context("no free name")?;
+        .context(crate::i18n::tr("no free name"))?;
     let tmp = dir.join(format!(
         ".{stem}.{}.golem-tmp.jpg",
         crate::peek_edit::nonce()
@@ -229,7 +229,7 @@ fn snap(path: &Path, at: f32, word: &str) -> anyhow::Result<PathBuf> {
         .arg(&tmp)
         .stdin(std::process::Stdio::null())
         .output()
-        .context("running ffmpeg")?;
+        .context(crate::i18n::tr("running ffmpeg"))?;
     if !out.status.success() || !tmp.is_file() {
         let _ = std::fs::remove_file(&tmp);
         anyhow::bail!(
@@ -237,10 +237,10 @@ fn snap(path: &Path, at: f32, word: &str) -> anyhow::Result<PathBuf> {
             String::from_utf8_lossy(&out.stderr)
                 .lines()
                 .last()
-                .unwrap_or("failed")
+                .unwrap_or(crate::i18n::tr("failed"))
         );
     }
-    std::fs::rename(&tmp, &to).context("writing")?;
+    std::fs::rename(&tmp, &to).context(crate::i18n::tr("writing"))?;
     Ok(to)
 }
 

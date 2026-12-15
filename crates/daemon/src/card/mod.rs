@@ -454,7 +454,7 @@ fn pair_of(item: &Item) -> (&'static str, &'static str) {
 fn language_name(code: &str) -> &'static str {
     match code {
         "es" => tr("Spanish"),
-        "en" => "English",
+        "en" => tr("English"),
         "fr" => tr("French"),
         "de" => tr("German"),
         "pt" => tr("Portuguese"),
@@ -5193,6 +5193,10 @@ impl App {
                     .said
                     .as_deref()
                     .filter(|_| whole || self.card.wide.contains(&item.id))
+                    // (While it is written out it wears a marker, kept in
+                    // English as it is told apart by: said in the shell's
+                    // language.)
+                    .map(|s| if s == WRITING_OUT { tr(WRITING_OUT) } else { s })
                 {
                     Some(said) => {
                         let n = said.chars().count().max(1);

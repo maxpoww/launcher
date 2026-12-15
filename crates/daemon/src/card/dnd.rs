@@ -664,7 +664,7 @@ impl App {
             .card
             .dnd_hint
             .take()
-            .unwrap_or_else(|| "picture".to_owned());
+            .unwrap_or_else(|| crate::i18n::tr("picture").to_owned());
         let body = format!("{name} · {}", size_text(bytes.len() as u64));
         let aspect = aspect_of(&path);
         let at = self.card.drop_index.take();

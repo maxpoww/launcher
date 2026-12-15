@@ -531,12 +531,15 @@ pub(crate) fn list_rect(rect: Rect, page: Option<Page>, bottom: f32) -> Rect {
 }
 
 /// The word over an item: its kind's, but VIDEO for a recording shown by its
-/// picture (the Captures page).
-fn shown_word(item: &Item) -> Option<&'static str> {
-    if item.kind == Kind::Image && item.path.as_deref().is_some_and(super::is_film) {
-        return Some("VIDEO");
-    }
-    item.kind.word()
+/// picture (the Captures page) — in the shell's language, in capitals (it was
+/// English capitals in every language until 2026-12-15).
+fn shown_word(item: &Item) -> Option<String> {
+    let word = if item.kind == Kind::Image && item.path.as_deref().is_some_and(super::is_film) {
+        Some("Video")
+    } else {
+        item.kind.word()
+    };
+    word.map(|w| crate::i18n::tr(w).to_uppercase())
 }
 
 /// The room an open memory's name takes at the top of its list.
@@ -1819,7 +1822,7 @@ pub(crate) fn scene(view: &View) -> (Scene, Vec<Tile>, f32) {
         }
         if let Some(word) = shown_word(item) {
             list.labels.push(Label {
-                text: word.to_owned(),
+                text: word,
                 pos: (x, line_y),
                 max_w: text_w,
                 font_px: kind_px,
@@ -2911,7 +2914,7 @@ pub(crate) fn tile_picture(
     if let Some(word) = shown_word(item) {
         text(
             &mut canvas,
-            word,
+            &word,
             s(kind_px),
             None,
             [acc[0], acc[1], acc[2], 0.85],

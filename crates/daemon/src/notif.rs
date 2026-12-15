@@ -653,7 +653,8 @@ fn fmt_relative(ms: u64) -> String {
     if diff <= 0 || now_ms().saturating_sub(ms) < 24 * 3_600_000 {
         format!("{hh:02}:{mm:02}")
     } else {
-        format!("{diff}d")
+        // (The day's letter is the language's: "3j" in French.)
+        crate::i18n::fill(crate::i18n::tr("{n}d"), &[("n", &diff)])
     }
 }
 

@@ -481,15 +481,16 @@ The big daemon files are cohesive but long — go straight to the function:
   left|right|up|down|tab|enter|escape` presses a key there (or on the panel's open setting).
 - `i18n.rs` + `tools/i18n/` — THE SHELL'S LANGUAGES (2026-10-13). Every visible string goes
   through `tr("English")`, a sentence with values through `fill(tr("… {name} …"), &[("name",
-  &v)])`; the catalogue is `assets/i18n/<tag>.json`, built into the binary (Spanish is whole and required
-  by the tests; German, French, Italian and Portuguese — Brazil's `pt`, Portugal's `pt_PT` — since
-  2026-11-09, topped up in batches: a string not there yet shows in English).
+  &v)])`; the catalogue is `assets/i18n/<tag>.json`, built into the binary (Spanish, German, French, Italian
+  and Portuguese — Brazil's `pt`, Portugal's `pt_PT` — are each whole and required by the tests since
+  2026-12-15; `es_ES` holds only Spain's own words, laid over `es`).
   The language changes live (the control panel's Language). A string that is ALSO an id (a
   setting's name, a menu's row, a stored marker like the card's "Voice note") stays as written
   in its table and is translated where it is drawn. `tools/i18n/README.md` has the tools
   (`scan.py` finds what is not wrapped, `apply.py` wraps, `extract.py --missing es.json`) and
   `WAVERUNNER_I18N=pseudo` (every translated string between « »). `cargo test` fails on a
-  `tr("…")` with no Spanish.
+  `tr("…")` missing from any of the six (`every_translated_string_is_in_every_language`; what a table
+  hands `tr` is held to Spanish by its own test, the rest to Spanish's strings).
 - `modules.rs` — MODULES: the catalog (`assets/modules.json`) and its Apply
   (`App::modules_apply`, 2026-10-13): each package goes through `start_managed_install` /
   `Request::Remove` — the drag-install pipeline, so a module is ONE rebuild — a web program is

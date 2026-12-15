@@ -714,12 +714,12 @@ pub(crate) fn parse_facts(said: &str) -> Vec<(&'static str, String)> {
     };
     if let Some(level) = field("level").and_then(|l| l.parse::<u32>().ok()) {
         // 2 charging, 5 full (BatteryManager's own numbers).
-        let state = match field("status").as_deref() {
-            Some("2") => ", charging",
-            Some("5") => ", full",
-            _ => "",
+        let said = match field("status").as_deref() {
+            Some("2") => crate::i18n::fill(crate::i18n::tr("{level}%, charging"), &[("level", &level)]),
+            Some("5") => crate::i18n::fill(crate::i18n::tr("{level}%, full"), &[("level", &level)]),
+            _ => format!("{level}%"),
         };
-        rows.push(("Battery", format!("{level}%{state}")));
+        rows.push(("Battery", said));
     }
     // `Filesystem 1K-blocks Used Available Use% Mounted on`, then its line.
     let numbers: Vec<u64> = storage
@@ -732,10 +732,12 @@ pub(crate) fn parse_facts(said: &str) -> Vec<(&'static str, String)> {
     if let [total, _used, free, ..] = numbers[..] {
         rows.push((
             "Storage",
-            format!(
-                "{} free of {}",
-                crate::desktop_props::size_text(free * 1024),
-                crate::desktop_props::size_text(total * 1024)
+            crate::i18n::fill(
+                crate::i18n::tr("{free} free of {total}"),
+                &[
+                    ("free", &crate::desktop_props::size_text(free * 1024)),
+                    ("total", &crate::desktop_props::size_text(total * 1024)),
+                ],
             ),
         ));
     }

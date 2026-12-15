@@ -1297,6 +1297,25 @@ fn phone_lenses(serial: Option<&str>) -> Vec<Lens> {
     }
 }
 
+/// What a lens's row says, in the shell's language. Its name stays English —
+/// it is how the lens is told apart and kept (`camera-lens`) — and is made of
+/// our words: "Main", "Ultra wide 2" (a second back camera's), "Zoom 2×".
+/// Built so, no catalogue could hold it whole: each part is said.
+pub(crate) fn lens_words(name: &str) -> String {
+    let (base, nth) = match name.rsplit_once(' ') {
+        Some((base, n)) if n.parse::<u8>().is_ok() => (base, Some(n)),
+        _ => (name, None),
+    };
+    let base = match base.strip_prefix("Zoom ").and_then(|z| z.strip_suffix('×')) {
+        Some(zoom) => crate::i18n::fill(tr("Zoom {zoom}×"), &[("zoom", &zoom)]),
+        None => crate::i18n::tr_dyn(base).to_owned(),
+    };
+    match nth {
+        Some(n) => format!("{base} {n}"),
+        None => base,
+    }
+}
+
 /// `--camera-id=0    (back, 4080x3072, fps={15, 24, 30, 60}, zoom-range=[0.49, 30])`
 /// a line → the lenses. A back camera that zooms out below 0.6 has an ultra
 /// wide lens behind it, one that reaches 5 a telephoto (2, a nearer one):
@@ -4230,7 +4249,9 @@ impl App {
             self.desktop_off_loop(
                 move || match serial.as_deref() {
                     Some(serial) if crate::desktop_phone::ready(serial) => {
-                        let mut facts = crate::desktop_phone::facts(serial);
+                        // (Its facts' names are English, as the phone pill's page
+                        // reads them: said in the shell's language here.)
+                        let mut facts: Vec<_> = crate::desktop_phone::facts(serial).into_iter().map(|(k, v)| (tr(k), v)).collect();
                         facts.push((tr("Serial"), serial.to_owned()));
                         facts
                     }
@@ -7350,6 +7371,17 @@ mod tests {
         let plain = parse_lenses("    --camera-id=0    (back, 1920x1080, fps={30})\n    --camera-id=1    (front, 1280x720, fps={30})\n");
         assert_eq!(plain.iter().map(|l| (l.name.as_str(), l.zoom)).collect::<Vec<_>>(), vec![("Main", None), ("Front", None)]);
         assert!(parse_lenses("ERROR: Could not find any ADB device").is_empty());
+    }
+
+    /// A lens's row is said part by part (tests speak English: each part
+    /// comes back as it is, the number and the zoom kept).
+    #[test]
+    fn a_lens_row_says_each_part_of_its_name() {
+        assert_eq!(lens_words("Main"), "Main");
+        assert_eq!(lens_words("Ultra wide 2"), "Ultra wide 2");
+        assert_eq!(lens_words("Zoom 2×"), "Zoom 2×");
+        assert_eq!(lens_words("Zoom 5× 2"), "Zoom 5× 2");
+        assert_eq!(lens_words("Front"), "Front");
     }
 
     #[test]

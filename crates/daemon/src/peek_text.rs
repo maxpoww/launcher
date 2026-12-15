@@ -142,7 +142,7 @@ fn save(path: &Path, text: &str, how: SaveAs, word: &str) -> anyhow::Result<Path
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs());
             std::fs::copy(path, dir.join(format!("{stamp}-{name}")))
-                .context("keeping the original")?;
+                .context(crate::i18n::tr("keeping the original"))?;
             path.to_path_buf()
         }
         SaveAs::Copy => copy_path(path, word),
@@ -155,11 +155,11 @@ fn save(path: &Path, text: &str, how: SaveAs, word: &str) -> anyhow::Result<Path
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default()
     ));
-    std::fs::write(&tmp, text).context("writing")?;
+    std::fs::write(&tmp, text).context(crate::i18n::tr("writing"))?;
     if let Ok(meta) = std::fs::metadata(path) {
         let _ = std::fs::set_permissions(&tmp, meta.permissions());
     }
-    std::fs::rename(&tmp, &to).context("writing")?;
+    std::fs::rename(&tmp, &to).context(crate::i18n::tr("writing"))?;
     Ok(to)
 }
 

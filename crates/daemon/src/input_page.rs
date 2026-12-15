@@ -132,11 +132,13 @@ pub(crate) fn keyboard_view(view: &mut ControlView) {
     };
     let on: Vec<(String, String)> = pairs(&layouts, &variants);
     let known = |l: &str, v: &str| crate::controls::LAYOUTS.iter().find(|(_, kl, kv)| *kl == l && *kv == v);
-    let names: Vec<String> = on.iter().map(|(l, v)| known(l, v).map_or_else(|| format!("{l} {v}").trim().to_owned(), |k| k.0.to_owned())).collect();
+    // (A layout's name is its language's own, "Español", which no catalogue
+    // changes; a variant's words are English, "US international".)
+    let names: Vec<String> = on.iter().map(|(l, v)| known(l, v).map_or_else(|| format!("{l} {v}").trim().to_owned(), |k| tr(k.0).to_owned())).collect();
     view.subtitle = if names.len() > 1 { names.join(" · ") } else { names.first().cloned().unwrap_or_default() };
     let mut choices: Vec<_> = crate::controls::LAYOUTS
         .iter()
-        .map(|(name, l, v)| choice_of(*name, on.iter().any(|(ol, ov)| ol == l && ov == v), format!("{l}:{v}")))
+        .map(|(name, l, v)| choice_of(tr(name), on.iter().any(|(ol, ov)| ol == l && ov == v), format!("{l}:{v}")))
         .collect();
     // (A layout picked outside the list, the installer's: shown first, lit.)
     for (l, v) in &on {

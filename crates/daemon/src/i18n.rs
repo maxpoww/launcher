@@ -39,10 +39,10 @@ static TABLE: AtomicPtr<HashMap<String, String>> = AtomicPtr::new(std::ptr::null
 /// the data directory with the same tag wins over these (a translator's
 /// working copy).
 ///
-/// Spanish is whole and the tests hold it so (every string handed to
-/// `tr` has its Spanish). The others (2026-11-09: the installer's languages) are topped up
-/// in batches — a string not there yet shows in English
-/// (`tools/i18n/README.md`). Portuguese is Brazil's; Portugal's own wording
+/// Every language is whole and the tests hold it so: each string handed to
+/// `tr` is in each of the six (since 2026-12-15; before, only Spanish was,
+/// and the others — 2026-11-09: the installer's languages — were topped up in
+/// batches; `tools/i18n/README.md`). Portuguese is Brazil's; Portugal's own wording
 /// stands beside it as `pt_PT`, tried first for a `pt_PT` locale. Spanish is
 /// Latin America's ("computadora"); `es_ES` holds only what Spain says
 /// otherwise ("computador", Max 2026-11-11) and is laid over it: a country's
@@ -56,6 +56,20 @@ const EMBEDDED: [(&str, &str); 7] = [
     ("pt", include_str!("../assets/i18n/pt.json")),
     ("pt_PT", include_str!("../assets/i18n/pt_PT.json")),
 ];
+
+/// The catalogues a language is read from whole, each holding every string
+/// the shell says (`es_ES` is not one: it holds only what Spain says
+/// otherwise, laid over Spanish) — for the tests, this module's and those of
+/// the tables translated where they are drawn.
+#[cfg(test)]
+pub(crate) const WHOLE: [&str; 6] = ["es", "fr", "de", "it", "pt", "pt_PT"];
+
+/// A built-in catalogue by its tag (tests).
+#[cfg(test)]
+pub(crate) fn catalogue_of(tag: &str) -> HashMap<String, String> {
+    let (_, text) = EMBEDDED.iter().find(|(t, _)| *t == tag).unwrap_or_else(|| panic!("{tag} is not built in"));
+    serde_json::from_str(text).unwrap_or_else(|e| panic!("{tag}.json does not parse: {e}"))
+}
 
 /// The tag of the language whose catalogue is loaded (none: English).
 static LANG: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
@@ -397,40 +411,80 @@ mod tests {
         // `tr(if c { "a" } else { "b" })`: each branch's literal is a key
         // as well (2026-11-08: the quick box's microphone line was English
         // in every language, its two strings never seen here).
-        let mut rest = src;
-        while let Some(at) = rest.find("tr(if ") {
-            let whole = !rest[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_');
-            if whole {
-                let mut chars = rest[at + "tr(".len()..].chars();
-                let mut depth = 1;
-                while depth > 0 {
-                    match chars.next() {
-                        Some('(') => depth += 1,
-                        Some(')') => depth -= 1,
-                        Some('"') => {
-                            let mut text = String::new();
-                            loop {
-                                match chars.next() {
-                                    Some('"') | None => break,
-                                    Some('\\') => match chars.next() {
-                                        Some('n') => text.push('\n'),
-                                        Some('t') => text.push('\t'),
-                                        Some(other) => text.push(other),
-                                        None => break,
-                                    },
-                                    Some(c) => text.push(c),
-                                }
-                            }
-                            found.push(text);
+        for marker in ["tr(if ", "trc(if "] {
+            let mut rest = src;
+            while let Some(at) = rest.find(marker) {
+                let whole = !rest[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_');
+                if whole {
+                    let mut chars = rest[at + marker.len() - "if ".len()..].chars();
+                    let mut depth = 1;
+                    while depth > 0 {
+                        match chars.next() {
+                            Some('(') => depth += 1,
+                            Some(')') => depth -= 1,
+                            Some('"') => found.push(rest_of_literal(&mut chars)),
+                            Some(_) => {}
+                            None => break,
                         }
-                        Some(_) => {}
-                        None => break,
                     }
                 }
+                rest = &rest[at + marker.len()..];
             }
-            rest = &rest[at + "tr(if ".len()..];
+        }
+        // `tr(match x { A => "a", B => "b" })`: each arm's literal is a key
+        // too — only what follows a `=>`: a pattern is none (2026-12-15: the
+        // launcher's three "Stay away" hints were never seen here).
+        for marker in ["tr(match ", "trc(match "] {
+            let mut rest = src;
+            while let Some(at) = rest.find(marker) {
+                let whole = !rest[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_');
+                if whole {
+                    let mut chars = rest[at + marker.len()..].chars();
+                    let (mut depth, mut arm) = (1, false);
+                    while depth > 0 {
+                        match chars.next() {
+                            Some('(') => (depth, arm) = (depth + 1, false),
+                            Some(')') => (depth, arm) = (depth - 1, false),
+                            Some('=') if chars.as_str().starts_with('>') => {
+                                chars.next();
+                                arm = true;
+                            }
+                            Some('"') => {
+                                let text = rest_of_literal(&mut chars);
+                                if arm {
+                                    found.push(text);
+                                }
+                                arm = false;
+                            }
+                            Some(c) if c.is_whitespace() || c == '{' => {}
+                            Some(_) => arm = false,
+                            None => break,
+                        }
+                    }
+                }
+                rest = &rest[at + marker.len()..];
+            }
         }
         found
+    }
+
+    /// What is left of a string literal whose opening quote was just read:
+    /// its text (`\n`, `\t` and an escaped character as they stand for).
+    fn rest_of_literal(chars: &mut std::str::Chars) -> String {
+        let mut text = String::new();
+        loop {
+            match chars.next() {
+                Some('"') | None => break,
+                Some('\\') => match chars.next() {
+                    Some('n') => text.push('\n'),
+                    Some('t') => text.push('\t'),
+                    Some(other) => text.push(other),
+                    None => break,
+                },
+                Some(c) => text.push(c),
+            }
+        }
+        text
     }
 
     /// `src` without what is there for the tests alone: each item under a
@@ -488,27 +542,67 @@ mod tests {
         }
     }
 
-    /// Every string the shell hands the translator has its Spanish: a new
-    /// `tr("…")` without an entry in `assets/i18n/es.json` fails here, with
-    /// the strings to add. (The other half — a visible literal that never
-    /// reaches `tr` — is `tools/i18n/scan.py`'s to find.)
     #[test]
-    fn every_translated_string_has_its_spanish() {
-        let es: HashMap<String, String> = serde_json::from_str(EMBEDDED[0].1).expect("es.json parses");
+    fn the_scan_reads_every_branch_and_every_arm() {
+        let src = "fn a(s: S) -> &'static str { tr(match s { S::A => \"A\", S::B => { \"B\" } }) }\n\
+                   fn b(x: &str) { tr(match x { \"pattern\" => \"C\", _ => \"D\" }); }\n\
+                   fn c(y: bool) { trc(if y { \"E|e\" } else { \"F|f\" }); tr(\n    \"G\",\n); }\n";
+        let mut found = tr_literals(src);
+        found.sort();
+        assert_eq!(found, ["A", "B", "C", "D", "E|e", "F|f", "G"]);
+    }
+
+    /// Every string the shell hands the translator is in every language: a
+    /// new `tr("…")` — or `trc`, `tr_dyn` of a literal, a branch of a
+    /// `tr(if …)`, an arm of a `tr(match …)` — without its entry in each of
+    /// the six whole catalogues fails here, with the strings each one lacks.
+    /// (Until 2026-12-15 only Spanish was held so, and Portugal's had fallen
+    /// 71 strings behind: they showed in Brazil's words. The other half — a
+    /// visible string that never reaches `tr` — is `tools/i18n/scan.py`'s to
+    /// find, and `WAVERUNNER_I18N=pseudo`'s to show.)
+    #[test]
+    fn every_translated_string_is_in_every_language() {
         let mut files = Vec::new();
         sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
         assert!(files.len() > 50, "the daemon's sources were not found");
-        let mut missing = Vec::new();
+        let mut keys = std::collections::BTreeSet::new();
         for file in files {
             let src = std::fs::read_to_string(&file).unwrap_or_default();
             // (Tests hand `tr` strings of their own.)
-            for key in tr_literals(&without_tests(&src)) {
-                if !es.contains_key(&key) && !missing.contains(&key) {
-                    missing.push(key);
-                }
+            keys.extend(tr_literals(&without_tests(&src)));
+        }
+        assert!(keys.len() > 1000, "only {} strings were found", keys.len());
+        let mut lacking = Vec::new();
+        for tag in WHOLE {
+            let table = catalogue_of(tag);
+            let missing: Vec<&String> = keys.iter().filter(|k| !table.contains_key(*k)).collect();
+            if !missing.is_empty() {
+                lacking.push(format!("{tag}.json lacks {} string(s): {missing:#?}", missing.len()));
             }
         }
-        assert!(missing.is_empty(), "no Spanish for {} string(s): {missing:#?}", missing.len());
+        assert!(lacking.is_empty(), "{}", lacking.join("\n"));
+    }
+
+    /// What reaches the translator through a table (a setting's name, a
+    /// module's words, the Shortcuts page's lines) is no literal the test
+    /// above can see; each such table's own test holds its strings to
+    /// Spanish (`every_setting_and_its_words_have_their_spanish`,
+    /// `every_module_word_has_its_spanish`…). So every whole catalogue has
+    /// every string Spanish has: what is said in Spanish is said in each
+    /// language.
+    #[test]
+    fn every_language_has_every_string_spanish_has() {
+        let es = catalogue_of("es");
+        let mut lacking = Vec::new();
+        for tag in WHOLE.into_iter().filter(|t| *t != "es") {
+            let table = catalogue_of(tag);
+            let mut missing: Vec<&String> = es.keys().filter(|k| !table.contains_key(*k)).collect();
+            missing.sort();
+            if !missing.is_empty() {
+                lacking.push(format!("{tag}.json lacks {} of Spanish's string(s): {missing:#?}", missing.len()));
+            }
+        }
+        assert!(lacking.is_empty(), "{}", lacking.join("\n"));
     }
 
     /// A translation keeps the holes of its English: a `{name}` lost or
@@ -567,6 +661,10 @@ mod tests {
         for (en, there) in &es {
             if !en.contains("computer name") {
                 assert!(!there.contains("computador ") && !there.ends_with("computador") && !there.contains("computadores"), "es: {en:?} → {there:?}");
+                // …and every "computadora" has Spain's word laid over it
+                // (2026-12-15: the speakers', the microphone's and two
+                // pairing questions said "computadora" in Spain too).
+                assert!(!there.to_lowercase().contains("computadora") || spain.contains_key(en), "es_ES: no \"computador\" for {en:?} → {there:?}");
             }
         }
         assert_eq!(es["This computer"], "Esta computadora");

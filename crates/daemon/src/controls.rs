@@ -1048,7 +1048,7 @@ pub(crate) fn parse_sound(dump: &serde_json::Value, class: &str) -> (Vec<SoundNo
         .filter(|(_, name, _, f)| f.plugged || default.as_deref() == Some(name.as_str()))
         .map(|(id, name, description, f)| SoundNode {
             id,
-            description: crate::sound_names::label(f.kind, &description, f.screen, &[], screens),
+            description: crate::sound_names::label_of(&name, f.kind, &description, f.screen, &[], screens),
             name,
         })
         .collect();
@@ -1917,11 +1917,13 @@ fn read_zone(view: &mut ControlView, pick: &mut ZonePick) {
             Some("Where are you?"),
             "zone-region",
             116.0,
-            regions.iter().map(|r| choice(*r, *r == here, *r)).collect(),
+            // (A region is told apart by its English name, tzdata's own:
+            // translated only as it is drawn.)
+            regions.iter().map(|r| choice(crate::i18n::tr_dyn(r), *r == here, *r)).collect(),
         ));
         return;
     };
-    view.groups.push(group(None, "zone-region", 116.0, vec![choice(region.clone(), true, "")]));
+    view.groups.push(group(None, "zone-region", 116.0, vec![choice(crate::i18n::tr_dyn(&region), true, "")]));
     let in_region: Vec<&(String, i32)> =
         zones.iter().filter(|(z, _)| z.split('/').next() == Some(region.as_str())).collect();
     let mut offsets: Vec<i32> = in_region.iter().map(|(_, o)| *o).collect();

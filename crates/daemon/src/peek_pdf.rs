@@ -110,7 +110,7 @@ pub(crate) fn save(
     let nonce = crate::peek_edit::nonce();
     let js_file =
         std::env::temp_dir().join(format!("golem-peek-{}-{nonce}.js", std::process::id()));
-    std::fs::write(&js_file, script(page, ops)).context("writing the script")?;
+    std::fs::write(&js_file, script(page, ops)).context(crate::i18n::tr("writing the script"))?;
     let tmp = dir.join(format!(".{name}.{nonce}.golem-tmp.pdf"));
     let out = crate::peek_edit::dies_with_us(std::process::Command::new("mutool"))
         .arg("run")
@@ -119,7 +119,7 @@ pub(crate) fn save(
         .arg(&tmp)
         .stdin(std::process::Stdio::null())
         .output()
-        .context("running mutool")?;
+        .context(crate::i18n::tr("running mutool"))?;
     let _ = std::fs::remove_file(&js_file);
     if !out.status.success() || !tmp.is_file() {
         let _ = std::fs::remove_file(&tmp);
@@ -128,7 +128,7 @@ pub(crate) fn save(
             String::from_utf8_lossy(&out.stderr)
                 .lines()
                 .last()
-                .unwrap_or("failed")
+                .unwrap_or(crate::i18n::tr("failed"))
         );
     }
     let to = match how {
@@ -139,14 +139,14 @@ pub(crate) fn save(
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs());
             std::fs::copy(path, versions.join(format!("{stamp}-{name}")))
-                .context("keeping the original")?;
+                .context(crate::i18n::tr("keeping the original"))?;
             path.to_path_buf()
         }
         // (A PDF stays a PDF: the picture's copy path made it ".jpg" — found
         // on the laptops, 2026-10-17.)
         SaveAs::Copy => crate::peek_text::copy_path(path, word),
     };
-    std::fs::rename(&tmp, &to).context("writing")?;
+    std::fs::rename(&tmp, &to).context(crate::i18n::tr("writing"))?;
     Ok(to)
 }
 

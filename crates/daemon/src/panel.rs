@@ -5615,7 +5615,7 @@ impl App {
         UiFacts {
             dnd: self.notif_muted(),
             night_k: self.screen.temperature_k.unwrap_or(crate::screen::NEUTRAL_K),
-            updates: crate::i18n::tr(if stale { tr("Restart to finish updating") } else { tr("Up to date") }).to_owned(),
+            updates: (if stale { tr("Restart to finish updating") } else { tr("Up to date") }).to_owned(),
             has_bt: self.stats_page_for(PageKind::Bt).is_some(),
             has_battery: self.stats_page_for(PageKind::Battery).is_some(),
             apps: self.colours_apps(),
