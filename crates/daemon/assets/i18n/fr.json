@@ -2817,6 +2817,8 @@
  "Dusk": "Crépuscule",
  "Dawn": "Aube",
  "Also": "Aussi",
+ "Screenshot|file": "Capture d’écran",
+ "Screencast|file": "Enregistrement d’écran",
  "Screenshots|folder": "Captures d’écran",
  "Screencasts|folder": "Enregistrements d’écran"
 }

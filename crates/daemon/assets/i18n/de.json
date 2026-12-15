@@ -2817,6 +2817,8 @@
  "Dusk": "Abenddämmerung",
  "Dawn": "Morgendämmerung",
  "Also": "Außerdem",
+ "Screenshot|file": "Bildschirmfoto",
+ "Screencast|file": "Bildschirmaufzeichnung",
  "Screenshots|folder": "Bildschirmfotos",
  "Screencasts|folder": "Bildschirmaufzeichnungen"
 }

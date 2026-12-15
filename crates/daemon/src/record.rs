@@ -108,9 +108,24 @@ fn captures_dir(parent: &Path, own: &str, english: &str) -> PathBuf {
     shown
 }
 
-/// `Screencast 2026-11-16 14-03-21.mp4`: the screenshots' way of naming.
+/// `Screencast 2026-11-16 14-03-21.mp4`: the screenshots' way of naming, in
+/// the owner's language ("Grabación de pantalla …").
 fn file_name(at: SystemTime) -> String {
-    stamped("Screencast", "mp4", at)
+    stamped(film_word(), "mp4", at)
+}
+
+/// The word a screenshot's FILE begins with, in the owner's language
+/// ("Captura de pantalla 2026-12-13 17-56-26.png"; Max, 2026-12-13: the
+/// folder was "Capturas de pantalla" and every file in it still said
+/// "Screenshot"). Golem's `screenshot` command names its files with the same
+/// words, so a folder never holds both.
+pub(crate) fn shot_word() -> &'static str {
+    crate::i18n::trc("Screenshot|file")
+}
+
+/// The same for a screen recording's file ("Grabación de pantalla …").
+fn film_word() -> &'static str {
+    crate::i18n::trc("Screencast|file")
 }
 
 /// Pictures → Screenshots: where the screenshots are kept (Golem's
@@ -148,7 +163,7 @@ pub(crate) fn screenshot_region() -> bool {
         warn!("record: cannot make {dir:?}: {e}");
         return false;
     }
-    let file = dir.join(stamped("Screenshot", "png", SystemTime::now()));
+    let file = dir.join(stamped(shot_word(), "png", SystemTime::now()));
     let taken = Command::new("grim").arg("-g").arg(&region).arg(&file).stdin(Stdio::null()).status().is_ok_and(|s| s.success());
     if !taken || !kept_at_all(&file) {
         return false;
@@ -404,6 +419,42 @@ mod tests {
         assert_eq!(clock(7), "0:07");
         assert_eq!(clock(760), "12:40");
         assert_eq!(clock(3723), "1:02:03");
+    }
+
+    /// Max, 2026-12-13: the folder was "Capturas de pantalla" and the file in
+    /// it "Screenshot 2026-12-13 17-56-26.png". A capture's file begins with
+    /// its word in the owner's language — the very words Golem's `screenshot`
+    /// command names its files with — and the rest of its name is as ever.
+    #[test]
+    fn a_captures_file_is_named_in_the_owners_language() {
+        type Table = std::collections::HashMap<String, String>;
+        let read = |text: &str| -> Table { serde_json::from_str(text).expect("the catalogue parses") };
+        let es = read(include_str!("../assets/i18n/es.json"));
+        let mut es_es = es.clone();
+        es_es.extend(read(include_str!("../assets/i18n/es_ES.json")));
+        let pt = read(include_str!("../assets/i18n/pt.json"));
+        let mut pt_pt = pt.clone();
+        pt_pt.extend(read(include_str!("../assets/i18n/pt_PT.json")));
+        let tables: [(&str, Table, &str, &str); 7] = [
+            ("es", es, "Captura de pantalla", "Grabación de pantalla"),
+            ("es_ES", es_es, "Captura de pantalla", "Grabación de pantalla"),
+            ("fr", read(include_str!("../assets/i18n/fr.json")), "Capture d’écran", "Enregistrement d’écran"),
+            ("de", read(include_str!("../assets/i18n/de.json")), "Bildschirmfoto", "Bildschirmaufzeichnung"),
+            ("it", read(include_str!("../assets/i18n/it.json")), "Schermata", "Registrazione dello schermo"),
+            ("pt", pt, "Captura de tela", "Gravação de tela"),
+            ("pt_PT", pt_pt, "Captura de ecrã", "Gravação de ecrã"),
+        ];
+        for (tag, table, shot, film) in &tables {
+            assert_eq!(table.get("Screenshot|file").map(String::as_str), Some(*shot), "{tag}");
+            assert_eq!(table.get("Screencast|file").map(String::as_str), Some(*film), "{tag}");
+        }
+        // English keeps its words (the tests speak it).
+        assert_eq!((shot_word(), film_word()), ("Screenshot", "Screencast"));
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_794_800_000);
+        let name = stamped("Captura de pantalla", "png", at);
+        assert!(name.starts_with("Captura de pantalla 20") && name.ends_with(".png"), "{name}");
+        assert_eq!(name.len(), "Captura de pantalla 2026-11-16 14-03-21.png".len());
+        assert_eq!(stamped("Grabación de pantalla", "mp4", at).trim_start_matches("Grabación de pantalla"), file_name(at).trim_start_matches("Screencast"));
     }
 
     #[test]
