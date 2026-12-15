@@ -948,7 +948,11 @@ impl App {
 
     fn gear_leave(&mut self) {
         if self.gear_host.is_some() {
-            self.panel_escape();
+            // (Hosted, it folds as any setting does: back to the search it
+            // was opened from, when it was.)
+            if self.panel_escape() {
+                self.panel_back_to_search();
+            }
         } else {
             self.set_stats_box(false);
         }
