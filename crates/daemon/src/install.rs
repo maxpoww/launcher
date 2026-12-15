@@ -288,7 +288,8 @@ impl PendingInstall {
     /// stand there an hour, or a day, and a frame a refresh for it was the
     /// whole dock drawing at the screen's rate all that time.
     pub(crate) fn animates(&self) -> bool {
-        !self.failed && !(self.arriving.is_some() && self.completed_at.is_some_and(|c| c.elapsed() >= INSTALL_RING_FILL))
+        let resting = self.arriving.is_some() && self.completed_at.is_some_and(|c| c.elapsed() >= INSTALL_RING_FILL);
+        !(self.failed || resting)
     }
 
     /// Whether its app is looked for again ([`RESOLVE_RESCAN_RETRY`]): its
