@@ -42,6 +42,15 @@ struct ManagedPkg {
     /// loaded from disk are confirmed by definition (they were written).
     #[serde(skip_serializing, default = "confirmed_on_load")]
     confirmed: bool,
+    /// BUILT FOR THE NEXT START (2026-12-15): the start (`boot_id`) its
+    /// install landed in while the machine waited for a restart into the
+    /// system that has it (`install::system_waits_for_restart`). Until then
+    /// it has no `.desktop` to be scanned, and a missing one says nothing:
+    /// no terminal tile is made for it (13-Dic, the cut's rehearsal: one was,
+    /// and went onto the dock in the app's place). Cleared when its app is
+    /// found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    arrives: Option<String>,
 }
 
 /// Deserialization default for [`ManagedPkg::confirmed`]: anything already on
@@ -92,6 +101,7 @@ impl ManagedDb {
                     attr: attr.clone(),
                     gui: None,
                     confirmed: true, // it's in the declarative list = installed
+                    arrives: None,
                 });
                 changed = true;
             }
@@ -139,6 +149,7 @@ impl ManagedDb {
                 desktop_ids,
                 gui: None,
                 confirmed: false,
+                arrives: None,
             }),
         }
     }
@@ -157,6 +168,7 @@ impl ManagedDb {
             }
             p.gui = Some(gui);
             p.confirmed = true;
+            p.arrives = None;
         }
         self.save();
     }
@@ -164,12 +176,32 @@ impl ManagedDb {
     /// Mark `attr`'s install as complete and persist. Only confirmed
     /// packages reach disk, so a batch of simultaneous installs each land in
     /// `managed.json` as their own rebuild finishes — never all at once when
-    /// the first of them completes.
+    /// the first of them completes. Landed on the system running, it waits
+    /// for no next start ([`ManagedPkg::arrives`]).
     pub fn confirm(&mut self, attr: &str) {
         if let Some(p) = self.pkgs.iter_mut().find(|p| p.attr == attr) {
             p.confirmed = true;
+            p.arrives = None;
         }
         self.save();
+    }
+
+    /// [`Self::confirm`] for an install BUILT FOR THE NEXT START, in the
+    /// start `boot` (see [`ManagedPkg::arrives`]).
+    pub fn confirm_for_next_start(&mut self, attr: &str, boot: &str) {
+        if let Some(p) = self.pkgs.iter_mut().find(|p| p.attr == attr) {
+            p.confirmed = true;
+            p.arrives = Some(boot.to_owned());
+        }
+        self.save();
+    }
+
+    /// The packages built for a next start, each with the start it was
+    /// built in.
+    pub fn arriving_marks(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.pkgs
+            .iter()
+            .filter_map(|p| Some((p.attr.as_str(), p.arrives.as_deref()?)))
     }
 
     /// Remove a staged package from the in-memory list. It was never written
@@ -251,24 +283,68 @@ impl ManagedDb {
     }
 }
 
+/// One managed package as the indexer sees it ([`snapshot`]).
+#[derive(Debug, Clone)]
+pub struct Snap {
+    pub attr: String,
+    /// The desktop ids it ships (and its attr).
+    pub desktop_ids: Vec<String>,
+    pub gui: Option<bool>,
+    /// Built for the next start, which has not come ([`ManagedPkg::arrives`]):
+    /// whatever it is, it has nothing to be scanned before then.
+    pub arriving: bool,
+}
+
 /// A read-only snapshot of the managed cache — each attr with the desktop
-/// ids it ships and its GUI flag — read straight from disk. Lets the indexer
-/// thread (which has no [`ManagedDb`]) synthesize tiles for installed CLI
-/// tools that ship no `.desktop`. Falls back to the declarative package list
-/// when the sidecar is missing (a fresh cache), so every listed attr still
-/// gets classified.
-pub fn snapshot() -> Vec<(String, Vec<String>, Option<bool>)> {
+/// ids it ships, its GUI flag and whether it waits for the next start —
+/// read straight from disk. Lets the indexer thread (which has no
+/// [`ManagedDb`]) synthesize tiles for installed CLI tools that ship no
+/// `.desktop`. Falls back to the declarative package list when the sidecar
+/// is missing (a fresh cache), so every listed attr still gets classified.
+pub fn snapshot() -> Vec<Snap> {
     let json_path = crate::persist::data_path("managed.json");
     let pkgs: Vec<ManagedPkg> = crate::persist::read_json(&json_path).unwrap_or_default();
     if !pkgs.is_empty() {
+        // (The system's links are read only when a package waits.)
+        let facts = pkgs
+            .iter()
+            .any(|p| p.arrives.is_some())
+            .then(crate::install::arrival_facts);
         return pkgs
             .into_iter()
-            .map(|p| (p.attr, p.desktop_ids, p.gui))
+            .map(|p| Snap {
+                arriving: facts.as_ref().is_some_and(|(boot, waits)| {
+                    crate::install::arriving_by(p.arrives.as_deref(), boot, *waits)
+                }),
+                attr: p.attr,
+                desktop_ids: p.desktop_ids,
+                gui: p.gui,
+            })
             .collect();
     }
-    crate::applier::list_attrs()
+    listed_snaps(
+        crate::applier::list_attrs(),
+        &crate::install::saved_on_their_way(),
+    )
+}
+
+/// The list's packages as a fresh cache's snapshot — but not the ones whose
+/// install is on its way (`on_their_way`): the list names one from the
+/// moment its install begins, and on a machine with no sidecar yet (its
+/// first app: the first session after it is installed) every scan meanwhile
+/// fabricated a terminal tile for it, beside its "Installing…" tile — and on
+/// the dock IN its place (the pin finds the scanned entry first). Its own
+/// install classifies it once it lands (`ManagedDb::confirm`).
+fn listed_snaps(listed: Vec<String>, on_their_way: &HashSet<String>) -> Vec<Snap> {
+    listed
         .into_iter()
-        .map(|attr| (attr.clone(), vec![attr], None))
+        .filter(|attr| !on_their_way.contains(attr))
+        .map(|attr| Snap {
+            attr: attr.clone(),
+            desktop_ids: vec![attr],
+            gui: None,
+            arriving: false,
+        })
         .collect()
 }
 
@@ -444,6 +520,57 @@ mod tests {
         );
         assert_eq!(d.attr_for_app("chromium").as_deref(), Some("chromium"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// An install built for the next start says so on disk (the indexer
+    /// reads it there), with the start it was built in, until its app is
+    /// found.
+    #[test]
+    fn an_install_built_for_the_next_start_is_marked_until_its_app_is_found() {
+        let (mut d, dir) = db("next-start");
+        d.stage("audacity", vec!["audacity".into()]);
+        d.confirm_for_next_start("audacity", "boot-a");
+        assert_eq!(
+            d.arriving_marks().collect::<Vec<_>>(),
+            [("audacity", "boot-a")]
+        );
+        let on_disk: Vec<ManagedPkg> = crate::persist::read_json(&d.json_path).unwrap();
+        assert_eq!(on_disk[0].arrives.as_deref(), Some("boot-a"));
+        assert!(on_disk[0].confirmed && on_disk[0].gui.is_none());
+        // The start after: its app is found, the mark goes.
+        d.note_installed("audacity", &["org.audacityteam.Audacity".into()], true);
+        assert_eq!(d.arriving_marks().count(), 0);
+        let on_disk: Vec<ManagedPkg> = crate::persist::read_json(&d.json_path).unwrap();
+        assert_eq!(on_disk[0].arrives, None);
+        // Landed on the system running after all (its install applied again
+        // with no restart waiting): it waits no more either.
+        d.stage("krita", vec![]);
+        d.confirm_for_next_start("krita", "boot-a");
+        d.confirm("krita");
+        assert_eq!(d.arriving_marks().count(), 0);
+        // A sidecar from before the mark reads as not waiting.
+        let old: Vec<ManagedPkg> =
+            serde_json::from_str(r#"[{"attr":"vlc","desktop_ids":["vlc"],"gui":true}]"#).unwrap();
+        assert_eq!(old[0].arrives, None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// With no sidecar yet (a machine's first app), the snapshot is the
+    /// list's — less the installs on their way: the list names an app from
+    /// the moment its install begins, and a terminal tile was made for it
+    /// for as long as it built (an hour behind the first boot's build).
+    #[test]
+    fn a_fresh_cache_makes_no_terminal_tile_for_an_install_on_its_way() {
+        let listed = vec!["audacity".to_owned(), "htop".to_owned()];
+        let flying: HashSet<String> = ["audacity".to_owned()].into_iter().collect();
+        let snaps = listed_snaps(listed.clone(), &flying);
+        assert_eq!(
+            snaps.iter().map(|s| s.attr.as_str()).collect::<Vec<_>>(),
+            ["htop"]
+        );
+        assert!(snaps.iter().all(|s| s.gui.is_none() && !s.arriving));
+        // Nothing on its way: the whole list, as before.
+        assert_eq!(listed_snaps(listed, &HashSet::new()).len(), 2);
     }
 
     #[test]

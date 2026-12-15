@@ -2645,6 +2645,9 @@ pub struct FrameInput<'a> {
     /// with `entries`: their cells say "Installing…" even outside the
     /// Install section (drag-to-install tiles live in the Apps grid).
     pub installing: &'a [bool],
+    /// Installing entries whose app was built for the next start, aligned
+    /// with `entries`: their cells say "After restart" (the ring stays full).
+    pub arriving: &'a [bool],
     /// Entries being realized for an ephemeral "try it" run, aligned with
     /// `entries`: their cells say "Launching…".
     pub launching: &'a [bool],
@@ -2965,6 +2968,7 @@ pub fn scene(
         busy,
         failed,
         installing,
+        arriving,
         launching,
         progress,
         shine,
@@ -4564,6 +4568,10 @@ pub fn scene(
             }
             let name = if is_busy && is_launching {
                 crate::i18n::tr("Launching…").to_string()
+            } else if is_installing && arriving.get(entry_idx).copied().unwrap_or(false) {
+                // Built for the next start (2026-12-15): installed, and it
+                // comes with the restart.
+                crate::i18n::tr("After restart").to_string()
             } else if is_busy && (s == SECTION_INSTALL || is_installing) {
                 crate::i18n::tr("Installing…").to_string()
             } else if is_busy {

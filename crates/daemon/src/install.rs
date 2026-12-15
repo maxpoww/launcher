@@ -72,6 +72,12 @@ pub(crate) struct PendingInstall {
     /// audacity 2026-09-09: 91 s instead of the 1.4 s flourish). Resolution
     /// removes the tile, which stops the retries.
     pub(crate) last_rescan: Option<Instant>,
+    /// BUILT FOR THE NEXT START: the boot (its `boot_id`) in which the
+    /// install landed while the machine waited for a restart into the
+    /// system that has the app (see [`system_waits_for_restart`]). Its tile
+    /// then rests — "After restart", the ring full and still — and nothing
+    /// guesses its app until the machine starts the new system.
+    pub(crate) arriving: Option<String>,
 }
 
 /// On-disk snapshot of one [`PendingInstall`] tile (`pending-installs.json`):
@@ -96,6 +102,14 @@ struct SavedPending {
     started_epoch: f64,
     failed: bool,
     placeholder: bool,
+    /// [`PendingInstall::arriving`]: the restore keeps such a tile until
+    /// the machine has started the system its app is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    arriving: Option<String>,
+    /// Its rebuild landed ([`PendingInstall::completed_at`]): no longer on
+    /// its way for the indexer ([`saved_on_their_way`]).
+    #[serde(default)]
+    built: bool,
 }
 
 /// Everything install-related that must survive a daemon restart: the
@@ -110,6 +124,24 @@ struct SavedInstallState {
 /// `pending-installs.json` in the daemon's data dir.
 fn pending_state_path() -> PathBuf {
     crate::persist::data_path("pending-installs.json")
+}
+
+/// The attrs whose install is on its way, as last saved: for the indexer
+/// thread, which has no `App` (see `managed::snapshot`). A tile's while it
+/// builds — not once built (its install classifies it then; were the
+/// sidecar not written, a finished command-line tool would wait for a tile
+/// forever) nor failed; a tile-less install's until it lands.
+pub(crate) fn saved_on_their_way() -> HashSet<String> {
+    crate::persist::read_json::<SavedInstallState>(&pending_state_path())
+        .map(|s| {
+            s.tiles
+                .into_iter()
+                .filter(|t| !t.failed && !t.built)
+                .map(|t| t.attr)
+                .chain(s.managed)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Sidecar holding one pending tile's raw RGBA icon pixels. The attr
@@ -250,6 +282,22 @@ impl PendingWebapp {
 }
 
 impl PendingInstall {
+    /// Whether the tile moves now (frames keep coming for it): its ring
+    /// climbing, filling or shining. A failed tile stands still, and so does
+    /// one whose app comes at the next start once its ring is full: it may
+    /// stand there an hour, or a day, and a frame a refresh for it was the
+    /// whole dock drawing at the screen's rate all that time.
+    pub(crate) fn animates(&self) -> bool {
+        !self.failed && !(self.arriving.is_some() && self.completed_at.is_some_and(|c| c.elapsed() >= INSTALL_RING_FILL))
+    }
+
+    /// Whether its app is looked for again ([`RESOLVE_RESCAN_RETRY`]): its
+    /// rebuild landed and the flourish played. Never while its app waits for
+    /// the next start — no scan can find it before then.
+    pub(crate) fn wants_rescan(&self) -> bool {
+        self.arriving.is_none() && self.completed_at.is_some_and(|c| c.elapsed() >= INSTALL_HOLD)
+    }
+
     /// The progress-ring fraction to draw right now: the linear time estimate
     /// while building, then — once the rebuild has actually finished — an
     /// ease-out from that point to a full ring over [`INSTALL_RING_FILL`].
@@ -468,6 +516,149 @@ fn hits_fit(query: &str, hits_query: Option<&str>) -> bool {
     !query.is_empty() || hits_query == Some("")
 }
 
+/// A SYSTEM MADE FOR THE NEXT START (2026-12-15; Max, 13-Dic, the cut's
+/// rehearsal in a VM). In the first session of a machine just installed from
+/// the ISO the owner's account does not have its name yet (it takes it at
+/// the next start), and
+/// the system refuses to switch, live, to one that renames a logged-in
+/// account: golem-rebuild makes that system the one the next start boots
+/// instead, and the apply says "done". An app asked then is BUILT for the
+/// next start: its `.desktop` comes with the restart. Read as the system
+/// reads it (Controls → Golem's "a version waits for a restart"): the newest
+/// system made is not the one running.
+pub(crate) fn system_waits_for_restart() -> bool {
+    waits_in(&crate::golem_page::root())
+}
+
+/// [`system_waits_for_restart`] on the machine under `root`.
+fn waits_in(root: &std::path::Path) -> bool {
+    let real = |p: &str| std::fs::canonicalize(root.join(p)).ok();
+    match (real("nix/var/nix/profiles/system"), real("run/current-system")) {
+        (Some(newest), Some(running)) => newest != running,
+        _ => false,
+    }
+}
+
+/// This start's own name (the kernel's `boot_id`): an app built for the next
+/// start waits only within the start it was built in. Empty where unread.
+pub(crate) fn this_boot() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// What says whether an app built for the next start still waits: this
+/// start, and whether the machine waits for a restart.
+pub(crate) fn arrival_facts() -> (String, bool) {
+    (this_boot(), system_waits_for_restart())
+}
+
+/// Whether an app built for the next start in the start `mark` is still to
+/// come: the machine has not started again since, and still waits for it.
+/// Started again — into that system or a later one, which have it too — or
+/// switched to it live, the app is there.
+pub(crate) fn arriving_by(mark: Option<&str>, boot: &str, waits: bool) -> bool {
+    waits && mark == Some(boot)
+}
+
+/// What the restore makes of a tile saved while its install was under way.
+#[derive(Debug, PartialEq, Eq)]
+enum Restore {
+    /// Its install finished while the dock was away and its app is in the
+    /// grid: the tile goes (an "installing" ring that can never complete
+    /// starved the loop — Golem changes.md #37/#40).
+    Drop,
+    /// Still to be installed: staged and re-armed.
+    Rearm,
+    /// It failed: back as "Failed", a click retries.
+    Failed,
+    /// Built for the next start, which has not come: back at rest.
+    Arriving,
+    /// Built for a start that has come: its app is looked for at once and
+    /// lands where the tile stood — the dock's slot, the box, the grid's
+    /// place (dropped, a tile let go on the dock left a pin with no app).
+    Landed,
+}
+
+/// The restore's choice for a saved tile: `installed` = its install is done
+/// (`applier::is_installed`), `listed` = its attr is still on the list,
+/// `arriving` = the start its app was built for the next one in.
+fn restore_as(failed: bool, installed: bool, listed: bool, arriving: Option<&str>, boot: &str, waits: bool) -> Restore {
+    match arriving {
+        // (Taken off the list since: nothing comes to land.) Whether its
+        // install is "done" is not asked — another install may be under
+        // way, the list newer than the last run.
+        Some(_) if !listed => Restore::Drop,
+        Some(_) if arriving_by(arriving, boot, waits) => Restore::Arriving,
+        Some(_) => Restore::Landed,
+        None if installed => Restore::Drop,
+        None if failed => Restore::Failed,
+        None => Restore::Rearm,
+    }
+}
+
+/// A finished install's tile as the resolve sees it.
+struct Finished<'a> {
+    attr: &'a str,
+    desktop_ids: &'a [String],
+    /// Its app comes at the next start ([`PendingInstall::arriving`]).
+    arriving: bool,
+}
+
+/// What each finished tile has become: (its index, the app's id, whether it
+/// is a GUI app). Layered as [`App::resolve_pending_installs`] tells: (1) a
+/// shipped desktop id in the scan, or a newly appeared app related to the
+/// attr; (2) the lone new app when a single install is outstanding; (3) a
+/// command-line tool's own synthetic tile, or the related app already in the
+/// grid (#48). Only (1) is SEEN; (2) and (3) are guesses from what the scan
+/// lacks — and an app built for the next start lacks everything until then:
+/// it was resolved as a terminal tool and pinned on the dock with its shine
+/// (13-Dic). It takes no guess.
+fn tiles_resolved(
+    tiles: &[Finished],
+    current: &HashSet<String>,
+    newly: &[String],
+    cli_ids: &HashSet<String>,
+    claimed: &mut HashSet<String>,
+) -> Vec<(usize, String, bool)> {
+    let mut resolved: Vec<(usize, String, bool)> = Vec::new();
+    for (i, t) in tiles.iter().enumerate() {
+        if let Some(app_id) = resolve_hit(t.attr, t.desktop_ids, current, newly, claimed) {
+            claimed.insert(app_id.clone());
+            resolved.push((i, app_id, true));
+        }
+    }
+    // The guesses are for the apps that are on this system.
+    let guessed = |i: usize| !tiles[i].arriving;
+    // (2) A single outstanding install ↔ a single new app (covers
+    // reverse-DNS ids that share no substring with the attr).
+    let still: Vec<usize> =
+        (0..tiles.len()).filter(|&i| guessed(i) && !resolved.iter().any(|r| r.0 == i)).collect();
+    let leftover: Vec<&String> = newly.iter().filter(|id| !claimed.contains(*id)).collect();
+    if let ([i], [app_id]) = (still.as_slice(), leftover.as_slice()) {
+        claimed.insert((*app_id).clone());
+        resolved.push((*i, (*app_id).clone(), true));
+    }
+    // (3) A command-line tool: a tile that matched no scanned GUI app but
+    // has a synthetic CLI tile (id == attr) lands as that tile — unless an
+    // unclaimed app already in the scan relates to the attr: that is the
+    // real app (chromium dragged in while `chromium-browser` sits in the
+    // grid, the #3 catalog overlap), never a phantom terminal tile (#48).
+    for (i, t) in tiles.iter().enumerate() {
+        if !guessed(i) || resolved.iter().any(|r| r.0 == i) || !cli_ids.contains(t.attr) {
+            continue;
+        }
+        match current.iter().find(|id| !claimed.contains(id.as_str()) && ids_relate(t.attr, id)).cloned() {
+            Some(app_id) => {
+                claimed.insert(app_id.clone());
+                resolved.push((i, app_id, true));
+            }
+            None => resolved.push((i, t.attr.to_owned(), false)),
+        }
+    }
+    resolved
+}
+
 impl App {
     /// A message from the nix threads: the index became searchable, a
     /// rank answer arrived, or a profile mutation finished.
@@ -610,6 +801,12 @@ impl App {
                             crate::residue::sweep(&attr, &ids);
                             self.managed.remove(&attr);
                             self.pins.unpin(&id);
+                            // An app built for the next start, taken off
+                            // before it came (the Golem page's undo, a
+                            // module switched off): its tile goes with it.
+                            if self.pending_installs.iter().any(|p| p.attr == attr && p.arriving.is_some()) {
+                                self.remove_pending(&attr);
+                            }
                             self.recompute_removable();
                             self.indexer.request_rescan_fresh();
                             // The `uninstalling` entry (when a rescan hasn't
@@ -634,13 +831,26 @@ impl App {
                 self.busy_ids.remove(&id);
                 let _ = &desktop_ids; // reserved for a future authoritative gui probe
                 if ok {
+                    // Built, and for the NEXT START when the system it is in
+                    // waits for a restart (the first session of a machine
+                    // just installed: `system_waits_for_restart`). Its `.desktop`
+                    // comes then, and nothing the scans lack before that says
+                    // what it is.
+                    let arriving = system_waits_for_restart().then(this_boot);
+                    if arriving.is_some() {
+                        info!("{id} is built for the next start: its app comes with the restart");
+                    }
                     // Install succeeded: mark THIS attr confirmed and persist.
                     // Only confirmed packages reach managed.json, so other
                     // stages still queued behind it (a batch of simultaneous
                     // drags) don't leak in and get a phantom terminal tile
-                    // before their own rebuild lands.
+                    // before their own rebuild lands. One built for the next
+                    // start is marked so (no terminal tile is made for it).
                     if self.managed.contains(&id) {
-                        self.managed.confirm(&id);
+                        match &arriving {
+                            Some(boot) => self.managed.confirm_for_next_start(&id, boot),
+                            None => self.managed.confirm(&id),
+                        }
                         self.recompute_removable();
                     }
                     // A drag-to-install tile: mark it finished so its ring
@@ -649,11 +859,14 @@ impl App {
                     // rather than popping the app in at 20%. No tile (some
                     // other install path) → rescan straight away as before.
                     // Fresh variant clears stale icon-not-found cache entries
-                    // so the newly installed app's icon loads.
+                    // so the newly installed app's icon loads. Built for the
+                    // next start, the tile rests there with its ring full and
+                    // no scan is asked for: nothing can come before the restart.
                     if let Some(p) = self.pending_installs.iter_mut().find(|p| p.attr == id) {
                         p.completed_at = Some(std::time::Instant::now());
+                        p.arriving = arriving;
                         self.schedule_frame();
-                    } else {
+                    } else if arriving.is_none() {
                         self.indexer.request_rescan_fresh();
                     }
                 } else {
@@ -1045,6 +1258,7 @@ impl App {
             started: Instant::now(),
             completed_at: None,
             last_rescan: None,
+            arriving: None,
         });
         // A dock drop was already pinned at its slot by the caller (via
         // `pin_dropped_on_dock`), so the tile shows there immediately; the
@@ -1229,7 +1443,8 @@ impl App {
     /// `chromium-browser`): (1) an exact desktop-id hit, then (2) an app
     /// that *newly appeared* since the last scan whose name relates to
     /// the attr, then (3) the lone new app when a single install is
-    /// outstanding.
+    /// outstanding, then (4) a command-line tool's own tile. An app built
+    /// for the next start takes only (1) and (2) (`tiles_resolved`).
     pub(crate) fn resolve_pending_installs(&mut self) {
         // Real `.desktop` apps only — the synthetic CLI tiles are excluded
         // so a pending install can't latch onto the placeholder whose id
@@ -1259,7 +1474,7 @@ impl App {
         // stuck "Installing…" tile. On the ASUS 2026-09-09 a darktable tile
         // hung this way (unlaunchable) behind an overlapping ebay install.
         // The resolve loop below clears `busy_ids` for whatever it resolves.
-        let pending: Vec<(String, Vec<String>, Option<String>)> = self
+        let pending: Vec<(String, Vec<String>, Option<String>, bool)> = self
             .pending_installs
             .iter()
             .filter(|p| {
@@ -1269,59 +1484,34 @@ impl App {
             // have both played, so the completion flourish always finishes
             // before the swap-in.
             .filter(|p| p.completed_at.is_none_or(|c| c.elapsed() >= INSTALL_HOLD))
-            .map(|p| (p.attr.clone(), p.desktop_ids.clone(), p.anchor.clone()))
+            .map(|p| (p.attr.clone(), p.desktop_ids.clone(), p.anchor.clone(), p.arriving.is_some()))
             .collect();
+        // The managed packages whose app comes at the next start (the tiles
+        // carry their own mark; the tile-less installs and the reconcilers
+        // below read the cache's) — the system's links read only when one is.
+        let arriving: HashSet<String> = if self.managed.arriving_marks().next().is_some() {
+            let (boot, waits) = arrival_facts();
+            self.managed
+                .arriving_marks()
+                .filter(|&(_, mark)| arriving_by(Some(mark), &boot, waits))
+                .map(|(attr, _)| attr.to_owned())
+                .collect()
+        } else {
+            HashSet::new()
+        };
         // (attr, app_id, anchor, gui) — gui is false when the package
         // resolved to its own CLI tile (a genuine command-line tool), true
         // when it resolved to a scanned GUI `.desktop`.
-        let mut resolved: Vec<(String, String, Option<String>, bool)> = Vec::new();
         let mut claimed: HashSet<String> = HashSet::new();
-        for (attr, desktop_ids, anchor) in &pending {
-            if let Some(app_id) = resolve_hit(attr, desktop_ids, &current, &newly, &claimed) {
-                claimed.insert(app_id.clone());
-                resolved.push((attr.clone(), app_id, anchor.clone(), true));
-            }
-        }
-        // Last resort: a single outstanding install ↔ a single new app
-        // (covers reverse-DNS ids that share no substring with the attr).
-        let still: Vec<&(String, Vec<String>, Option<String>)> = pending
+        let finished: Vec<Finished> = pending
             .iter()
-            .filter(|(a, _, _)| !resolved.iter().any(|(ra, _, _, _)| ra == a))
+            .map(|(attr, desktop_ids, _, arriving)| Finished { attr, desktop_ids, arriving: *arriving })
             .collect();
-        let leftover: Vec<&String> = newly.iter().filter(|id| !claimed.contains(*id)).collect();
-        if let ([(attr, _, anchor)], [app_id]) = (still.as_slice(), leftover.as_slice()) {
-            claimed.insert((*app_id).clone());
-            resolved.push((attr.clone(), (*app_id).clone(), anchor.clone(), true));
-        }
-        // CLI-only fallback: a pending install that matched no scanned GUI
-        // app but has a synthetic CLI tile (id == attr) is a command-line
-        // tool — resolve it to that tile so it lands and stops "installing".
-        //
-        // But first: an install of a package whose GUI app is ALREADY on
-        // the machine (chromium dragged from the install list while
-        // `chromium-browser` sits in the grid — the #3 catalog overlap)
-        // matches no shipped id and no NEWLY appeared app, and used to fall
-        // through here — fabricating a phantom "Command-line tool" tile and
-        // caching gui=false (the ASUS, Golem #48). An unclaimed id already
-        // in the scan that relates to the attr is that real app — resolve
-        // to it instead of inventing a terminal tile for a GUI program.
-        for (attr, _, anchor) in &pending {
-            if resolved.iter().any(|(ra, _, _, _)| ra == attr) {
-                continue;
-            }
-            if self.cli_ids.contains(attr) {
-                if let Some(app_id) = current
-                    .iter()
-                    .find(|id| !claimed.contains(id.as_str()) && ids_relate(attr, id))
-                    .cloned()
-                {
-                    claimed.insert(app_id.clone());
-                    resolved.push((attr.clone(), app_id, anchor.clone(), true));
-                } else {
-                    resolved.push((attr.clone(), attr.clone(), anchor.clone(), false));
-                }
-            }
-        }
+        let resolved: Vec<(String, String, Option<String>, bool)> =
+            tiles_resolved(&finished, &current, &newly, &self.cli_ids, &mut claimed)
+                .into_iter()
+                .map(|(i, app_id, gui)| (pending[i].0.clone(), app_id, pending[i].2.clone(), gui))
+                .collect();
 
         let mut linked_real = false;
         let mut changed = false;
@@ -1415,8 +1605,10 @@ impl App {
                 Some(app_id) => (app_id, true),
                 // Same rescue as the tile path: a related app already in
                 // the scan is the real thing — never fabricate a terminal
-                // tile for an already-present GUI program (#48).
-                None if self.cli_ids.contains(&attr) => match current
+                // tile for an already-present GUI program (#48). And no
+                // guess for an app built for the next start (`tiles_resolved`):
+                // it waits, saved with the rest, for the start that has it.
+                None if !arriving.contains(&attr) && self.cli_ids.contains(&attr) => match current
                     .iter()
                     .find(|id| !claimed.contains(id.as_str()) && ids_relate(&attr, id))
                     .cloned()
@@ -1454,7 +1646,12 @@ impl App {
         // are never pinned; ones handled by the pending / dock-drop flows
         // above are skipped.
         for attr in self.managed.gui_unknown_attrs() {
-            if self.busy_ids.contains(&attr) || self.pending_installs.iter().any(|p| p.attr == attr)
+            // (One built for the next start: its own app comes then — a
+            // phantom terminal tile in a scan made before it was marked
+            // would have filed it CLI-only for good.)
+            if self.busy_ids.contains(&attr)
+                || self.pending_installs.iter().any(|p| p.attr == attr)
+                || arriving.contains(&attr)
             {
                 continue;
             }
@@ -1650,6 +1847,8 @@ impl App {
                     started_epoch: epoch_now() - p.started.elapsed().as_secs_f64(),
                     failed: p.failed,
                     placeholder: p.placeholder,
+                    arriving: p.arriving.clone(),
+                    built: p.completed_at.is_some(),
                 })
                 .collect(),
             managed: self.managed_install_attrs.clone(),
@@ -1692,7 +1891,9 @@ impl App {
     /// mutation path, whose status-file rules make the re-arm exact: a
     /// rebuild that finished while we were dead fast-completes, a
     /// still-running one is joined, a failed one retries once. A tile saved
-    /// as failed is restored failed (click retries), not re-armed.
+    /// as failed is restored failed (click retries), not re-armed. A tile
+    /// whose app was built for the next start comes back at rest until that
+    /// start, and after it lands as its app is found ([`restore_as`]).
     ///
     /// Returns whether any install was re-armed — the caller then skips the
     /// startup reconcile, since the re-armed apply proves the whole list.
@@ -1703,6 +1904,12 @@ impl App {
         };
         let mut rearmed = false;
         let mut skipped_done = false;
+        let listed = applier::list_attrs();
+        let (boot, waits) = if state.tiles.iter().any(|t| t.arriving.is_some()) {
+            arrival_facts()
+        } else {
+            (String::new(), false)
+        };
         for (slot, t) in state
             .tiles
             .into_iter()
@@ -1730,11 +1937,23 @@ impl App {
             // the list AND applied since), and a failed install is reverted
             // out of the list, so a genuinely failed tile is still restored
             // failed.
-            if applier::is_installed(&t.attr) {
-                info!(
-                    "pending install {} already installed; dropping stale tile (no re-animate)",
-                    t.attr
-                );
+            //
+            // Not a tile whose app was built for the NEXT START (2026-12-15):
+            // its install is done and its app is NOT in the grid — dropped, a
+            // tile let go on the dock left its slot pinned to nothing, and a
+            // grid one's place was lost. Before that start it comes back at
+            // rest; after it, it lands as its app is found (`restore_as`).
+            let installed = t.arriving.is_none() && applier::is_installed(&t.attr);
+            let became = restore_as(t.failed, installed, listed.contains(&t.attr), t.arriving.as_deref(), &boot, waits);
+            if became == Restore::Drop {
+                if t.arriving.is_some() {
+                    info!("pending install {} was taken off the list before it came; dropping its tile", t.attr);
+                } else {
+                    info!(
+                        "pending install {} already installed; dropping stale tile (no re-animate)",
+                        t.attr
+                    );
+                }
                 skipped_done = true;
                 continue;
             }
@@ -1745,11 +1964,11 @@ impl App {
             let started = Instant::now()
                 .checked_sub(Duration::from_secs_f64(elapsed))
                 .unwrap_or_else(Instant::now);
-            info!("restoring pending install {} (failed={})", t.attr, t.failed);
+            info!("restoring pending install {} ({became:?})", t.attr);
             // (A failed one is not on the list: staging it hid the app from
             // the Install results for good — krita, failed 2026-10-26, was
             // "installed" from then on. Its retry stages it again.)
-            if !t.failed {
+            if became == Restore::Rearm {
                 self.managed.stage(&t.attr, t.desktop_ids.clone());
                 self.busy_ids.insert(t.attr.clone());
                 self.nix.request(nix::Request::Install {
@@ -1758,6 +1977,9 @@ impl App {
                 });
                 rearmed = true;
             }
+            // Built: its flourish long played (the ring full, at rest).
+            let done = matches!(became, Restore::Arriving | Restore::Landed)
+                .then(|| Instant::now().checked_sub(INSTALL_HOLD).unwrap_or_else(Instant::now));
             self.pending_installs.push(PendingInstall {
                 attr: t.attr,
                 name: t.name,
@@ -1772,8 +1994,9 @@ impl App {
                 icon_pixels,
                 failed: t.failed,
                 started,
-                completed_at: None,
+                completed_at: done,
                 last_rescan: None,
+                arriving: t.arriving.filter(|_| became == Restore::Arriving),
             });
         }
         for attr in state.managed {
@@ -2000,6 +2223,145 @@ mod tests {
         assert!(ids_relate("darktable", "org.darktable.darktable"));
         // Short attrs stay equality-only — no accidental claims.
         assert!(!ids_relate("go", "google-chrome"));
+    }
+
+    /// The machine waits for a restart when the newest system made is not
+    /// the one running (a made-up `/`, as Controls → Golem's tests make).
+    #[test]
+    fn a_system_made_for_the_next_start_is_told_by_its_links() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("wr-next-start-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for d in ["nix/store/aaa-nixos-system", "nix/store/bbb-nixos-system", "nix/var/nix/profiles", "run"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        let link = |at: &str, to: &str| {
+            let _ = std::fs::remove_file(root.join(at));
+            symlink(root.join(to), root.join(at)).unwrap();
+        };
+        assert!(!waits_in(&root), "no links: nothing is claimed");
+        link("nix/var/nix/profiles/system-1-link", "nix/store/aaa-nixos-system");
+        link("nix/var/nix/profiles/system", "nix/var/nix/profiles/system-1-link");
+        link("run/current-system", "nix/store/aaa-nixos-system");
+        assert!(!waits_in(&root), "running the newest");
+        // The first session's install: built, and made the next start's.
+        link("nix/var/nix/profiles/system-2-link", "nix/store/bbb-nixos-system");
+        link("nix/var/nix/profiles/system", "nix/var/nix/profiles/system-2-link");
+        assert!(waits_in(&root), "the newest waits for the restart");
+        // Started into it.
+        link("run/current-system", "nix/store/bbb-nixos-system");
+        assert!(!waits_in(&root));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// An app built for the next start waits within the start it was built
+    /// in, while the machine waits; a start after (into that system or a
+    /// later one) or a live switch to it, and it is there.
+    #[test]
+    fn an_app_built_for_the_next_start_waits_only_until_then() {
+        assert!(arriving_by(Some("boot-a"), "boot-a", true));
+        assert!(!arriving_by(Some("boot-a"), "boot-b", true), "started again since");
+        assert!(!arriving_by(Some("boot-a"), "boot-a", false), "switched to it live");
+        assert!(!arriving_by(None, "boot-a", true), "not built for a next start");
+    }
+
+    /// 13-Dic: the restore DROPPED a tile whose app waited for the restart
+    /// (its install was "done") — and a tile let go on the dock was left
+    /// pinned to nothing. Before that start it comes back at rest; after
+    /// it, it lands as its app is found. Everything else as before.
+    #[test]
+    fn the_restore_keeps_a_tile_whose_app_comes_at_the_next_start() {
+        let (a, b) = ("boot-a", "boot-b");
+        // (failed, installed, listed, arriving, boot, waits)
+        assert_eq!(restore_as(false, false, true, Some(a), a, true), Restore::Arriving);
+        assert_eq!(restore_as(false, true, true, Some(a), a, true), Restore::Arriving, "its install is done");
+        assert_eq!(restore_as(false, true, true, Some(a), b, false), Restore::Landed, "the start after");
+        assert_eq!(restore_as(false, true, true, Some(a), b, true), Restore::Landed, "the start after, a new update waiting");
+        assert_eq!(restore_as(false, true, false, Some(a), a, true), Restore::Drop, "taken off the list since");
+        // As before: done → dropped; failed → failed; else re-armed.
+        assert_eq!(restore_as(false, true, true, None, a, true), Restore::Drop);
+        assert_eq!(restore_as(true, true, true, None, a, false), Restore::Drop);
+        assert_eq!(restore_as(true, false, false, None, a, false), Restore::Failed);
+        assert_eq!(restore_as(false, false, true, None, a, false), Restore::Rearm);
+    }
+
+    /// 13-Dic: an app built for the next start, its `.desktop` not there
+    /// yet, was resolved as a TERMINAL TOOL (its phantom CLI tile, the last
+    /// resort) and went onto the dock with its shine. It takes no guess;
+    /// its own app, seen, is still taken.
+    #[test]
+    fn an_app_built_for_the_next_start_is_never_guessed_a_terminal_tool() {
+        let ids = vecs(&["audacity"]);
+        let audacity = |arriving| Finished { attr: "audacity", desktop_ids: &ids, arriving };
+        let cli = set(&["audacity"]);
+        let current = set(&["firefox", "gimp"]);
+        // The phantom terminal tile is in the scan; nothing new appeared.
+        assert!(tiles_resolved(&[audacity(true)], &current, &[], &cli, &mut HashSet::new()).is_empty());
+        // Nor the lone new app of the scan (another install's, a webapp).
+        let newly = vecs(&["webapp-photos"]);
+        assert!(tiles_resolved(&[audacity(true)], &current, &newly, &set(&[]), &mut HashSet::new()).is_empty());
+        // A real command-line tool on this system still lands as its tile…
+        assert_eq!(
+            tiles_resolved(&[audacity(false)], &current, &[], &cli, &mut HashSet::new()),
+            [(0, "audacity".to_owned(), false)]
+        );
+        // …and an app that comes takes its own `.desktop`, seen.
+        let here = set(&["firefox", "org.audacityteam.Audacity"]);
+        let came = vecs(&["org.audacityteam.Audacity"]);
+        assert_eq!(
+            tiles_resolved(&[audacity(true)], &here, &came, &set(&[]), &mut HashSet::new()),
+            [(0, "org.audacityteam.Audacity".to_owned(), true)]
+        );
+        // The lone new app (an id that shares no name with its package)
+        // goes to the one outstanding install on this system, not to the
+        // one waiting for the next start.
+        let both = [audacity(true), Finished { attr: "krita", desktop_ids: &[], arriving: false }];
+        let newly = vecs(&["org.kde.paintapp"]);
+        assert_eq!(
+            tiles_resolved(&both, &set(&["org.kde.paintapp"]), &newly, &set(&[]), &mut HashSet::new()),
+            [(1, "org.kde.paintapp".to_owned(), true)]
+        );
+    }
+
+    fn tile(attr: &str) -> PendingInstall {
+        PendingInstall {
+            attr: attr.into(),
+            name: attr.into(),
+            version: String::new(),
+            desktop_ids: vec![attr.into()],
+            anchor: None,
+            grid_page: None,
+            dock_slot: Some(3),
+            box_dest: None,
+            icon_slot: 0,
+            icon_pixels: Vec::new(),
+            placeholder: true,
+            failed: false,
+            started: Instant::now(),
+            completed_at: None,
+            last_rescan: None,
+            arriving: None,
+        }
+    }
+
+    /// A tile whose app comes at the next start rests: no frames for it once
+    /// its ring is full, no scan every 2 s for an app nothing can find.
+    #[test]
+    fn a_tile_waiting_for_the_next_start_rests() {
+        let long_ago = Instant::now().checked_sub(INSTALL_HOLD + Duration::from_secs(5)).unwrap();
+        let mut t = tile("audacity");
+        assert!(t.animates() && !t.wants_rescan(), "building: the ring climbs");
+        t.completed_at = Some(long_ago);
+        assert!(t.animates() && t.wants_rescan(), "built for this system: its app is looked for");
+        t.arriving = Some("boot-a".into());
+        assert!(!t.animates(), "built for the next start: still");
+        assert!(!t.wants_rescan(), "and not looked for");
+        assert!((t.ring_fraction() - 1.0).abs() < 1e-6, "its ring full");
+        // Its ring fills first, as any finished install's does.
+        t.completed_at = Some(Instant::now());
+        assert!(t.animates());
+        let failed = PendingInstall { failed: true, ..tile("krita") };
+        assert!(!failed.animates());
     }
 
     #[test]
