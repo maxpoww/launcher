@@ -1171,8 +1171,9 @@ impl App {
             }
         }
         // Keep frames coming while any install is in flight so its progress
-        // ring animates (a failed tile is static, so it doesn't count).
-        if self.pending_installs.iter().any(|p| !p.failed)
+        // ring animates (a failed tile is static, so it doesn't count; nor
+        // one whose app comes at the next start, once its ring is full).
+        if self.pending_installs.iter().any(crate::install::PendingInstall::animates)
             || !self.pending_webapps.is_empty()
             || self
                 .install_notify
@@ -1226,11 +1227,11 @@ impl App {
         // user activation has materialized the new `.desktop` (slow-disk
         // ASUS: home-manager lagged the apply by ~90 s), so while the tile
         // stays unresolved the rescan re-arms every RESOLVE_RESCAN_RETRY.
-        // Resolution removes the tile, which is what stops the retries.
+        // Resolution removes the tile, which is what stops the retries. (An
+        // app built for the next start is not looked for: `wants_rescan`.)
         let mut fill_done = false;
         for p in &mut self.pending_installs {
-            if p.completed_at
-                .is_some_and(|c| c.elapsed() >= crate::install::INSTALL_HOLD)
+            if p.wants_rescan()
                 && p.last_rescan
                     .is_none_or(|t| t.elapsed() >= crate::install::RESOLVE_RESCAN_RETRY)
             {
@@ -1682,16 +1683,23 @@ impl App {
             .zip(&installing)
             .map(|(e, &inst)| inst || self.busy_ids.contains(&e.id))
             .collect();
+        // A tile whose app comes at the next start says so ("After restart").
+        let arriving: Vec<bool> = self
+            .entries
+            .iter()
+            .map(|e| self.pending_installs.iter().any(|p| p.attr == e.id && !p.failed && p.arriving.is_some()))
+            .collect();
         // Per-entry install visuals: the ring fraction and completion time of
         // whichever pending install/webapp matches (both share the ring +
-        // shine flow).
+        // shine flow). One whose app comes at the next start keeps its full
+        // ring, still: no shine — nothing has landed.
         let install_state = |id: &str| -> (f32, Option<Instant>) {
             if let Some(p) = self
                 .pending_installs
                 .iter()
                 .find(|p| p.attr == id && !p.failed)
             {
-                (p.ring_fraction(), p.completed_at)
+                (p.ring_fraction(), p.completed_at.filter(|_| p.arriving.is_none()))
             } else if let Some(w) = self.pending_webapps.iter().find(|w| w.id == id) {
                 (w.ring_fraction(), w.completed_at)
             } else {
@@ -2164,6 +2172,7 @@ impl App {
                 busy: &busy,
                 failed: &failed,
                 installing: &installing,
+                arriving: &arriving,
                 launching: &launching,
                 progress: &progress,
                 shine: &shine,

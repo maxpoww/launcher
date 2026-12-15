@@ -331,6 +331,18 @@ The big daemon files are cohesive but long — go straight to the function:
   rounded rects, separable blur, neumorph/edge shadows, icon atlas.
 - `animation.rs` — `lerp`, `ease_toward` (exp approach), `Follower` (damped spring / AGUA body).
 - `install.rs` / `applier.rs` / `nix.rs` — declarative install flow + nixpkgs index.
+  THE FIRST SESSION'S INSTALLS (2026-12-15; Max's notes of 11–13 Dic): an app asked while the system waits for a
+  restart (`install::system_waits_for_restart`: the profile is not `/run/current-system` — golem-rebuild builds for the
+  next start while the owner's account waits for its name) is BUILT FOR THE NEXT START: its tile says "After restart",
+  ring full and still (`PendingInstall::arriving` = this boot's id, `animates`/`wants_rescan` false: no frames, no 2 s
+  scans), its managed entry is marked (`ManagedPkg::arrives`) so no terminal tile is made for it (`managed::Snap::arriving`),
+  the resolve takes no guess for it (`tiles_resolved`), and the restore keeps it — at rest in the same start, landing
+  where it was dropped after the restart (`restore_as`). With no sidecar yet (a machine's first app) the snapshot is the
+  list's less the tiles still building (`managed::listed_snaps`): none gets a terminal tile while it builds. The apply's timeout counts BUILDING only: the helper's wait for
+  `/run/golem-rebuild.lock` behind the first boot's build (its `flock` blocked in `/proc/locks`, in the
+  `waverunner-apply.service` cgroup) is not counted (`applier::BuildClock`). The package index is never saved without
+  its icon hints (offline, `nix-locate` absent): an older whole one is kept, and the hints are asked again at a search
+  once the network answers (`nix::refreshed`, `hints_again`).
 - `pkg_page.rs` — AN APP'S PAGE IN THE BOX (Max, 2026-10-29: "if click or shift on an app, instead of
   drag it to install, i want the app to take the whole box… intall the app, websita (or more info) and…
   some info about the app"): a click, Enter or Shift (`box_shift`) on an Install cell — a package or a

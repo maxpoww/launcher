@@ -140,8 +140,9 @@ struct Facts {
 }
 
 /// Where the machine is read: itself, or a test rig's made-up one
-/// (`GOLEM_FACTS_ROOT`, taken only by a rig's dock).
-fn root() -> PathBuf {
+/// (`GOLEM_FACTS_ROOT`, taken only by a rig's dock). The install flow reads
+/// its "a system waits for the next start" here too.
+pub(crate) fn root() -> PathBuf {
     match (std::env::var_os("GOLEM_RIG"), std::env::var_os("GOLEM_FACTS_ROOT")) {
         (Some(_), Some(dir)) => PathBuf::from(dir),
         _ => PathBuf::from("/"),

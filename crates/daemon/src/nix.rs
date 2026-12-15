@@ -4,7 +4,8 @@
 //! The index is a full `nix search nixpkgs ^ --json` dump, slimmed to a
 //! TSV cache at `$XDG_CACHE_HOME/waverunner/nixpkgs-index.tsv`. On start
 //! the cache loads instantly (if present) and a fresh dump replaces it
-//! in the background once it is older than a day — the first dump ever
+//! in the background once it is older than a day — never one made without
+//! its icon hints, which need the network ([`refreshed`]) — the first dump ever
 //! also downloads and evaluates nixpkgs, which can take minutes; the UI
 //! shows an indexing hint until the index arrives. Install and remove
 //! requests run `nix profile ...` sequentially on the same thread, so
@@ -563,19 +564,37 @@ fn index_and_rank(events: Sender<Event>, ranks: mpsc::Receiver<String>, icons: m
             }
         };
     }
+    // A dump that went without its icon hints (`refreshed`): they are asked
+    // again at a search once HINTS_AGAIN has gone by, and the index is saved
+    // when they come — finishing the fresh index set aside, or the one in use.
+    let mut unhinted = false;
+    let mut aside: Option<Vec<PkgEntry>> = None;
+    let mut hints_due = std::time::Instant::now() + HINTS_AGAIN;
+    let mut hints_asked: Option<mpsc::Receiver<HintsTry>> = None;
     // A cache that failed to load (missing, unreadable, or an old
     // format) must dump regardless of its file age.
-    if !from_prebuilt
-        && (pkgs.is_empty() || cache_age(&cache).is_none_or(|age| age > REFRESH_AFTER))
-    {
+    if !from_prebuilt && cache_due(&pkgs, cache_age(&cache)) {
         match dump_index() {
-            Ok(fresh) => {
-                info!("nixpkgs index: {} packages (fresh dump)", fresh.len());
-                if let Err(e) = save_cache(&cache, &fresh) {
-                    warn!("cannot write nixpkgs cache: {e:#}");
+            Ok(dump) => {
+                let r = refreshed(std::mem::take(&mut pkgs), dump);
+                if r.save {
+                    info!("nixpkgs index: {} packages (fresh dump)", r.pkgs.len());
+                    if let Err(e) = save_cache(&cache, &r.pkgs) {
+                        warn!("cannot write nixpkgs cache: {e:#}");
+                    }
+                } else if r.aside.is_some() {
+                    info!(
+                        "nixpkgs index: the fresh dump came without its icon hints; the saved index ({} packages) is kept until they come",
+                        r.pkgs.len()
+                    );
+                } else {
+                    info!("nixpkgs index: {} packages (fresh dump, without its icon hints: not saved)", r.pkgs.len());
                 }
-                pkgs = fresh;
-                if events.send(Event::IndexReady(pkgs.len())).is_err() {
+                unhinted = !r.save;
+                let in_use_changed = r.aside.is_none();
+                aside = r.aside;
+                pkgs = r.pkgs;
+                if in_use_changed && events.send(Event::IndexReady(pkgs.len())).is_err() {
                     return;
                 }
             }
@@ -608,6 +627,43 @@ fn index_and_rank(events: Sender<Event>, ranks: mpsc::Receiver<String>, icons: m
         // Typing outruns ranking: serve only the newest queued query.
         while let Ok(newer) = ranks.try_recv() {
             query = newer;
+        }
+        if unhinted {
+            match hints_asked.as_ref().map(mpsc::Receiver::try_recv) {
+                Some(Ok(HintsTry::Came(hints))) => {
+                    hints_asked = None;
+                    unhinted = false;
+                    let mut whole = aside.take().unwrap_or_else(|| std::mem::take(&mut pkgs));
+                    attach_hints(&mut whole, hints);
+                    info!("nixpkgs index: its icon hints came; {} packages saved", whole.len());
+                    if let Err(e) = save_cache(&cache, &whole) {
+                        warn!("cannot write nixpkgs cache: {e:#}");
+                    }
+                    pkgs = whole;
+                    // (Another list: each package's place in it changed.)
+                    uses.clear();
+                    popular.clear();
+                    if events.send(Event::IndexReady(pkgs.len())).is_err() {
+                        return;
+                    }
+                }
+                Some(Ok(HintsTry::Offline)) | Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                    hints_asked = None;
+                    hints_due = std::time::Instant::now() + HINTS_AGAIN;
+                }
+                Some(Ok(HintsTry::Failed(e))) => {
+                    // The network answers and they still fail: not again
+                    // in this run (each try can be a nixpkgs evaluation);
+                    // the next start makes the index again.
+                    warn!("the packages' icon hints are still unavailable: {e:#}");
+                    hints_asked = None;
+                    unhinted = false;
+                    aside = None;
+                }
+                Some(Err(mpsc::TryRecvError::Empty)) => {}
+                None if std::time::Instant::now() >= hints_due => hints_asked = Some(hints_again()),
+                None => {}
+            }
         }
         let started = std::time::Instant::now();
         // The empty query is the storefront: curated recommendations
@@ -1746,13 +1802,34 @@ fn package_icon_paths() -> anyhow::Result<std::collections::HashMap<String, Stri
     Ok(paths)
 }
 
+/// The index's icon hints: each package's `.desktop` stems and its best
+/// in-package icon file, by attr ([`desktop_icon_hints`],
+/// [`package_icon_paths`]).
+type Hints = (std::collections::HashMap<String, Vec<String>>, std::collections::HashMap<String, String>);
+
+/// Both sweeps of the nix-index file database, or neither: they need the
+/// same database and the same `nix-locate`. With no network both fail where
+/// the database is not downloaded yet or `nix-locate` is not on PATH (the
+/// way around it, `nix shell nixpkgs#nix-index`, downloads it).
+fn index_hints() -> anyhow::Result<Hints> {
+    let desktops = desktop_icon_hints()?;
+    let icon_paths = package_icon_paths()?;
+    Ok((desktops, icon_paths))
+}
+
+/// What a dump made: the packages, and whether their icon hints came.
+struct Dump {
+    pkgs: Vec<PkgEntry>,
+    hinted: bool,
+}
+
 /// Run the full `nix search` dump and slim it into our own curated
 /// database: junk package sets filtered out ([`keep_attr`]), sorted so
 /// shallow/alphabetical attrs come first (ties in fuzzy score then
 /// resolve to the likelier candidate), duplicate pname+version pairs
 /// collapsed onto that first attr. Each package carries the icon-name
-/// hints from its `.desktop` files.
-fn dump_index() -> anyhow::Result<Vec<PkgEntry>> {
+/// hints from its `.desktop` files — when they can be had ([`Dump::hinted`]).
+fn dump_index() -> anyhow::Result<Dump> {
     let started = std::time::Instant::now();
     let out = Command::new("nix")
         .args(["search", "nixpkgs", "^", "--json"])
@@ -1762,17 +1839,116 @@ fn dump_index() -> anyhow::Result<Vec<PkgEntry>> {
         "nix search failed: {}",
         String::from_utf8_lossy(&out.stderr).trim().to_owned()
     );
-    let desktops = desktop_icon_hints().unwrap_or_else(|e| {
-        warn!("desktop-file hints unavailable: {e:#}");
-        Default::default()
-    });
-    let icon_paths = package_icon_paths().unwrap_or_else(|e| {
-        warn!("in-package icon paths unavailable: {e:#}");
-        Default::default()
-    });
-    let pkgs = parse_search_json(&out.stdout, desktops, icon_paths)?;
+    let (hints, hinted) = match index_hints() {
+        Ok(hints) => (hints, true),
+        Err(e) => {
+            warn!("the packages' icon hints are unavailable (no network?): {e:#}");
+            (Hints::default(), false)
+        }
+    };
+    let pkgs = parse_search_json(&out.stdout, hints.0, hints.1)?;
     debug!("nixpkgs dump finished in {:?}", started.elapsed());
-    Ok(pkgs)
+    Ok(Dump { pkgs, hinted })
+}
+
+/// Whether an index carries its icon hints: a whole one names thousands of
+/// packages' `.desktop` stems and icon files, one made without them none.
+fn hinted(pkgs: &[PkgEntry]) -> bool {
+    pkgs.iter().any(|p| !p.icons.is_empty() || p.icon_path.is_some())
+}
+
+/// Whether the cache is made again: there is none, it is older than
+/// [`REFRESH_AFTER`], or it was saved without its icon hints (an older dock
+/// saved one that way when it dumped offline; it is mended at the next
+/// chance, not after a day).
+fn cache_due(cached: &[PkgEntry], age: Option<Duration>) -> bool {
+    cached.is_empty() || age.is_none_or(|age| age > REFRESH_AFTER) || !hinted(cached)
+}
+
+/// What a fresh dump leaves: the index searched from now on, whether it is
+/// saved, and a fresh index set aside to be finished when its hints come.
+#[derive(Debug)]
+struct Refreshed {
+    pkgs: Vec<PkgEntry>,
+    save: bool,
+    aside: Option<Vec<PkgEntry>>,
+}
+
+/// NO INDEX IS SAVED WITHOUT ITS ICON HINTS (2026-12-15; Max, 11-Dic: with no
+/// network the dock made its index again and saved it without them, and for
+/// a day installs were matched to their apps by guesswork). The hints are
+/// what an install is matched to its app by (a suite's `.desktop` shares no
+/// name with its package: libreoffice landed as a terminal tile, 2026-08-31)
+/// and what most packages' icons are found by. A dump without them is not
+/// saved: an older whole index goes on being used (the fresh one set aside
+/// for its hints); with none, the fresh one is used unsaved. Either way the
+/// hints are asked again ([`index_and_rank`]) and the index is saved once
+/// they come.
+fn refreshed(cached: Vec<PkgEntry>, dump: Dump) -> Refreshed {
+    if dump.hinted {
+        Refreshed { pkgs: dump.pkgs, save: true, aside: None }
+    } else if hinted(&cached) {
+        Refreshed { pkgs: cached, save: false, aside: Some(dump.pkgs) }
+    } else {
+        Refreshed { pkgs: dump.pkgs, save: false, aside: None }
+    }
+}
+
+/// Put the hints that came later on an index made without them.
+fn attach_hints(pkgs: &mut [PkgEntry], (mut desktops, mut icon_paths): Hints) {
+    for p in pkgs {
+        if let Some(icons) = desktops.remove(&p.attr) {
+            p.icons = icons;
+        }
+        if let Some(path) = icon_paths.remove(&p.attr) {
+            p.icon_path = Some(path);
+        }
+    }
+}
+
+/// How long after the hints could not be had they are asked again — at a
+/// search, never at rest: the index matters only while one is made.
+const HINTS_AGAIN: Duration = Duration::from_secs(15 * 60);
+
+/// A later try at the hints, on a thread of its own (the database's download
+/// and the sweeps take their time; searching goes on meanwhile).
+enum HintsTry {
+    /// The network does not answer yet: nothing was run.
+    Offline,
+    Failed(anyhow::Error),
+    Came(Hints),
+}
+
+/// Ask for the hints again, on a thread of its own, if the network answers.
+fn hints_again() -> mpsc::Receiver<HintsTry> {
+    let (tx, rx) = mpsc::channel();
+    let spawned = std::thread::Builder::new().name("waverunner-pkg-hints".into()).spawn(move || {
+        let got = if !online() {
+            HintsTry::Offline
+        } else {
+            match index_hints() {
+                Ok(hints) => HintsTry::Came(hints),
+                Err(e) => HintsTry::Failed(e),
+            }
+        };
+        let _ = tx.send(got);
+    });
+    if let Err(e) = spawned {
+        warn!("cannot ask for the packages' icon hints again: {e}");
+    }
+    rx
+}
+
+/// Whether the network answers: the binary cache — the host every install
+/// and update of the system needs, and the system's own check of it — is
+/// found and takes a connection. Nothing is sent.
+fn online() -> bool {
+    use std::net::ToSocketAddrs;
+    ("cache.nixos.org", 443)
+        .to_socket_addrs()
+        .ok()
+        .and_then(|mut addrs| addrs.next())
+        .is_some_and(|addr| std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(5)).is_ok())
 }
 
 /// `waverunner build-index <search-json> <out-tsv>`: turn a raw
@@ -2217,6 +2393,75 @@ mod tests {
         assert_eq!(loaded[1].name, "c");
         assert!(loaded[1].icons.is_empty());
         assert_eq!(loaded[1].icon_path, None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A dump's packages as `nix search` gives them: no hints of their own.
+    fn bare(attrs: &[&str]) -> Vec<PkgEntry> {
+        attrs.iter().map(|a| entry((*a).into(), (*a).into(), "1".into(), "")).collect()
+    }
+
+    /// The same, with the hints the file database gives LibreOffice (its
+    /// apps share no name with the package).
+    fn whole(attrs: &[&str]) -> Vec<PkgEntry> {
+        let mut pkgs = bare(attrs);
+        pkgs[0].icons = vec!["startcenter".into(), "writer".into()];
+        pkgs[0].icon_path = Some("/nix/store/x-libreoffice/share/icons/hicolor/48x48/apps/libreoffice.png".into());
+        pkgs
+    }
+
+    /// 11-Dic: the dock made its index again with no network and saved it
+    /// without the icon hints — for a day installs were matched to their
+    /// apps by guesswork. The older whole index is kept; the fresh one waits
+    /// for its hints, and nothing is saved.
+    #[test]
+    fn an_index_made_without_its_icon_hints_is_not_saved_over_a_whole_one() {
+        let kept = whole(&["libreoffice", "cowsay"]);
+        let r = refreshed(kept.clone(), Dump { pkgs: bare(&["libreoffice", "cowsay", "newpkg"]), hinted: false });
+        assert!(!r.save, "an index without its hints is never saved: {r:?}");
+        assert_eq!(r.pkgs.len(), 2, "the whole one stays in use");
+        assert_eq!(r.pkgs[0].icons, kept[0].icons);
+        assert_eq!(r.aside.as_ref().map(Vec::len), Some(3), "the fresh one waits for its hints");
+        // With no whole one to keep (none, or one saved without hints too),
+        // the fresh one serves — unsaved.
+        let r = refreshed(Vec::new(), Dump { pkgs: bare(&["cowsay"]), hinted: false });
+        assert!(!r.save && r.aside.is_none() && r.pkgs.len() == 1, "{r:?}");
+        let r = refreshed(bare(&["cowsay"]), Dump { pkgs: bare(&["cowsay", "newpkg"]), hinted: false });
+        assert!(!r.save && r.aside.is_none() && r.pkgs.len() == 2, "{r:?}");
+        // A dump with its hints replaces the cache, as it always did.
+        let r = refreshed(kept, Dump { pkgs: whole(&["libreoffice", "cowsay", "newpkg"]), hinted: true });
+        assert!(r.save && r.aside.is_none() && r.pkgs.len() == 3, "{r:?}");
+    }
+
+    /// An index an older dock saved without its hints is made again at the
+    /// next chance — not a day later.
+    #[test]
+    fn an_index_saved_without_its_icon_hints_is_made_again() {
+        let hour = Some(Duration::from_secs(3600));
+        assert!(!cache_due(&whole(&["libreoffice"]), hour), "a whole index of an hour is fresh");
+        assert!(cache_due(&bare(&["libreoffice"]), hour), "one without hints is due at once");
+        assert!(cache_due(&whole(&["libreoffice"]), Some(REFRESH_AFTER + Duration::from_secs(1))));
+        assert!(cache_due(&whole(&["libreoffice"]), None));
+        assert!(cache_due(&[], hour));
+    }
+
+    /// The hints that come later finish the fresh index, which then saves
+    /// and loads whole.
+    #[test]
+    fn hints_that_come_later_finish_the_index() {
+        let mut pkgs = bare(&["libreoffice", "cowsay"]);
+        assert!(!hinted(&pkgs));
+        let desktops = [("libreoffice".to_owned(), vec!["startcenter".to_owned()])].into_iter().collect();
+        let paths = [("cowsay".to_owned(), "/nix/store/x-cowsay/share/pixmaps/cowsay.png".to_owned())].into_iter().collect();
+        attach_hints(&mut pkgs, (desktops, paths));
+        assert_eq!(pkgs[0].icons, ["startcenter"]);
+        assert_eq!(pkgs[1].icon_path.as_deref(), Some("/nix/store/x-cowsay/share/pixmaps/cowsay.png"));
+        let dir = std::env::temp_dir().join(format!("waverunner-nix-hints-{}", std::process::id()));
+        let path = dir.join("nixpkgs-index.tsv");
+        save_cache(&path, &pkgs).unwrap();
+        let loaded = load_cache(&path).unwrap();
+        assert!(hinted(&loaded));
+        assert!(!cache_due(&loaded, cache_age(&path)), "saved whole, it is not made again");
         std::fs::remove_dir_all(&dir).ok();
     }
 

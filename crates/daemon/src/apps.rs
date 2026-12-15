@@ -823,10 +823,7 @@ fn managed_cli_tiles(apps: &[AppEntry]) -> Vec<AppEntry> {
 /// testable): decide which managed packages earn a synthetic CLI tile and
 /// build them. Split out because the shipped bug lived in the FILTER —
 /// which packages get a fabricated tile — not in the scan plumbing.
-fn cli_tiles_from(
-    snapshot: Vec<(String, Vec<String>, Option<bool>)>,
-    apps: &[AppEntry],
-) -> Vec<AppEntry> {
+fn cli_tiles_from(snapshot: Vec<crate::managed::Snap>, apps: &[AppEntry]) -> Vec<AppEntry> {
     let app_ids: HashSet<&str> = apps.iter().map(|e| e.id.as_str()).collect();
     snapshot
         .into_iter()
@@ -836,11 +833,14 @@ fn cli_tiles_from(
         // be pinned in place of the real app (a green box that opened a
         // shell) and never healed until a relogin. CLI tools
         // (`Some(false)`) and legacy entries (`None`) still get a tile when
-        // no scanned `.desktop` already covers them.
-        .filter(|(_, desktop_ids, gui)| {
-            *gui != Some(true) && !desktop_ids.iter().any(|d| app_ids.contains(d.as_str()))
+        // no scanned `.desktop` already covers them — but not one built for
+        // the next start (2026-12-15): it has nothing to scan until then, so
+        // that nothing covers it says nothing (one became a terminal tile on
+        // the dock in the app's place, the cut's rehearsal, 13-Dic).
+        .filter(|s| {
+            !s.arriving && s.gui != Some(true) && !s.desktop_ids.iter().any(|d| app_ids.contains(d.as_str()))
         })
-        .map(|(attr, _, _)| AppEntry {
+        .map(|crate::managed::Snap { attr, .. }| AppEntry {
             id: attr.clone(),
             name: attr.clone(),
             description: Some(crate::i18n::tr("Command-line tool").to_owned()),
@@ -2438,21 +2438,30 @@ mod tests {
         }
     }
 
+    fn held(attr: &str, desktop_ids: &[&str], gui: Option<bool>) -> crate::managed::Snap {
+        crate::managed::Snap {
+            attr: attr.to_owned(),
+            desktop_ids: desktop_ids.iter().map(|d| (*d).to_owned()).collect(),
+            gui,
+            arriving: false,
+        }
+    }
+
     #[test]
     fn cli_tiles_never_fabricate_a_tile_for_a_gui_app() {
         // The shipped bug: a GUI package (gui==Some(true)) got a synthetic
         // terminal tile pinned in place of the real app — a green box that
         // opened a shell, unhealed until relogin. It must NEVER get a tile,
         // even before its .desktop reaches the scan (apps empty here).
-        let snap = vec![("gimp".to_owned(), vec!["gimp".to_owned()], Some(true))];
+        let snap = vec![held("gimp", &["gimp"], Some(true))];
         assert!(cli_tiles_from(snap, &[]).is_empty());
     }
 
     #[test]
     fn cli_tiles_cover_real_cli_tools_and_legacy_entries() {
         let snap = vec![
-            ("ripgrep".to_owned(), vec![], Some(false)), // a genuine CLI tool
-            ("htop".to_owned(), vec![], None),           // legacy (gui unknown)
+            held("ripgrep", &[], Some(false)), // a genuine CLI tool
+            held("htop", &[], None),           // legacy (gui unknown)
         ];
         let tiles = cli_tiles_from(snap, &[]);
         let ids: Vec<&str> = tiles.iter().map(|e| e.id.as_str()).collect();
@@ -2465,10 +2474,23 @@ mod tests {
     fn cli_tiles_yield_to_a_scanned_desktop_that_already_covers_them() {
         // A CLI-flagged package whose desktop id IS present in the scan
         // gets no duplicate tile — the real .desktop already represents it.
-        let snap = vec![("mpv".to_owned(), vec!["mpv".to_owned()], Some(false))];
+        let snap = vec![held("mpv", &["mpv"], Some(false))];
         assert!(cli_tiles_from(snap.clone(), &[scanned("mpv")]).is_empty());
         // But when the scan lacks it, the tile appears.
         assert_eq!(cli_tiles_from(snap, &[scanned("firefox")]).len(), 1);
+    }
+
+    /// 13-Dic, the cut's rehearsal: Audacity asked in the first session was
+    /// built for the next start; with no `.desktop` yet, it was given a
+    /// terminal tile, which the resolve took and put on the dock. Built for
+    /// the next start, an app whose GUI-ness is unknown gets none — after
+    /// that start (no longer arriving) a real command-line tool gets its own.
+    #[test]
+    fn cli_tiles_wait_for_an_app_built_for_the_next_start() {
+        let arriving = crate::managed::Snap { arriving: true, ..held("audacity", &["audacity"], None) };
+        assert!(cli_tiles_from(vec![arriving.clone()], &[scanned("firefox")]).is_empty());
+        let landed = crate::managed::Snap { arriving: false, ..arriving };
+        assert_eq!(cli_tiles_from(vec![landed], &[scanned("firefox")]).len(), 1);
     }
 
     #[test]

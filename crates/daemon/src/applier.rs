@@ -38,7 +38,9 @@ use tracing::{info, warn};
 /// than our edit) before concluding the trigger isn't wired — otherwise a
 /// misconfigured system would hang the install forever.
 const START_TIMEOUT: Duration = Duration::from_secs(120);
-/// Hard cap on a single rebuild (a large first build / slow download).
+/// Hard cap on a single rebuild (a large first build / slow download) —
+/// of its BUILDING: the time the helper waits its turn behind another
+/// rebuild is not counted ([`BuildClock`]).
 const BUILD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// Status poll interval.
 const POLL: Duration = Duration::from_millis(500);
@@ -554,6 +556,110 @@ fn apply_mechanism_present() -> bool {
     }
 }
 
+/// The lock every rebuilder of the system takes, one at a time (Golem's
+/// `golem-rebuild`, both apply helpers, the first boot's build, the nightly
+/// update): root's alone (0600) — the owner can see it and who waits on it,
+/// not open it.
+const REBUILD_LOCK: &str = "/run/golem-rebuild.lock";
+/// The apply helper's unit: its processes live in this unit's cgroup.
+const HELPER_UNIT: &str = "waverunner-apply.service";
+
+/// THE BUILD'S TIME, NOT ITS WAIT (2026-12-15; Max, 13-Dic, Audacity on the
+/// ASUS). Since Golem's 72dcf4d the helper says "building" BEFORE it waits
+/// for the rebuild lock (silent, it had looked dead to the dock), so an app
+/// asked while the computer finishes its first setup waits behind that
+/// build saying "building" all along — 57 minutes of the ASUS's own — and
+/// the dock, counting every minute since it wrote the list, gave up at
+/// [`BUILD_TIMEOUT`]. Only the time the helper is NOT waiting its turn
+/// counts. The wait itself stays bounded: the helper gives the lock two
+/// hours (`flock -w 7200`) and then builds anyway, and a helper that dies
+/// waiting is a corpse ([`helper_active`]).
+#[derive(Debug, Default)]
+struct BuildClock {
+    counted: Duration,
+}
+
+impl BuildClock {
+    /// `dt` went by; `waiting`: the helper spent it waiting for the rebuild
+    /// lock another rebuild holds.
+    fn tick(&mut self, dt: Duration, waiting: bool) {
+        if !waiting {
+            self.counted += dt;
+        }
+    }
+
+    /// Past the cap.
+    fn over(&self) -> bool {
+        self.counted > BUILD_TIMEOUT
+    }
+}
+
+/// Whether the apply helper is WAITING ITS TURN: one of its processes (the
+/// `flock` it runs before anything else) is blocked on the rebuild lock that
+/// another rebuild holds. Read from files anyone may read — `/proc/locks`,
+/// which lists each lock with the processes blocked on it, and the waiter's
+/// `/proc/<pid>/cgroup` — never by asking a program. Anything that cannot be
+/// read says "not waiting": the time then counts, as it always did.
+fn helper_waits_its_turn() -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(lock) = std::fs::metadata(REBUILD_LOCK) else {
+        return false;
+    };
+    let Ok(locks) = std::fs::read_to_string("/proc/locks") else {
+        return false;
+    };
+    let (major, minor) = dev_parts(lock.dev());
+    waiters_on(&locks, major, minor, lock.ino()).into_iter().any(|pid| {
+        std::fs::read_to_string(format!("/proc/{pid}/cgroup")).is_ok_and(|c| cgroup_of_unit(&c, HELPER_UNIT))
+    })
+}
+
+/// The processes blocked on the lock of one file — `major:minor:inode` as
+/// the kernel prints it (`%02x:%02x:%lu`) — in `/proc/locks`'s text. A held
+/// lock's line names its holder; each process waiting for it follows on a
+/// line of its own marked `->`:
+/// `56: -> FLOCK  ADVISORY  WRITE 3303915 103:02:56259377 0 EOF`.
+fn waiters_on(locks: &str, major: u32, minor: u32, ino: u64) -> Vec<u32> {
+    let on = |id: &str| {
+        let mut parts = id.split(':');
+        let (Some(maj), Some(min), Some(i), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+            return false;
+        };
+        u32::from_str_radix(maj, 16).ok() == Some(major)
+            && u32::from_str_radix(min, 16).ok() == Some(minor)
+            && i.parse::<u64>().ok() == Some(ino)
+    };
+    locks
+        .lines()
+        .filter_map(|line| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let at = words.iter().position(|w| w.matches(':').count() == 2)?;
+            if at >= 1 && words[..at].contains(&"->") && on(words[at]) {
+                words[at - 1].parse().ok()
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// A device number's major and minor, as glibc splits `st_dev`.
+fn dev_parts(dev: u64) -> (u32, u32) {
+    let major = ((dev >> 8) & 0xfff) | ((dev >> 32) & !0xfff);
+    let minor = (dev & 0xff) | ((dev >> 12) & !0xff);
+    (major as u32, minor as u32)
+}
+
+/// Whether a process's `/proc/<pid>/cgroup` puts it in `unit`
+/// (`0::/system.slice/waverunner-apply.service`; seen from a container, the
+/// path starts `/../..`; a v1 line names its controllers between the colons).
+fn cgroup_of_unit(cgroup: &str, unit: &str) -> bool {
+    cgroup
+        .lines()
+        .filter_map(|line| line.splitn(3, ':').nth(2))
+        .any(|path| path.trim_end().rsplit('/').next() == Some(unit))
+}
+
 /// Block until the apply helper reports a terminal status for a run that
 /// covers a list write made at `since`. Returns the rebuild's success.
 ///
@@ -567,7 +673,9 @@ fn apply_mechanism_present() -> bool {
 /// helper dead — ours or foreign — is a corpse to nudge past, not a run
 /// to honor. [`START_TIMEOUT`] measures IDLE time (nothing running,
 /// nothing picked up), so a slow foreign build can't burn the pickup
-/// budget; [`BUILD_TIMEOUT`] stays the wall-clock hard cap.
+/// budget — and a helper waiting for its turn on the rebuild lock is not
+/// idle ([`helper_waits_its_turn`]); [`BUILD_TIMEOUT`] caps everything else
+/// but that wait ([`BuildClock`]).
 fn wait_for_apply(since: f64) -> bool {
     // No apply unit on this machine (live ISO / no flake checkout): the list
     // write triggered nothing and never will. Fail immediately rather than
@@ -580,12 +688,18 @@ fn wait_for_apply(since: f64) -> bool {
         );
         return false;
     }
-    let start = Instant::now();
+    let mut clock = BuildClock::default();
+    let mut last = Instant::now();
     let mut nudges = 0u32;
     let mut idle_since = Instant::now();
     let mut liveness: Option<(Instant, bool)> = None;
+    // Whether the helper waits its turn, looked at as often as its life.
+    let mut turn: Option<(Instant, bool)> = None;
     loop {
         std::thread::sleep(POLL);
+        let now = Instant::now();
+        let dt = now.duration_since(last);
+        last = now;
         // A live rebuild is in flight — ours or someone else's. Either way
         // the machinery works and a nudge now would be dropped, so just
         // keep waiting.
@@ -626,6 +740,26 @@ fn wait_for_apply(since: f64) -> bool {
                 }
             }
         }
+        // A helper that waits its turn behind another rebuild (the first
+        // boot's, the nightly update's) is alive and has not begun ours: the
+        // wait is not counted. It is busy too, whatever its status says — a
+        // helper from before Golem's 72dcf4d says nothing while it waits, and
+        // was called failed after START_TIMEOUT for it.
+        let waiting = match turn {
+            Some((at, waits)) if at.elapsed() < LIVENESS_EVERY => waits,
+            _ => {
+                let waits = helper_waits_its_turn();
+                if waits && !turn.is_some_and(|(_, w)| w) {
+                    info!("the apply helper waits its turn behind another rebuild; the wait is not counted");
+                }
+                turn = Some((Instant::now(), waits));
+                waits
+            }
+        };
+        if waiting {
+            busy = true;
+            idle_since = Instant::now();
+        }
         // Idle helper (stale terminal status or no status at all) and our
         // run never appeared: the write raced the helper's read or the
         // trigger was dropped — re-trip the watch with an identical
@@ -646,9 +780,10 @@ fn wait_for_apply(since: f64) -> bool {
             );
             return false;
         }
-        if start.elapsed() > BUILD_TIMEOUT {
+        clock.tick(dt, waiting);
+        if clock.over() {
             warn!(
-                "waverunner-apply timed out after {}s",
+                "waverunner-apply timed out after {}s of building",
                 BUILD_TIMEOUT.as_secs()
             );
             return false;
@@ -659,6 +794,76 @@ fn wait_for_apply(since: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The ASUS's evening (13-Dic): Audacity asked while the first setup's
+    /// build held the rebuild lock 57 minutes, then built in a few. The
+    /// wait is not the build's: the dock waits it out and still gives a
+    /// build that runs on past the cap up.
+    #[test]
+    fn a_turn_waited_behind_the_first_boot_is_not_build_time() {
+        let min = |m: u64| Duration::from_secs(60 * m);
+        let mut clock = BuildClock::default();
+        // Picked up at once, then 57 minutes behind the first boot's build,
+        // a poll at a time.
+        clock.tick(Duration::from_millis(500), false);
+        for _ in 0..57 * 120 {
+            clock.tick(Duration::from_millis(500), true);
+        }
+        clock.tick(min(8), false);
+        assert!(!clock.over(), "65 minutes asked, 8 of them building: {clock:?}");
+        // Its own build is still held to the cap.
+        clock.tick(min(52), false);
+        assert!(clock.over(), "past an hour of building: {clock:?}");
+    }
+
+    /// Who waits for the rebuild lock, as the kernel lists it: the holder's
+    /// line, then each blocked process marked `->` (the format read from
+    /// this kernel, 6.18: `flock t.lock sleep` and a second `flock t.lock`).
+    #[test]
+    fn the_processes_waiting_for_a_lock_are_read_from_proc_locks() {
+        let locks = "\
+1: POSIX  ADVISORY  READ 3293424 103:02:31458772 1073741826 1073742335
+15: FLOCK  ADVISORY  WRITE 2107 00:39:97 0 EOF
+56: FLOCK  ADVISORY  WRITE 3303880 00:1a:7342 0 EOF
+56: -> FLOCK  ADVISORY  WRITE 3303915 00:1a:7342 0 EOF
+56:  -> FLOCK  ADVISORY  WRITE 3303920 00:1a:7342 0 EOF
+57: FLOCK  ADVISORY  WRITE 4000 00:1a:9999 0 EOF
+57: -> FLOCK  ADVISORY  WRITE 4001 00:1a:9999 0 EOF
+58: OFDLCK ADVISORY  READ -1 00:06:1028 0 EOF
+";
+        assert_eq!(waiters_on(locks, 0x00, 0x1a, 7342), vec![3303915, 3303920], "the two blocked behind 3303880");
+        assert_eq!(waiters_on(locks, 0x00, 0x39, 97), Vec::<u32>::new(), "held, nobody waiting");
+        assert_eq!(waiters_on(locks, 0x00, 0x1a, 9999), vec![4001], "another file's waiter is its own");
+        assert_eq!(waiters_on(locks, 0x103, 0x02, 31458772), Vec::<u32>::new());
+        assert_eq!(waiters_on("", 0, 0x1a, 7342), Vec::<u32>::new(), "nothing locked, nothing read");
+    }
+
+    /// The dev numbers as stat gives them, split as the kernel prints them:
+    /// this disk's 66306 is `103:02`, /run's 26 is `00:1a`.
+    #[test]
+    fn a_device_number_splits_into_major_and_minor() {
+        assert_eq!(dev_parts(66306), (0x103, 0x02));
+        assert_eq!(dev_parts(26), (0, 0x1a));
+        // glibc's makedev, for numbers past the old 8+8 bits.
+        let makedev = |major: u64, minor: u64| {
+            ((major & 0xfff) << 8) | ((major & !0xfff) << 32) | (minor & 0xff) | ((minor & !0xff) << 12)
+        };
+        assert_eq!(dev_parts(makedev(0x1234, 0x56789)), (0x1234, 0x56789));
+    }
+
+    /// The waiter is the HELPER's when its cgroup is the helper's unit
+    /// (another rebuild's own waiters, or the nightly update waiting behind
+    /// our build, are not our wait).
+    #[test]
+    fn the_helper_is_known_by_its_unit_cgroup() {
+        assert!(cgroup_of_unit("0::/system.slice/waverunner-apply.service\n", HELPER_UNIT));
+        assert!(cgroup_of_unit("0::/../../system.slice/waverunner-apply.service\n", HELPER_UNIT), "seen from a container");
+        assert!(cgroup_of_unit("12:pids:/system.slice/x.service\n1:name=systemd:/system.slice/waverunner-apply.service\n", HELPER_UNIT));
+        assert!(!cgroup_of_unit("0::/system.slice/golem-autoupdate.service\n", HELPER_UNIT));
+        assert!(!cgroup_of_unit("0::/system.slice/not-waverunner-apply.service\n", HELPER_UNIT));
+        assert!(!cgroup_of_unit("0::/user.slice/user-1000.slice/session-2.scope\n", HELPER_UNIT));
+        assert!(!cgroup_of_unit("", HELPER_UNIT));
+    }
 
     /// The system's list of what it left out is a name a line, whole names
     /// only: "logseq" on it says nothing about "logseq-extra".
