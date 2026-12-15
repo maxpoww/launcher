@@ -18,6 +18,7 @@ import gzip, os, re, sys, time
 import xml.etree.ElementTree as ET
 
 flathub_gz, debian_gz, index_path, out_path = sys.argv[1:5]
+aliases_path = sys.argv[5] if len(sys.argv) > 5 else None
 
 # AppStream's language tags -> the shell's catalogue tags.
 LANGS = {"": "en", "c": "en", "es": "es", "fr": "fr", "de": "de", "it": "it", "pt-br": "pt", "pt": "pt_PT", "pt-pt": "pt_PT"}
@@ -207,33 +208,54 @@ def part_of_others(pname, description):
     return any(w in PARTS for w in words)
 
 
+# The well-known apps no desktop file finds (aliases.tsv): attr -> component id.
+aliases = {}
+if aliases_path:
+    for line in open(aliases_path, encoding="utf-8"):
+        if line.startswith("#") or not line.strip():
+            continue
+        attr, cid = line.rstrip("\n").split("\t")[:2]
+        aliases[attr] = stem(cid)
+
 rows = []
 matched = 0
 single = []
+aliased = set()
 with open(index_path, encoding="utf-8") as f:
     header = f.readline()
     for line in f:
         cols = line.rstrip("\n").split("\t")
-        if len(cols) < 4 or not cols[3]:
+        if len(cols) < 3:
             continue
-        attr, pname, stems = cols[0], cols[2], [s for s in cols[3].split(";") if s]
+        attr, pname = cols[0], cols[2]
+        stems = [s for s in cols[3].split(";") if s] if len(cols) > 3 else []
+        if attr in aliases:
+            # (A curated claim: that app, whatever the package ships.)
+            comp = by_id.get(aliases[attr])
+            if comp is None:
+                print(f"   alias {attr} -> {aliases[attr]}: no such app in the catalogues", file=sys.stderr)
+                continue
+            aliased.add(attr)
+        elif not stems:
+            continue
         # A library's demos and viewers are not what it is (gtk4's "GTK Demo",
         # libvlc carrying vlc's files): libraries go nameless, as the Install
         # row's `is_part` treats them.
-        if pname.lower().startswith("lib") and not pname.lower().startswith("libre"):
+        elif pname.lower().startswith("lib") and not pname.lower().startswith("libre"):
             continue
-        # The desktop file that IS the package (nautilus, not its autorun
-        # helper; gnome-shell's Extensions app is not gnome-shell); a package
-        # with ONE desktop file is that app whatever it is called (aisleriot's
-        # "sol").
-        own = [s for s in stems if s in by_id and names_the_package(s, attr, pname)]
-        if own:
-            comp = by_id[own[0]]
-        elif len(stems) == 1 and stems[0] in by_id and not part_of_others(pname, cols[5] if len(cols) > 5 else ""):
-            comp = by_id[stems[0]]
-            single.append((attr, stems[0], comp.names.get("en", "")))
         else:
-            continue
+            # The desktop file that IS the package (nautilus, not its autorun
+            # helper; gnome-shell's Extensions app is not gnome-shell); a
+            # package with ONE desktop file is that app whatever it is called
+            # (aisleriot's "sol").
+            own = [s for s in stems if s in by_id and names_the_package(s, attr, pname)]
+            if own:
+                comp = by_id[own[0]]
+            elif len(stems) == 1 and stems[0] in by_id and not part_of_others(pname, cols[5] if len(cols) > 5 else ""):
+                comp = by_id[stems[0]]
+                single.append((attr, stems[0], comp.names.get("en", "")))
+            else:
+                continue
         if "en" not in comp.names:
             continue
         matched += 1
@@ -260,7 +282,9 @@ with open(out_path + ".tmp", "w", encoding="utf-8") as f:
     for attr, lang, name, words in rows:
         f.write(f"{attr}\t{lang}\t{name}\t{words}\n")
 os.replace(out_path + ".tmp", out_path)
-print(f">> wrote {out_path}: {matched} apps, {len(rows)} lines", file=sys.stderr)
+print(f">> wrote {out_path}: {matched} apps ({len(aliased)} by aliases.tsv), {len(rows)} lines", file=sys.stderr)
+for attr in sorted(set(aliases) - aliased):
+    print(f"   alias {attr}: not in the index", file=sys.stderr)
 # (PKG_NAMES_SINGLE=1: the packages named by their one desktop file, to read
 # over — the matches no name confirms.)
 if os.environ.get("PKG_NAMES_SINGLE"):

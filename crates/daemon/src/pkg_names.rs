@@ -6,7 +6,9 @@
 //! translators gave a search ("buscaminas", "démineur", "campo minado"), are
 //! its .desktop file's and its metainfo's, gathered by AppStream:
 //! `tools/pkg-names/gen-pkg-names.sh` matches Flathub's and Debian's catalogues
-//! to nixpkgs by the desktop file both launch and vendors the result
+//! to nixpkgs by the desktop file both launch — the well-known apps no desktop
+//! file finds by a curated table (`aliases.tsv`: firefox is org.mozilla.firefox,
+//! and "navegador" finds it) — and vendors the result
 //! (`assets/pkg-names.tsv`), as the popularity table is — the dock goes on no
 //! network. A package found there is SHOWN by that name (the one the grid shows
 //! once it is installed) and FOUND by it and by those words, in the shell's
@@ -208,6 +210,12 @@ mod tests {
         // A library's demo is never its name (gtk4 ships "GTK Demo").
         assert!(in_lang(None).get("gtk4").is_none());
         assert!(in_lang(None).get("libadwaita").is_none());
+        // The well-known apps no desktop file finds are in by the curated
+        // table (`tools/pkg-names/aliases.tsv`): "navegador" is Firefox.
+        let firefox = es.get("firefox").expect("firefox is in the table");
+        assert_eq!(firefox.name, "Firefox");
+        assert!(firefox.says(&typed("navegador")));
+        assert_eq!(in_lang(None).get("google-chrome").map(|n| n.name.as_str()), Some("Google Chrome"));
         // The same table is kept, not read again.
         assert!(std::ptr::eq(in_lang(Some("es")), es));
     }

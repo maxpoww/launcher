@@ -1,4 +1,4 @@
-golem-pkg-names-v1	2026-12-15	flathub:4871	debian-dep11:2515	matched:1256
+golem-pkg-names-v1	2026-12-15	flathub:4871	debian-dep11:2515	matched:1275
 abiword	en	AbiWord	
 accerciser	en	Accerciser	accessibility;development;test
 accerciser	es		accesibilidad;desarrollo;pruebas
@@ -236,6 +236,7 @@ brasero	de		medium;cd-rom;brennen
 brasero	it		masterizzare;masterizzatore
 brasero	pt		disco;cd-rom;gravar;gravação;áudio;vídeo
 brasero	pt_PT		disco;gravar;áudio;vídeo
+brave	en	Brave	fast internet;ad blocker;privacy browser
 btrfs-assistant	en	Btrfs Assistant	
 buffer	en	Buffer	text;minimal;distraction;editor;focused;write;document;scratchpad;temporary;buffer;gnome;gtk
 buffer	de		ablenkung;fokussiert;schreiben;dokument;notizblock;vorübergehend;puffer
@@ -323,6 +324,7 @@ chess-clock	pt	Relógio de Xadrez
 chess-clock	pt_PT	Relógio de Xadrez	
 chewing-editor	en	Chewing Editor	
 chiaki	en	Chiaki	
+chromium	en	Chromium Web Browser	chrome;internet;google
 chromium-bsu	en	Chromium B.S.U.	shooter;space
 ciano	en	Ciano	converter;multimedia;audio;video;photo;photography
 ciano	fr		convertisseur;multimédia;vidéo;photographie
@@ -534,6 +536,7 @@ dippi	it		densità;risoluzione;visualizzazione;larghezza;altezza;schermo;proporz
 dippi	pt_PT		densidade;resolução;largura;altura;ecrã;relação;aspeto
 direwolf	en	Dire Wolf	ham radio;aprs;soundcard tnc;kiss;agwpe;ax.25
 direwolf-unstable	en	Dire Wolf	ham radio;aprs;soundcard tnc;kiss;agwpe;ax.25
+discord	en	Discord	
 dissent	en	Dissent	discord;chat;irc;communications;talk
 distcc	en	distcc monitor	
 distroshelf	en	DistroShelf	gtk
@@ -713,6 +716,7 @@ filezilla	en	FileZilla
 filius	en	Filius	network;simulation;internet;school;education
 filius	de		netzwerk;schule;bildung
 finamp	en	Finamp	
+firefox	en	Firefox	browser;explorer;internet;www;web;mozilla;إنترنت;متصفح;مستكشف;ويب;səyyah;veb;i̇nternet;ইন্টারনেট;এক্সপ্লোরার;ওয়েব;ব্রাউজার;ergerzhout;merdeer;istraživač;pretraživač;explorador;navegador;k'amaya'l;kanob'äl;okik'amaya'l;prohlížeč;archwiliwr;gwe;porwr;rhyngrwyd;nettet;wobglědowak;ίντερνετ;διαδίκτυο;ιστός;interreto;reto;retumilo;ttt;teksaĵo;arakatzailea;nabigatzailea;اینترنت;مرورگر;وب;کاوشگر;netti;selain;webbi;navigateur;esploradôr;navigadôr;ferkenner;ynternet;brabhsair;brobhsair;eadar-lìon;lìon;taisgealaiche;אינטרנט;דפדפן;מרשתת;סייר;רשת;preglednik;wobhladowak;böngésző;világháló;զննիչ;համացանց;վեբ;ցանցախույզ:;explorator;navigator;vafri;vefur;navigatore;インターネット;ウェブ;ブラウザー;ბრაუზერი;ინტერნეტი;ქსელთან წვდომა;ქსელი;браузер;желі;интернет;шолғыш;ғаламтор;브라우저;웹;인터넷;탐색기;navegatô;internets;pārlūkprogramma;tīmeklis;internett;nettleser;utforsker;verkenner;nettlesar;utforskar;navegator;navigador;ਇੰਟਰਨੈਟ;ਇੰਟਰਨੈੱਟ;ਐਕਸਪਲਰੋਰ;ਬਰਾਊਜ਼ਰ;ਵੈਬ;ਵੈੱਬ;eksplorer;przeglądarka;sieć;strony;witryny;wyszukiwarka;internetowe;navigatur;доступ в интернет;сеть;navigadore;අතිරික්සුව;අන්තර්ජාලය;ගවේශකය;පිරික්සන්න;prehliadač;prieskumník;brskalnik;splet;eksplorues;shfletues;mreža;pregledač;веб;експлорер;мрежа;прегледач;њњњ;utforskare;webb;webbläsare;сомона;ҷустуҷӯгар;อินเทอร์เน็ต;เบราว์เซอร์;เว็บ;tarayıcı;інтернет;переглядач;duyệt web;trình duyệt;上網;瀏覽器;網路;網際網路;網頁
 firefox-esr	en	Firefox ESR	
 fityk	en	fityk	
 five-or-more	en	Five or More	game;strategy;logic
@@ -887,7 +891,6 @@ gemrb	en	GemRB	roleplay;rpg;game;2d;isometric;infinity engine
 geopard	en	Geopard	gnome;gtk;browser;gemini;rust
 geopard	fr		navigateur
 geopard	pt		navegador;gêmeos;ferrugem
-gerbv	en	Gerbv Gerber File Viewer	gerber;pcb
 geteduroam	en	geteduroam	
 ghex	en	GHex	binary;debug;hexadecimal
 ghex	es		binario;depurar
@@ -1275,6 +1278,7 @@ goodvibes	es		reproductor
 goodvibes	fr		lecteur
 goodvibes	de		webradio
 goodvibes	pt_PT		áudio;reprodutor
+google-chrome	en	Google Chrome	
 goverlay	en	Goverlay	mangohud;vkbasalt;msi;afterburner;optiscaler;tweaks
 goxel	en	Goxel	3d;voxel
 gparted	en	GParted Partition Editor	partition
@@ -1379,6 +1383,7 @@ hedgewars	en	Hedgewars	game;strategy
 helix	en	Helix	text;editor;development;programming
 helix	fr		texte;éditeur
 helvum	en	Helvum	
+heroic	en	Heroic	play epic games launcher;epic games store launcher;amazon prime games launcher
 hex-a-hop	en	Hex-a-hop	
 hieroglyphic	en	Hieroglyphic	gtk;tools;latex;tex;symbols
 hieroglyphic	es		símbolos
@@ -1596,6 +1601,7 @@ koreader	pt_PT		leitor;visualizador;dicionário;wikipédia;anotações
 kotatogram-desktop	en	Kotatogram	tg;telegram;kotatogram;tdesktop;messaging;messenger;chat;sms;im
 kphotoalbum	en	KPhotoAlbum	
 krename	en	Krename	
+krita	en	Krita	
 kronometer	en	Kronometer	
 kshutdown	en	KShutdown	shutdown;halt;reboot;hibernate;suspend;lock;logout
 ksnip	en	ksnip	
@@ -1626,6 +1632,7 @@ leocad	en	LeoCAD	cad;lego;ldraw
 li-ri	en	Li-Ri	game;train;toy;wood;engine;switches;kids
 librecad	en	LibreCAD	design;cad;diagrams;graphics
 libremines	en	LibreMines	minesweeper;mines;puzzle;logic;game;qt;cross-platform
+libreoffice	en	LibreOffice	
 librepcb	en	LibrePCB	eda;pcb;pcbs;electronics;schematics
 lifeograph	en	Lifeograph	journal;note;to-do;tag;statistics
 lifeograph	es		diario;nota;tarea;etiqueta;estadísticas
@@ -1683,6 +1690,7 @@ luckybackup	en	luckyBackup	rsync;backup;restore;data;synchronization;safety
 lugaru	en	Lugaru HD	
 luminance	en	Luminance	brightness;display;monitor;screen;backlight
 lure-of-the-temptress	en	Lure of the Temptress	game;adventure;roleplaying;2d;fantasy
+lutris	en	Lutris	gaming;games;game;wine;emulator;launcher;library;runner;collections;collection;manager;manage;install
 lxtask	en	Task Manager	task;kill;suspend;processor;memory;monitoring;performance
 lxtask	es	Gestor de tareas	tarea;finalizar;suspender;procesador;memoria;monitorización;desempeño
 lxtask	fr	Gestionnaire des tâches	
@@ -1759,6 +1767,7 @@ mgba	en	mGBA	emulator;nintendo;advance;gba;gbc;gb;game boy advance;game boy colo
 mhabit	en	Table Habit	
 micro	en	Micro	text;editor;syntax;terminal
 micro-full	en	Micro	text;editor;syntax;terminal
+microsoft-edge	en	Microsoft Edge	
 milkytracker	en	MilkyTracker	
 millisecond	en	Millisecond	realtime;rt;audio;latency;music;config;diagnostic
 minder	en	Minder	mind;mapping
@@ -1881,6 +1890,7 @@ nwg-clipman	en	Clipboard manager
 nxdumpclient	en	NX Dump Client	nxdumpclient;nxdumptool
 oboete	en	Oboete	cosmic;flashcards;study;memory;learning;vocabulary;quiz;language;japanese;spaced repetition;anki
 obs-studio	en	OBS Studio	
+obsidian	en	Obsidian	
 ocrfeeder	en	OCRFeeder	ocr;optical character recognition;cuneiform;gocr;ocrad;tesseract;document recognition;scanner;scanning
 ocrfeeder	es		reconocimiento óptico de caracteres;reconocimiento de documentos;escáner;escaneado
 ocrfeeder	pt		reconhecimento ótico de caracteres;reconhecimento de documento;varredura
@@ -1890,6 +1900,7 @@ onboard	en	Onboard	onscreen;keyboard;accessibility;utility
 one-click-backup	en	NIS One-Click-Backup	
 onioncircuits	en	Onion Circuits	tor;monitor;circuits
 onionshare-gui	en	OnionShare	tor;anonymity;privacy;onion service;file sharing;file hosting
+onlyoffice-desktopeditors	en	ONLYOFFICE Desktop Editors	text;document;opendocument text;microsoft word;microsoft works;odt;doc;docx;rtf
 open-scq30	en	OpenSCQ30	soundcore;bluetooth;wireless;headphones;earbuds;q30
 openclonk	en	OpenClonk	
 opencpn	en	OpenCPN	gps;navigation;chart
@@ -2322,6 +2333,7 @@ showtime	pt	Reprodutor de vídeo	vídeo;filme;clipe;reprodutor
 showtime	pt_PT	Reprodutor de vídeo	vídeo;filme;clipe.leitor;reprodutor
 shutter	en	Shutter	capture;print;screenshot;snapshot
 sigil	en	Sigil	
+signal-desktop	en	Signal Desktop	
 simple-scan	en	Document Scanner	scan;scanner;flatbed;adf;simple-scan;simplescan
 simple-scan	es	Escáner de documentos	escanear;escáner;plano
 simple-scan	fr	Numériseur de documents	numériser;numériseur à plat
@@ -2335,6 +2347,7 @@ sirikali	en	SiriKali
 siril	en	Siril	astronomy;stacking;registration
 siril	pt_PT		astronomia;empilhamento;alinhamento
 skrooge	en	Skrooge	
+slack	en	Slack	
 smile	en	Smile	emoji;picker
 smplayer	en	SMPlayer	movie;player;media;kde;qt
 snapper-gui	en	Snapper GUI	
@@ -2378,9 +2391,11 @@ speedtest	en	Speedtest
 speedtest	fr	Rapidomètre	
 spek	en	Spek	
 spice-up	en	Spice-Up	
+spotify	en	Spotify	
 spyder	en	Spyder	development;science;ide;qt
 sqlitebrowser	en	DB Browser for SQLite	
 srain	en	Srain	irc;chat;gtk
+steam	en	Steam	
 steelix	en	Helix	text;editor;development;programming
 steelix	fr		texte;éditeur
 stella	en	Stella	
@@ -2467,6 +2482,7 @@ tasks	pt		tarefas;gerenciamento;projeto;planejador;organizador;lembrete;lista de
 tasks	pt_PT		projeto;organizador;lembrete;lista
 tauno-monitor	en	Tauno Monitor	serial port monitor;arduino tool;embedded development software
 tauno-monitor	de		monitor für serielle schnittstellen;arduino-werkzeug;software für embedded-entwicklung
+teams-for-linux	en	Portal for Teams	teams for linux;microsoft teams client;linux chat app;unofficial microsoft teams;team collaboration software
 teeworlds	en	Teeworlds	game;multiplayer
 telegram-desktop	en	Telegram	tg;telegram;tdesktop;messaging;messenger;chat;sms;im
 telegraph	en	Telegraph	morse;code;translator;translate
@@ -2495,6 +2511,7 @@ thunar	fr		gestionnaire de fichiers;explorateur;chercheur;navigateur;dossiers;r�
 thunar	de		dateiverwaltung;ordner;verzeichnisse;partitionen;laufwerke;netzwerk;geräte;umbenennen;verschieben;kopieren;löschen;berechtigungen;papierkorb
 thunar	pt		gerenciador de arquivos;explorador;localizador;navegador;pastas;diretório;diretórios;partições;unidades;rede;dispositivos;renomear;mover;copiar;deletar;permissões;pasta pessoal;lixeira
 thunar	pt_PT		gestor de ficheiros;explorador;pesquisador;navegador;pastas;directório;directórios;partiçoes;unidades;rede;dispositivos;renomear;mover;copiar;eliminar;permissões;pasta pessoal;lixo
+thunderbird	en	Thunderbird	mozilla;mail;email;calendar
 ticketbooth	en	Ticket Booth	movies;shows;tv;series;watch
 tidal-cycles-full	en	SuperCollider IDE	
 tikzit	en	TikZiT	
@@ -2617,6 +2634,8 @@ vlc	en	VLC	player;capture;dvd;audio;video;server;broadcast
 vmpk	en	VMPK	virtual;midi;controller;music;keyboard;piano
 vokoscreen-ng	en	vokoscreen-ng	player;capture;audio;video;screencast;gstreamer
 vorta	en	Vorta	borg
+vscode	en	Visual Studio Code	vscode
+vscodium	en	VSCodium	vscodium;codium;vscode
 vym	en	VYM - View Your Mind	mindmap;taskmanager;brainstorming
 warehouse	en	Warehouse	flatpak;packages;apps;remotes;snapshots
 warehouse	es		paquetes;aplicaciones;origenes;instantáneas
@@ -2745,7 +2764,6 @@ xournalpp	de		stifteingabe;pdf beschriften
 xournalpp	it		input penna;annotazione pdf
 xournalpp	pt		anotação pdf
 xpad	en	Xpad	notes;postit
-xsane	en	XSane	scannerfrontend
 xsensors	en	XSensors	
 xsnow	en	Xsnow	snow;santa;xmas
 xygrib	en	XyGrib GRIB file viewer	
@@ -2762,6 +2780,7 @@ zegrapher	en	ZeGrapher
 zenmap	en	Zenmap	network;scan;scanner;ip;security
 zim	en	Zim	text;editor;write;wiki;notes;notebook;journal
 zint-qt	en	Zint Barcode Studio	barcode;studio
+zoom-us	en	Zoom	
 kdePackages.akonadi-import-wizard	en	KMail Import Wizard	
 kdePackages.akonadi-import-wizard	es	Asistente de importación de KMail	
 kdePackages.akonadi-import-wizard	fr	Assistant d'import KMail	

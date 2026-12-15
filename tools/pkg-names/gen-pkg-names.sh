@@ -7,7 +7,9 @@
 # Each app's name and search keywords as its own translators wrote them (its
 # .desktop file and metainfo, gathered by AppStream): Flathub's catalogue and
 # Debian's (DEP-11, the stable release's main), matched to a nixpkgs package
-# by the desktop file both launch — never by a name that merely looks alike.
+# by the desktop file both launch — never by a name that merely looks alike —,
+# and the well-known apps no desktop file finds by aliases.tsv (a curated
+# claim: firefox is org.mozilla.firefox).
 #
 # Vendored (as the popularity table is): fetched once here, read by the dock
 # from its binary — the dock itself goes on no network.
@@ -36,4 +38,4 @@ echo ">> fetching Flathub's AppStream catalogue" >&2
 curl -fsSL https://dl.flathub.org/repo/appstream/x86_64/appstream.xml.gz -o "$tmp/flathub.xml.gz"
 echo ">> fetching Debian's ($DEBIAN_SUITE main) DEP-11 components" >&2
 curl -fsSL "https://deb.debian.org/debian/dists/$DEBIAN_SUITE/main/dep11/Components-amd64.yml.gz" -o "$tmp/debian.yml.gz"
-python3 -I "$HERE/gen_pkg_names.py" "$tmp/flathub.xml.gz" "$tmp/debian.yml.gz" "$INDEX" "$OUT"
+python3 -I "$HERE/gen_pkg_names.py" "$tmp/flathub.xml.gz" "$tmp/debian.yml.gz" "$INDEX" "$OUT" "$HERE/aliases.tsv"

@@ -398,7 +398,8 @@ The big daemon files are cohesive but long — go straight to the function:
 - `pkg_names.rs` — THE APPS' OWN NAMES in the shell's language (Max, 2026-12-13, Spanish: "buscaminas" never found
   GNOME Mines): what each app is called in en es fr de it pt pt_PT and the words its translators gave a search, from
   its .desktop/metainfo via AppStream — Flathub's and Debian's catalogues matched to the index by the desktop file
-  both launch (the package's own app, never a helper or a library's demo), vendored as `assets/pkg-names.tsv` by
+  both launch (the package's own app, never a helper or a library's demo), the well-known ones no desktop file finds
+  by a curated table (`tools/pkg-names/aliases.tsv`: firefox, chrome, steam…), vendored as `assets/pkg-names.tsv` by
   `tools/pkg-names/gen-pkg-names.sh` (regenerate with the index). An Install cell, its page and its installing tile
   SHOW that name (`shown`: "Minas", the grid's name once installed; the page then names the package first); the
   rank FINDS by it (`Used::named`, read again when the language changes): the own name fits at most as a name typed
