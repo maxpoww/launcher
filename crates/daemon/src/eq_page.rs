@@ -26,6 +26,9 @@ pub(crate) struct Output {
     pub id: u32,
     pub name: String,
     pub description: String,
+    /// As people say it, in the shell's language ("This computer's
+    /// speakers"), as Sound output and the gear box name it.
+    pub label: String,
     /// The card's `alsa.components` (how the factory tuning is found).
     pub components: String,
     pub default: bool,
@@ -38,9 +41,11 @@ pub(crate) fn outputs() -> Vec<Output> {
 }
 
 pub(crate) fn parse_outputs(dump: &serde_json::Value) -> Vec<Output> {
+    let objects = dump.as_array().map_or(&[][..], Vec::as_slice);
     let mut outs = Vec::new();
+    let mut kinds = Vec::new();
     let mut default = None;
-    for o in dump.as_array().into_iter().flatten() {
+    for o in objects {
         let ty = o["type"].as_str().unwrap_or_default();
         if ty.ends_with("Node") {
             let p = &o["info"]["props"];
@@ -49,10 +54,12 @@ pub(crate) fn parse_outputs(dump: &serde_json::Value) -> Vec<Output> {
             }
             let (Some(id), Some(name)) = (o["id"].as_u64(), p["node.name"].as_str()) else { continue };
             let description = p["node.description"].as_str().or_else(|| p["node.nick"].as_str()).unwrap_or(name).to_owned();
+            kinds.push(options_engine::sound_kind::facts(objects, o));
             outs.push(Output {
                 id: u32::try_from(id).unwrap_or(u32::MAX),
                 name: name.to_owned(),
                 description,
+                label: String::new(),
                 components: p["alsa.components"].as_str().unwrap_or_default().to_owned(),
                 default: false,
             });
@@ -64,8 +71,11 @@ pub(crate) fn parse_outputs(dump: &serde_json::Value) -> Vec<Output> {
             }
         }
     }
-    for o in &mut outs {
+    // (Named as `controls::parse_sound` names them.)
+    let screens = kinds.iter().filter(|f| f.kind == "screen" && f.plugged).count();
+    for (o, f) in outs.iter_mut().zip(&kinds) {
         o.default = Some(&o.name) == default.as_ref();
+        o.label = crate::sound_names::label_of(&o.name, f.kind, &o.description, f.screen, &[], screens);
     }
     outs
 }
@@ -101,9 +111,9 @@ pub(crate) fn view(view: &mut ControlView) {
     };
     let eq = eq::load(&out.name);
     let sel = band().min(eq.bands.len().saturating_sub(1));
-    view.subtitle = format!("{} · {}", out.description, tr(eq.summary()));
+    view.subtitle = format!("{} · {}", out.label, tr(eq.summary()));
     if outs.len() > 1 {
-        let choices = outs.iter().map(|o| choice_of(short(&o.description, 22), o.name == out.name, o.name.clone())).collect();
+        let choices = outs.iter().map(|o| choice_of(short(&o.label, 22), o.name == out.name, o.name.clone())).collect();
         view.groups.push(group_of(None, "eq-output", choices));
     }
     view.groups.push(group_of(None, "eq-on", vec![choice_of(tr("Equalizer on"), eq.on, "on"), choice_of(tr("Off"), !eq.on, "off")]));

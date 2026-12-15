@@ -389,7 +389,7 @@ impl Config {
             // Asked once more: it deletes from the phone.
             y += 4.0;
             let top = y;
-            let said = crate::i18n::fill(tr("This moves {0} off the phone into {1}. Each file is deleted from the phone only after its copy here has been checked."), &[("0", &(self.would_free().map_or_else(|| "your files".to_owned(), |b| format!("about {}", crate::desktop_props::size_text(b))))), ("1", &self.folder_text())]);
+            let said = crate::i18n::fill(tr("This moves {0} off the phone into {1}. Each file is deleted from the phone only after its copy here has been checked."), &[("0", &(self.would_free().map_or_else(|| tr("your files").to_owned(), |b| crate::i18n::fill(tr("about {size}"), &[("size", &crate::desktop_props::size_text(b))])))), ("1", &self.folder_text())]);
             let lines = wrapped(&said);
             let block_h = 10.0 + lines.len() as f32 * SAY_LINE + 8.0 + 23.0 + 10.0;
             b.rects.push(RectInst { rect: Rect::new(x - 6.0, top, w + 12.0, block_h), radius: crate::tokens::RADIUS_CONTROL, color: tint(danger(), 0.10), glass: 0.0, border: 0.0 });

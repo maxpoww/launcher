@@ -393,7 +393,7 @@ pub(crate) fn save(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let whole = whole_picture(path).context("reading the picture")?;
+    let whole = whole_picture(path).context(crate::i18n::tr("reading the picture"))?;
     let done = render(&whole, ops, tint);
     let to = match how {
         SaveAs::Same if writable(&name) => {
@@ -403,7 +403,7 @@ pub(crate) fn save(
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs());
             std::fs::copy(path, dir.join(format!("{stamp}-{name}")))
-                .context("keeping the original")?;
+                .context(crate::i18n::tr("keeping the original"))?;
             path.to_path_buf()
         }
         _ => copy_path(path, word),
@@ -437,7 +437,7 @@ pub(crate) fn save(
     };
     if let Err(e) = written.and_then(|()| std::fs::rename(&tmp, &to).map_err(anyhow::Error::from)) {
         let _ = std::fs::remove_file(&tmp);
-        return Err(e.context("writing the picture"));
+        return Err(e.context(crate::i18n::tr("writing the picture")));
     }
     Ok(to)
 }

@@ -51,13 +51,14 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-    /// The word over the item (a text has none).
+    /// The word over the item (a text has none), in English: it is said in
+    /// the shell's language, in capitals, where it is drawn (`view::shown_word`).
     pub(super) fn word(self) -> Option<&'static str> {
         match self {
             Kind::Text => None,
-            Kind::Image => Some("IMAGE"),
-            Kind::File => Some("FILE"),
-            Kind::Folder => Some("FOLDER"),
+            Kind::Image => Some("Image"),
+            Kind::File => Some("File"),
+            Kind::Folder => Some("Folder"),
             Kind::Voice => None,
         }
     }

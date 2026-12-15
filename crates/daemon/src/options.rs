@@ -3734,10 +3734,12 @@ impl App {
     /// The human description ("sof-hda-dsp Speaker"), never the node name —
     /// `alsa_output.pci-0000_00_1f.3-platform-…` is a fact, not an answer.
     pub(crate) fn cava_out_text(&self) -> String {
+        // (Said as the gear's output list says it — "This computer's
+        // speakers" —, not as the sound server's description.)
         self.brain
             .as_ref()
             .and_then(|c| c.default_output())
-            .map(|o| o.description.clone())
+            .map(|o| self.sound_label(o))
             .unwrap_or_default()
     }
 

@@ -367,7 +367,7 @@ pub(crate) fn usb_phones(sysfs: &Path) -> Vec<UsbPhone> {
             .filter(|p| !p.is_empty())
             .or_else(|| read(dev.join("manufacturer")))
             .map(|n| n.replace('_', " "))
-            .unwrap_or_else(|| "Phone".to_owned());
+            .unwrap_or_else(|| crate::i18n::tr("Phone").to_owned());
         let serial = read(dev.join("serial")).filter(|s| !s.is_empty());
         let host = match (read(dev.join("manufacturer")), read(dev.join("product")), &serial) {
             (Some(maker), Some(product), Some(serial)) => Some(format!("{maker}_{product}_{serial}").replace(' ', "_")),

@@ -212,7 +212,7 @@ fn owner_text(uid: u32) -> String {
             return std::ffi::CStr::from_ptr((*pw).pw_name).to_string_lossy().into_owned();
         }
     }
-    format!("user {uid}")
+    crate::i18n::fill(tr("user {uid}"), &[("uid", &uid)])
 }
 
 /// The lines for `item`, read from the disk now. A folder's Size says

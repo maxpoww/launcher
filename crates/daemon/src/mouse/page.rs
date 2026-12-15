@@ -251,7 +251,7 @@ fn buttons_part(view: &mut ControlView, m: &Facts) {
         view.groups.push(buttons("mouse-learn", vec![choice_of(tr("Press a button"), false, "on")]));
         for b in &m.buttons {
             let now = actions::words(c.button(b.cid).unwrap_or("default"));
-            view.groups.push(row_named(crate::i18n::tr_dyn(&b.name).to_owned(), "mouse-button", vec![choice_of(now, false, cid_key(b.cid))]));
+            view.groups.push(row_named(b.words(), "mouse-button", vec![choice_of(now, false, cid_key(b.cid))]));
         }
         return;
     };
@@ -259,7 +259,7 @@ fn buttons_part(view: &mut ControlView, m: &Facts) {
     let given = c.button(cid).unwrap_or("default");
     let gestures = given == "gestures";
     let o = open();
-    view.groups.push(line_of(fill(tr("{button}: what it does"), &[("button", &crate::i18n::tr_dyn(&b.name))])));
+    view.groups.push(line_of(fill(tr("{button}: what it does"), &[("button", &b.words())])));
     if b.gestures {
         view.groups.push(row(
             "Does",

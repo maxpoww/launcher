@@ -877,8 +877,9 @@ fn help_rows() -> Vec<Comp> {
         ("Ctrl+F", tr("find in the tab's history")),
         ("Ctrl+B f · Ctrl+Shift+Space", tr("take a link, a path, a hash off the screen")),
         ("./* · ./1,3", tr("a command to every tab, to some")),
-        ("Shift+PageUp · wheel", tr("back in the tab's history")),
-        ("Ctrl+click", tr("open a link or a file")),
+        // (Two whose keys hold a word: said in the language too.)
+        (tr("Shift+PageUp · wheel"), tr("back in the tab's history")),
+        (tr("Ctrl+click"), tr("open a link or a file")),
         ("Ctrl+Esc", tr("the keys back from a program")),
     ]
     .into_iter()
@@ -1755,7 +1756,7 @@ fn start_server(cols: u16, rows: u16, first: Option<&str>) -> Result<(), String>
     }
     let tmp = conf.with_extension("tmp");
     let text = format!("{CONF}set -g default-size {cols}x{rows}\n");
-    std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &conf)).map_err(|e| format!("cannot write {}: {e}", conf.display()))?;
+    std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &conf)).map_err(|e| crate::i18n::fill(crate::i18n::tr("cannot write {path}: {error}"), &[("path", &conf.display()), ("error", &e)]))?;
     let start_dir = first.map_or_else(|| std::env::var("HOME").unwrap_or_else(|_| "/".into()), str::to_owned);
     let conf_s = conf.to_string_lossy().into_owned();
     let bin = tmux_bin();
@@ -1808,8 +1809,9 @@ fn start_server(cols: u16, rows: u16, first: Option<&str>) -> Result<(), String>
     }
     match c.stdin(Stdio::null()).status() {
         Ok(s) if s.success() => Ok(()),
-        Ok(s) => Err(format!("tmux exited {s}")),
-        Err(e) => Err(format!("cannot run tmux ({}): {e}", tmux_bin())),
+        // (Said on the box's screen, after "The terminal could not start".)
+        Ok(s) => Err(crate::i18n::fill(crate::i18n::tr("tmux exited {status}"), &[("status", &s)])),
+        Err(e) => Err(crate::i18n::fill(crate::i18n::tr("cannot run tmux ({program}): {error}"), &[("program", &tmux_bin()), ("error", &e)])),
     }
 }
 

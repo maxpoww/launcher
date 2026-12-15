@@ -62,7 +62,8 @@ pub(crate) fn model_name(model: u16) -> &'static str {
         0x2002 | 0x200f | 0x2013 | 0x2019 | 0x201b => "AirPods",
         0x200e | 0x2014 | 0x2024 => "AirPods Pro",
         0x200a | 0x201f => "AirPods Max",
-        _ => "Headphones",
+        // (Not a model's name: said in the shell's language.)
+        _ => crate::i18n::tr("Headphones"),
     }
 }
 

@@ -383,3 +383,30 @@ impl App {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// The pill says a sentence short when it is told by how the sentence
+    /// begins, in the shell's language too (`dictate_say`): each short word
+    /// is the start of its sentence in every language (2026-12-15: "The
+    /// microphone was too loud" was in no catalogue, so outside English the
+    /// pill never said it short).
+    #[test]
+    fn each_short_word_begins_its_sentence_in_every_language() {
+        let pairs = [
+            ("Nothing was heard", "Nothing was heard. Is the microphone muted or off?"),
+            ("The microphone is muted", "The microphone is muted. Unmute it and press again"),
+            ("The microphone was too loud", "The microphone was too loud: turned down. Say it again"),
+            ("Too much noise", "Too much noise to make anything out"),
+        ];
+        for tag in crate::i18n::WHOLE {
+            let table = crate::i18n::catalogue_of(tag);
+            for (short, long) in pairs {
+                let (Some(s), Some(l)) = (table.get(short), table.get(long)) else {
+                    panic!("{tag}: {short:?} or {long:?} has no words");
+                };
+                assert!(l.starts_with(s.as_str()), "{tag}: {l:?} does not begin with {s:?}");
+            }
+        }
+    }
+}

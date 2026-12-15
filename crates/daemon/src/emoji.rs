@@ -570,4 +570,16 @@ mod tests {
         assert!(buscar("happy").contains(&"😀"));
         assert!(!find("fuego").contains(&"🔥"));
     }
+
+    /// The picker's headings reach the translator from the generated table
+    /// (`GROUPS`), no literal the catalogue's test can see: each is said in
+    /// every language (2026-12-15: none was, in any).
+    #[test]
+    fn every_group_heading_is_in_every_language() {
+        for tag in crate::i18n::WHOLE {
+            let table = crate::i18n::catalogue_of(tag);
+            let missing: Vec<&&str> = GROUPS.iter().filter(|g| !table.contains_key(**g)).collect();
+            assert!(missing.is_empty(), "{tag}: no words for {missing:?}");
+        }
+    }
 }

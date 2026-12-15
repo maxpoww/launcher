@@ -609,7 +609,7 @@ pub(crate) fn card_name(vendor: &str, model: &str, driver: &str) -> String {
     let short = short.split_whitespace().collect::<Vec<_>>().join(" ");
     let full = format!("{brand} {short}").trim().to_owned();
     if full.is_empty() {
-        format!("Graphics ({driver})")
+        crate::i18n::fill(crate::i18n::tr("Graphics ({driver})"), &[("driver", &driver)])
     } else {
         full
     }

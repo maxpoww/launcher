@@ -364,9 +364,9 @@ impl App {
     /// out — the four facts the one-line pill has to leave out.
     fn play_row_detail(&self, p: &options_engine::Playing) -> String {
         let state = match p.state {
-            options_engine::PlaybackState::Playing => "playing",
-            options_engine::PlaybackState::Paused => "paused",
-            options_engine::PlaybackState::Stopped => "stopped",
+            options_engine::PlaybackState::Playing => crate::i18n::trc("playing|what the player is doing"),
+            options_engine::PlaybackState::Paused => crate::i18n::trc("paused|what the player is doing"),
+            options_engine::PlaybackState::Stopped => crate::i18n::trc("stopped|what the player is doing"),
         };
         let ctx = self.brain.as_ref();
         let out = p

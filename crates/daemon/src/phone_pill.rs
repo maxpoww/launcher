@@ -942,7 +942,7 @@ impl App {
                 for (n, name) in lenses.iter().enumerate() {
                     // (The lens's name is the phone's own or ours — "Ultra wide",
                     // "Main"…: translated where it is known.)
-                    let l = line(crate::i18n::tr_dyn(name), yes(n == on.lens), Act::Lens(n));
+                    let l = line(&crate::desktop::lens_words(name), yes(n == on.lens), Act::Lens(n));
                     lines.push(if n == 0 { group(l) } else { l });
                 }
                 for (k, picture) in pictures.iter().enumerate() {
@@ -1787,7 +1787,23 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::ago;
+    use super::{ago, debugging_lines, files_lines};
+
+    /// The guides' lines reach the translator from constant tables
+    /// (`guide` → `tr_dyn`), no literal the catalogue's test can see: each
+    /// is said in every language (2026-12-15: the last two lines of "Turn on
+    /// USB debugging" were in none).
+    #[test]
+    fn every_guide_line_is_in_every_language() {
+        let lines: Vec<String> =
+            debugging_lines(false).into_iter().chain(debugging_lines(true)).chain(files_lines()).map(|l| l.label).collect();
+        assert!(lines.len() > 20, "the guides were not read");
+        for tag in crate::i18n::WHOLE {
+            let table = crate::i18n::catalogue_of(tag);
+            let missing: Vec<&String> = lines.iter().filter(|t| !t.is_empty() && !table.contains_key(*t)).collect();
+            assert!(missing.is_empty(), "{tag}: no words for {missing:#?}");
+        }
+    }
 
     #[test]
     fn how_long_ago_is_said_short() {

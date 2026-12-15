@@ -32,6 +32,16 @@ pub(crate) fn label(kind: &str, description: &str, screen: Option<u8>, screens: 
     }
 }
 
+/// [`label`], knowing the node by its name too: Golem's two outputs at once
+/// (`quick::BOTH_NODE`, which Golem's `sound/both.lua` describes as "Both")
+/// are said in the shell's language, not as a device's own words.
+pub(crate) fn label_of(node: &str, kind: &str, description: &str, screen: Option<u8>, screens: &[String], screen_outputs: usize) -> String {
+    if node == crate::quick::BOTH_NODE {
+        return crate::i18n::trc("Both|the two sound outputs playing together").to_owned();
+    }
+    label(kind, description, screen, screens, screen_outputs)
+}
+
 /// A device's own name without what its driver puts in front of it, and
 /// without "- Find My" (AirPods add it to the name they give).
 pub(crate) fn tidy(description: &str) -> String {

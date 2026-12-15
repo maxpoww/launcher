@@ -362,18 +362,36 @@ fn parse_uevent(text: &str) -> Option<(u16, u32, u32, String)> {
     id.map(|(b, v, p)| (b, v, p, name))
 }
 
-/// Words for a control the page lists.
+/// Words for a control the page lists (English: [`Button::words`] says them).
 fn button_name(cid: u16) -> String {
-    match cid {
-        0x52 => "Middle button".into(),
-        0x53 => "Back button".into(),
-        0x56 => "Forward button".into(),
-        0xC3 => "Gesture button".into(),
-        0xC4 => "Wheel mode button".into(),
-        0xD7 => "Gesture button".into(),
-        0xFD => "Thumb wheel button".into(),
-        0x1A0 => "Haptic panel".into(),
-        _ => format!("Button {cid:#06X}"),
+    named_button(cid).map_or_else(|| format!("Button {cid:#06X}"), str::to_owned)
+}
+
+/// The name of a control we know, else none.
+fn named_button(cid: u16) -> Option<&'static str> {
+    Some(match cid {
+        0x52 => "Middle button",
+        0x53 => "Back button",
+        0x56 => "Forward button",
+        0xC3 => "Gesture button",
+        0xC4 => "Wheel mode button",
+        0xD7 => "Gesture button",
+        0xFD => "Thumb wheel button",
+        0x1A0 => "Haptic panel",
+        _ => return None,
+    })
+}
+
+impl Button {
+    /// Its words in the shell's language: its name, or "Button 0x00C3" for a
+    /// control with no name of ours (a tilt or DPI key) — said through a
+    /// template, as the built words could never be found in a catalogue.
+    pub(crate) fn words(&self) -> String {
+        if named_button(self.cid).is_some() {
+            crate::i18n::tr_dyn(&self.name).to_owned()
+        } else {
+            crate::i18n::fill(crate::i18n::tr("Button {id}"), &[("id", &format!("{:#06X}", self.cid))])
+        }
     }
 }
 

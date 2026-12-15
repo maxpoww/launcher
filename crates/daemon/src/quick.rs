@@ -728,7 +728,7 @@ impl App {
             .brain
             .as_ref()
             .map_or(0, |c| c.outputs.iter().filter(|s| s.kind == "screen" && s.plugged).count());
-        crate::sound_names::label(&o.kind, &o.description, o.screen, &screens, screen_outputs)
+        crate::sound_names::label_of(&o.name, &o.kind, &o.description, o.screen, &screens, screen_outputs)
     }
 
     /// Where the sound plays: every output, the one in use ticked; then the
@@ -1023,7 +1023,8 @@ impl App {
             items.push(Item::Empty(tr("Nothing to play sound through").into()));
             return View { strip: vec![crate::gear::btn(Hit::Back, crate::gear::G_BACK)], items, ..View::default() };
         };
-        let name = self.brain.as_ref().and_then(|c| c.default_output()).map(|o| o.description.clone()).unwrap_or_default();
+        // (Said as the output list says it: "This computer's speakers".)
+        let name = self.brain.as_ref().and_then(|c| c.default_output()).map(|o| self.sound_label(o)).unwrap_or_default();
         items.push(Item::Heading { text: name, busy: false });
         items.push(Item::Row {
             hit: quick(QuickHit::EqOn),
