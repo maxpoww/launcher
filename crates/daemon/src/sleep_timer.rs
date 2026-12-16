@@ -40,6 +40,18 @@ use crate::i18n::tr;
 const LONGEST: i64 = 12 * 60;
 /// The user unit that does it.
 const UNIT: &str = "golem-sleep-timer";
+
+/// A deadline passed by more than this when the dock looks at it was slept
+/// through: the countdown is drawn every second, so a run-out is seen within
+/// one. The system's timer counts only AWAKE time (`--on-active` is
+/// monotonic: it stands still while the machine sleeps) and would go off
+/// later with nothing on the screen — so it is stopped too (2026-12-16).
+const SLEPT_THROUGH: i64 = 30;
+
+/// Whether a deadline was slept through, seen at `now` (see [`SLEPT_THROUGH`]).
+fn slept_through(deadline: i64, now: i64) -> bool {
+    now - deadline > SLEPT_THROUGH
+}
 /// How long before the end the notice comes.
 const NOTICE: i64 = 60;
 
@@ -245,6 +257,12 @@ impl App {
             return;
         };
         if at <= now() || !user_systemctl(&["is-active", "--quiet", &format!("{UNIT}.timer")]) {
+            // (Slept through: the system's timer still waits for its awake
+            // time and would turn the machine off unannounced. Stopped.)
+            if slept_through(at, now()) {
+                info!("sleep timer: its deadline passed while the machine slept — the system's timer stopped");
+                user_systemctl(&["stop", &format!("{UNIT}.timer")]);
+            }
             let _ = std::fs::remove_file(state_file());
             return;
         }
@@ -309,6 +327,14 @@ impl App {
             if app.sleep_timer.run != run || app.sleep_timer_left().is_none() {
                 // (Ran out: the machine went and came back; nothing to keep.)
                 if app.sleep_timer.run == run {
+                    // Slept through it (a lid closed, a sleep from the power
+                    // key): the system's timer, which counts only awake time,
+                    // still waits — it would go off later, with no countdown
+                    // and no notice. Stopped with the rest.
+                    if app.sleep_timer.deadline.is_some_and(|at| slept_through(at, now())) {
+                        info!("sleep timer: its deadline passed while the machine slept — the system's timer stopped");
+                        app.desktop_off_loop(|| user_systemctl(&["stop", &format!("{UNIT}.timer")]), |_, _| {});
+                    }
                     app.sleep_timer.deadline = None;
                     let _ = std::fs::remove_file(state_file());
                     app.timer_pill_sync();
@@ -328,6 +354,17 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A run-out seen within the second is the timer's own end; one seen
+    /// long after was slept through, and the system's timer must go too.
+    #[test]
+    fn a_deadline_slept_through_is_told_from_one_that_ran_out() {
+        assert!(!slept_through(1_000, 1_000));
+        assert!(!slept_through(1_000, 1_001), "the tick's own second");
+        assert!(!slept_through(1_000, 1_000 + SLEPT_THROUGH));
+        assert!(slept_through(1_000, 1_000 + SLEPT_THROUGH + 1));
+        assert!(slept_through(1_000, 1_000 + 8 * 3600), "a night with the lid closed");
+    }
 
     #[test]
     fn a_typed_time_reads_as_minutes() {
