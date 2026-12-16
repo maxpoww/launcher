@@ -1476,14 +1476,21 @@ struct Rename {
 
 /// The apps `gio mime <type>` names for a kind of file, as desktop ids
 /// (no `.desktop`): the default first, then the others, each once.
+///
+/// In ANY language (2026-12-16, the ASUS in Spanish): gio says its first line
+/// in the session's — "Aplicación predeterminada para «image/png»:
+/// org.gnome.Loupe.desktop" — and the English-only reading dropped the
+/// default from every "Open with" (and left a folder's list empty). It is
+/// asked in C now (`apps_for`), and read by its SHAPE as well: the one line
+/// that is not indented and ends in a `.desktop` after ": ".
 pub(crate) fn parse_gio_mime(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for line in text.lines() {
         // "Default application for “x/y”: id.desktop", then tab-set lists.
         let id = match line.strip_prefix('\t') {
             Some(id) => id,
-            None => match line.split_once("”: ").or_else(|| line.split_once("': ")) {
-                Some((head, id)) if head.starts_with("Default application") => id,
+            None => match line.rsplit_once(": ") {
+                Some((_, id)) if id.trim().ends_with(".desktop") && !id.trim().contains(' ') => id,
                 _ => continue,
             },
         };
@@ -1510,7 +1517,15 @@ pub(crate) fn apps_for(path: &str) -> Vec<String> {
     if kind.is_empty() {
         return Vec::new();
     }
-    parse_gio_mime(&said("gio", &["mime", kind]))
+    // (In C: gio's words are the session's language otherwise.)
+    let gio = std::process::Command::new("gio")
+        .args(["mime", kind])
+        .env("LC_ALL", "C.UTF-8")
+        .env_remove("LANGUAGE")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    parse_gio_mime(&gio)
 }
 
 /// The owner's own places: the bookmarks GTK's file dialogs keep
@@ -9507,6 +9522,14 @@ mod tests {
         let said = "Default application for “image/png”: org.gnome.Loupe.desktop\nRegistered applications:\n\torg.gnome.Loupe.desktop\n\tseam.desktop\nRecommended applications:\n\tseam.desktop\n";
         assert_eq!(parse_gio_mime(said), ["org.gnome.Loupe", "seam"]);
         assert!(parse_gio_mime("No default applications for “x/y”\n").is_empty());
+        // As gio says it in Spanish (the ASUS, 2026-12-16), and in plain C.
+        let es = "Aplicación predeterminada para «inode/directory»: golem-files.desktop\nNo hay aplicaciones registradas\nNo hay aplicaciones recomendadas\n";
+        assert_eq!(parse_gio_mime(es), ["golem-files"]);
+        let es_png = "Aplicación predeterminada para «image/png»: org.gnome.Loupe.desktop\nAplicaciones registradas:\n\torg.gnome.Loupe.desktop\n\tseam.desktop\n";
+        assert_eq!(parse_gio_mime(es_png), ["org.gnome.Loupe", "seam"]);
+        assert_eq!(parse_gio_mime("Default application for 'image/png': org.gnome.Loupe.desktop\n"), ["org.gnome.Loupe"]);
+        // (A header line is never an app.)
+        assert!(parse_gio_mime("Registered applications:\nRecommended applications:\n").is_empty());
         let text = "file:///home/max/Pictures/Wallpapers\nsftp://host/x Remote\nfile:///home/max/My%20Work Work\n";
         assert_eq!(
             parse_marks(text),
