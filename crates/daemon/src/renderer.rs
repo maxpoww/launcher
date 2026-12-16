@@ -1539,12 +1539,13 @@ impl Renderer {
         if scale > 0.0 && scale != self.scale {
             self.scale = scale;
             // Cached labels were shaped at the OLD physical size (metrics x
-            // scale), and their key has no scale in it. Kept, they draw at the
-            // wrong size and off-centre. On the MacBook (1.0) the renderer came
-            // up at the 2x fallback before the compositor's scale arrived, and
-            // the top bar's icon glyphs stayed at 2x, spilling out of their
-            // pills while the uncached clock was right (Max, 2026-09-30: "the
-            // macbook options are oversized").
+            // scale). Their keys carry the scale now (2026-12-16), so none is
+            // served at the new one; they are only dropped, as nothing asks
+            // for them again. (Before the keys had it, kept ones drew at the
+            // wrong size: on the MacBook (1.0) the renderer came up at the 2x
+            // fallback before the compositor's scale arrived and the bar's
+            // icon glyphs stayed at 2x — Max, 2026-09-30: "the macbook options
+            // are oversized".)
             self.label_cache.clear();
         self.label_fit.clear();
             self.volatile.clear();
@@ -1878,7 +1879,7 @@ impl Renderer {
         let mut swash = swash.borrow_mut();
         for (label, _) in &all_labels {
             if label.cache {
-                let key = label_key(label);
+                let key = label_key(label, scale);
                 let want_w = label.max_w * scale;
                 let right = self.label_cache.contains_key(&key)
                     && self.label_fit.get(&key).is_some_and(|&(w, fits, line_w)| {
@@ -1899,7 +1900,7 @@ impl Renderer {
                 }
                 shaped.push((false, key));
             } else {
-                let key = volatile_key(label);
+                let key = volatile_key(label, scale);
                 let want_w = label.max_w * scale;
                 match self.volatile.get_mut(&key) {
                     Some(v) if v.max_w == want_w || (v.fits && want_w >= v.line_w) => {
@@ -2723,7 +2724,16 @@ impl Renderer {
             &self.blit_layout,
             &self.blit_sampler,
         ));
+        // The picture's labels are shaped in caches of its own, dropped after:
+        // the surface's own are neither crowded with buffers of another scale
+        // nor trimmed for a frame they are not in.
+        let shaped = (
+            std::mem::take(&mut self.label_cache),
+            std::mem::take(&mut self.label_fit),
+            std::mem::take(&mut self.volatile),
+        );
         let drawn = self.render(scene, text_color, None, squircle, 0, None, &mut || {});
+        (self.label_cache, self.label_fit, self.volatile) = shaped;
         (self.config.width, self.config.height, self.scale, self.track_damage, self.present_damage) = saved;
         self.damage_check = check;
         self.damage_prev = None;
@@ -3123,27 +3133,37 @@ fn resolve_family(family: Option<&str>) -> (Family<'_>, Weight) {
 }
 
 /// Cache key for a volatile label: everything its shaping depends on but the
-/// width bound (see [`VolatileLabel`]).
-fn volatile_key(label: &crate::content::Label) -> String {
+/// width bound (see [`VolatileLabel`]) — the SCALE included: a buffer is
+/// shaped at `font_px × scale` physical px, and one shaped at another scale
+/// is another size. Without it the lock screen's picture of the Wi-Fi pill
+/// (`Renderer::capture` at 3×, `stats.rs`) left its symbol in the bar's cache
+/// under the bar's own key, and the gear box drew its Wi-Fi symbol three
+/// times its size after every unlock (the MacBook, 2026-12-16).
+fn volatile_key(label: &crate::content::Label, scale: f32) -> String {
     format!(
-        "{}\u{1}{}\u{1}{}\u{1}{}",
+        "{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}",
         label.text,
         label.font_px.to_bits(),
         label.line_px.to_bits(),
-        label.family.unwrap_or("")
+        label.family.unwrap_or(""),
+        scale.to_bits()
     )
 }
 
 /// Cache key for a shaped label. Includes the FAMILY as well as the text and
 /// size: the same string shaped sans vs Nerd vs bold is three different
 /// buffers, and keying on text alone silently served whichever was shaped
-/// first (bold hover made that visible).
-fn label_key(label: &crate::content::Label) -> String {
+/// first (bold hover made that visible). And the line and the SCALE, as
+/// [`volatile_key`] does, for the same reason: a size shaped for one is not
+/// the size of another.
+fn label_key(label: &crate::content::Label, scale: f32) -> String {
     format!(
-        "{}\u{1}{}\u{1}{}",
+        "{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}",
         label.text,
-        label.font_px,
-        label.family.unwrap_or("")
+        label.font_px.to_bits(),
+        label.line_px.to_bits(),
+        label.family.unwrap_or(""),
+        scale.to_bits()
     )
 }
 
@@ -4007,6 +4027,51 @@ mod emoji_words {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod label_keys {
+    use super::{label_key, volatile_key};
+    use crate::content::Label;
+
+    fn wifi(font_px: f32) -> Label {
+        Label {
+            text: "\u{f0922}".to_owned(),
+            pos: (40.0, 2.0),
+            max_w: font_px * 2.0,
+            font_px,
+            line_px: font_px * 1.2,
+            centered: true,
+            dim: false,
+            cache: false,
+            family: Some(crate::options::NERD),
+            color: None,
+            clip: None,
+        }
+    }
+
+    /// The gear box's Wi-Fi symbol and the lock screen's picture of it: the
+    /// same label, shaped at the bar's scale and at the picture's (3×). One
+    /// key for both drew the box's symbol at 3× after an unlock (2026-12-16).
+    #[test]
+    fn a_label_shaped_at_another_scale_is_another_buffer() {
+        let l = wifi(23.75);
+        assert_ne!(volatile_key(&l, 1.0), volatile_key(&l, 3.0));
+        assert_ne!(label_key(&l, 1.0), label_key(&l, 3.0));
+        assert_eq!(volatile_key(&l, 1.0), volatile_key(&wifi(23.75), 1.0));
+        assert_eq!(label_key(&l, 1.25), label_key(&wifi(23.75), 1.25));
+    }
+
+    /// The line is part of the shaping (its height places the glyphs), so it is
+    /// part of the key: a label cached at one line height is not another's.
+    #[test]
+    fn a_label_with_another_line_is_another_buffer() {
+        let l = wifi(19.0);
+        let mut taller = wifi(19.0);
+        taller.line_px = 30.0;
+        assert_ne!(label_key(&l, 1.0), label_key(&taller, 1.0));
+        assert_ne!(volatile_key(&l, 1.0), volatile_key(&taller, 1.0));
     }
 }
 
