@@ -266,6 +266,10 @@
           # launching environment, and point the dictionary panel at the
           # declaratively-built data (a user's own env override still wins).
           postInstall = ''
+            # Whose words the apps' names table holds, and where each came
+            # from: with the program that carries the table.
+            install -Dm644 ${./crates/daemon/assets/pkg-names.NOTICE.md} $out/share/doc/waverunner/pkg-names.NOTICE.md
+            install -Dm644 ${./crates/daemon/assets/pkg-names.sources.tsv} $out/share/doc/waverunner/pkg-names.sources.tsv
             wrapProgram $out/bin/waverunner \
               --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath (runtimeLibs pkgs)} \
               --suffix LD_LIBRARY_PATH : /run/opengl-driver/lib \

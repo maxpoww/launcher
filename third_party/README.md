@@ -1,5 +1,22 @@
 # third_party
 
+## Vendored data (not code): whose it is
+
+Three tables are read by the dock from its own binary, so that it fetches
+nothing: they are other people's data, kept under `crates/daemon/assets/`.
+
+- **`pkg-names.tsv`** — each app's own name and search keywords in the shell's
+  languages, written by the apps' authors and translators, gathered from
+  Flathub's AppStream catalogue and Debian's DEP-11. Whose words they are and
+  under which terms: **`crates/daemon/assets/pkg-names.NOTICE.md`**; where each
+  app's came from: `pkg-names.sources.tsv`. Both are installed with the dock
+  (`share/doc/waverunner/`). Made by `tools/pkg-names/`.
+- **`pkg-popularity.tsv`** — how widely a package is used: counts from Debian's
+  popularity contest and Arch Linux's pkgstats (numbers, no text). Made by
+  `tools/pkg-popularity/`.
+- **The emoji tables** (`emoji_table.rs`, `emoji_words.rs`) — github/gemoji
+  (MIT) and Unicode CLDR. Made by `tools/gen-emoji/`.
+
 ## wgpu-hal (24.0.4, patched)
 
 A copy of the `wgpu-hal` crate with one addition: a present can say which part

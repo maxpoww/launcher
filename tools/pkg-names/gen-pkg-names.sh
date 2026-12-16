@@ -14,6 +14,11 @@
 # Vendored (as the popularity table is): fetched once here, read by the dock
 # from its binary — the dock itself goes on no network.
 #
+# The words are their authors' and translators', not the dock's:
+# crates/daemon/assets/pkg-names.NOTICE.md says under which terms, and this
+# script writes pkg-names.sources.tsv beside the table (where each app's came
+# from). A regeneration that changes the counts: put the new ones in the notice.
+#
 #   tools/pkg-names/gen-pkg-names.sh [index.tsv]
 #     index: a waverunner nixpkgs index WITH desktop stems (the flake's
 #     package-index, or Golem's; default: $WAVERUNNER_PKG_INDEX, else the
