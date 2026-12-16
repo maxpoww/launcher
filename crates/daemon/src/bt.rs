@@ -296,10 +296,16 @@ impl Known {
     }
 }
 
+/// The pairing agent BlueZ calls. It keeps NO connection of its own: the
+/// connection's object server keeps the agent, so a connection kept by the
+/// agent could never close. Every session that ended left its connection open
+/// that way — on a computer with no Bluetooth (no bluetoothd: each question
+/// about it ends the session) one more connection to the system bus each time,
+/// until the dock ran out of files (the ASUS, 2026-12-16: 150 in an hour).
+/// zbus hands each call the connection it came on (`#[zbus(connection)]`).
 struct Agent {
     events: Sender<BtEvent>,
     known: Arc<Known>,
-    conn: Connection,
 }
 
 fn rejected(why: &str) -> zbus::fdo::Error {
@@ -328,9 +334,9 @@ impl Agent {
 
     /// A pairing the owner accepted: trusted once BlueZ has it paired, so it
     /// reconnects by itself, as one paired from here does.
-    fn trust_when_paired(&self, device: String) {
+    fn trust_when_paired(&self, conn: &Connection, device: String) {
         self.known.paired_now(&device);
-        let conn = self.conn.clone();
+        let conn = conn.clone();
         tokio::spawn(async move {
             for _ in 0..30 {
                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -382,10 +388,11 @@ impl Agent {
         &self,
         device: ObjectPath<'_>,
         passkey: u32,
+        #[zbus(connection)] conn: &Connection,
     ) -> zbus::fdo::Result<()> {
         self.ask(&device, format!("{passkey:06}"), Ask::Code).await?;
         if !self.known.is_ours(device.as_str()) {
-            self.trust_when_paired(device.to_string());
+            self.trust_when_paired(conn, device.to_string());
         }
         Ok(())
     }
@@ -393,9 +400,13 @@ impl Agent {
     /// ANOTHER device starts a pairing that needs no number (BlueZ's
     /// "just works"): the owner is asked, wherever they are (the page comes
     /// up with the question).
-    async fn request_authorization(&self, device: ObjectPath<'_>) -> zbus::fdo::Result<()> {
+    async fn request_authorization(
+        &self,
+        device: ObjectPath<'_>,
+        #[zbus(connection)] conn: &Connection,
+    ) -> zbus::fdo::Result<()> {
         self.ask(&device, String::new(), Ask::Pair).await?;
-        self.trust_when_paired(device.to_string());
+        self.trust_when_paired(conn, device.to_string());
         Ok(())
     }
 
@@ -422,7 +433,17 @@ async fn session(
     commands: &mut mpsc::UnboundedReceiver<BtCommand>,
     watch: &mut bool,
 ) -> zbus::Result<()> {
-    let conn = Connection::system().await?;
+    session_on(Connection::system().await?, events, commands, watch).await
+}
+
+/// One session on `conn` (the system bus; a private one in the tests). The
+/// connection is the session's own: when the session ends, it closes.
+async fn session_on(
+    conn: Connection,
+    events: &Sender<BtEvent>,
+    commands: &mut mpsc::UnboundedReceiver<BtCommand>,
+    watch: &mut bool,
+) -> zbus::Result<()> {
     // bluetoothd going away or coming back ends this session: the next one
     // registers the agent with the new bluetoothd (it had none until the dock
     // restarted — R4).
@@ -437,7 +458,6 @@ async fn session(
             Agent {
                 events: events.clone(),
                 known: known.clone(),
-                conn: conn.clone(),
             },
         )
         .await?;
@@ -1034,5 +1054,88 @@ mod tests {
         // A device PipeWire has no card for has no sound side at all.
         let none = parse_audio("00:00:00:00:00:00", &dump);
         assert!(!none.can_switch() && !none.has_sink() && none.codec.is_empty());
+    }
+
+    // ---- a private bus (`dbus-daemon` on PATH, else skipped), as charge_limit's tests.
+
+    struct Bus {
+        child: std::process::Child,
+        address: String,
+    }
+
+    impl Bus {
+        fn up() -> Option<Bus> {
+            use std::io::{BufRead, BufReader};
+            let config = std::env::temp_dir().join(format!("bt-bus-{}.conf", std::process::id()));
+            std::fs::write(
+                &config,
+                "<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><policy context=\"default\">\
+                 <allow send_destination=\"*\" eavesdrop=\"true\"/><allow eavesdrop=\"true\"/><allow own=\"*\"/>\
+                 </policy></busconfig>",
+            )
+            .ok()?;
+            let mut child = Command::new("dbus-daemon")
+                .arg(format!("--config-file={}", config.display()))
+                .args(["--nofork", "--nopidfile", "--print-address"])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .ok()?;
+            let mut address = String::new();
+            BufReader::new(child.stdout.take()?).read_line(&mut address).ok()?;
+            Some(Bus { child, address: address.trim().to_owned() })
+        }
+    }
+
+    impl Drop for Bus {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
+    /// A computer with no Bluetooth: no bluetoothd, so each question about it
+    /// ends the session and the worker starts another. Each one that ends must
+    /// close its connection — the agent on it kept it open: one connection to
+    /// the system bus more per question, until the dock ran out of files (the
+    /// ASUS, 2026-12-16: 150 in an hour).
+    #[test]
+    fn a_session_that_ends_closes_its_connection() {
+        let Some(bus) = Bus::up() else {
+            eprintln!("no dbus-daemon on PATH: skipped");
+            return;
+        };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let connect = || async {
+                zbus::connection::Builder::address(bus.address.as_str())
+                    .unwrap()
+                    .build()
+                    .await
+                    .unwrap()
+            };
+            let watcher = connect().await;
+            let dbus = zbus::fdo::DBusProxy::new(&watcher).await.unwrap();
+            let before = dbus.list_names().await.unwrap().len();
+            let (events, _seen) = calloop::channel::channel::<BtEvent>();
+            let (tx, mut commands) = mpsc::unbounded_channel();
+            for _ in 0..3 {
+                // The page asks, and no BlueZ answers.
+                tx.send(BtCommand::Watch(true)).unwrap();
+                let mut watch = false;
+                let ended = session_on(connect().await, &events, &mut commands, &mut watch).await;
+                assert!(ended.is_err(), "no BlueZ on this bus: the session ends");
+            }
+            // (The bus lets a connection go once its socket is closed.)
+            let mut after = 0;
+            for _ in 0..40 {
+                after = dbus.list_names().await.unwrap().len();
+                if after == before {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            assert_eq!(after, before, "every session that ended closed its connection");
+        });
     }
 }
