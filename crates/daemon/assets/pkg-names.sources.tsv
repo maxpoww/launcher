@@ -1,0 +1,1271 @@
+golem-pkg-names-sources-v1	2026-12-16	apps:1270	flathub:761	debian-dep11:509	desktop-file-only:265
+abiword	debian-dep11	abiword.desktop	abiword	desktop-file	
+accerciser	debian-dep11	org.gtk.accerciser	accerciser	metainfo	BSD-3-Clause
+actiona	debian-dep11	tools.actiona.actiona	actiona	metainfo	GPL-3.0-or-later
+actual-client	flathub	com.actualbudget.actual		metainfo	MIT
+adriconf	flathub	org.freedesktop.adriconf		metainfo	LGPL-3.0+ AND GPL-3.0+
+adwsteamgtk	flathub	io.github.Foldex.AdwSteamGtk		metainfo	GPL-3.0-or-later
+aegisub	flathub	org.aegisub.Aegisub		metainfo	BSD-3-Clause AND MIT AND MPL-1.1
+aerion	flathub	io.github.hkdb.Aerion		metainfo	Apache-2.0
+agenda	flathub	com.github.dahenson.agenda		metainfo	GPL-3.0+
+airshipper	flathub	net.veloren.airshipper		metainfo	GPL-3.0-or-later
+aisleriot	debian-dep11	sol.desktop	aisleriot	metainfo	GPL-3.0+
+akira-unstable	debian-dep11	com.github.akiraux.akira	akira	metainfo	GPL-3.0+
+alacarte	debian-dep11	org.gnome.alacarte	alacarte	metainfo	LGPL-2.0-or-later
+alacritty	debian-dep11	org.alacritty.Alacritty	alacritty	metainfo	Apache-2.0
+alacritty-graphics	debian-dep11	org.alacritty.Alacritty	alacritty	metainfo	Apache-2.0
+alarm-clock-applet	debian-dep11	alarm-clock-applet.desktop	alarm-clock-applet	desktop-file	
+almanah	debian-dep11	org.gnome.Almanah	almanah	metainfo	GPL-3.0+
+alpaca	flathub	com.jeffser.Alpaca		metainfo	GPL-3.0-or-later
+amarok	flathub	org.kde.amarok		metainfo	GPL-2.0+
+amberol	flathub	io.bassi.Amberol		metainfo	GPL-3.0-or-later
+anarchism	debian-dep11	anarchism.desktop	anarchism	desktop-file	
+android-file-transfer	debian-dep11	android-file-transfer	android-file-transfer	metainfo	LGPL-2.0+
+antimicrox	flathub	io.github.antimicrox.antimicrox		metainfo	GPL-3.0-or-later
+antimony	debian-dep11	antimony.desktop	antimony	desktop-file	
+apostrophe	flathub	org.gnome.gitlab.somas.Apostrophe		metainfo	GPL-3.0+
+app-icon-preview	flathub	org.gnome.design.AppIconPreview		metainfo	GPL-3.0-or-later
+appeditor	flathub	com.github.donadigo.appeditor		metainfo	GPL-3.0+
+apx-gui	flathub	org.vanillaos.ApxGUI		metainfo	GPL-3.0-or-later
+arduino	debian-dep11	arduino.desktop	arduino	desktop-file	
+ares	debian-dep11	ares.desktop	ares	desktop-file	
+ario	debian-dep11	ario.desktop	ario	desktop-file	
+artisan	flathub	org.artisan_scope.artisan		metainfo	AGPL-3.0-or-later
+ascii-draw	flathub	io.github.nokse22.asciidraw		metainfo	GPL-3.0-or-later
+asciijump	debian-dep11	asciijump.desktop	asciijump	desktop-file	
+ashpd-demo	flathub	com.belmoussaoui.ashpd.demo		metainfo	MIT
+asunder	debian-dep11	asunder.desktop	asunder	desktop-file	
+atanks	debian-dep11	atanks.desktop	atanks	desktop-file	
+atomix	debian-dep11	atomix.desktop	atomix	desktop-file	
+atril	debian-dep11	atril.desktop	atril	desktop-file	
+audacious	debian-dep11	audacious.desktop	audacious	metainfo	BSD-2-Clause
+audacity	debian-dep11	org.audacityteam.Audacity	audacity	metainfo	GPL-3.0-only
+audio-sharing	flathub	de.haeckerfelix.AudioSharing		metainfo	GPL-3.0-or-later
+augustus	flathub	com.github.keriew.augustus		metainfo	AGPL-3.0
+aurea	flathub	io.github.cleomenezesjr.aurea		metainfo	GPL-3.0-or-later
+ausweisapp	debian-dep11	com.governikus.ausweisapp2	ausweisapp	metainfo	EUPL-1.2
+authenticator	flathub	com.belmoussaoui.Authenticator		metainfo	GPL-3.0-or-later
+auto-multiple-choice	debian-dep11	net.auto_multiple_choice.amc.desktop	auto-multiple-choice	metainfo	GPL-2.0-or-later
+autokey	debian-dep11	autokey-gtk.desktop	autokey-gtk	desktop-file	
+avidemux	flathub	org.avidemux.Avidemux		metainfo	GPL-2.0+
+avogadro2	flathub	org.openchemistry.Avogadro2		metainfo	BSD-3-Clause AND GPL-2.0-only
+azahar	flathub	org.azahar_emu.Azahar		metainfo	GPL-3.0-or-later
+backintime	debian-dep11	io.github.bit_team.back_in_time.gui	backintime-qt	metainfo	GPL-2.0-or-later
+bada-bib	flathub	com.github.rogercrocker.badabib		metainfo	GPL-3.0-or-later
+balsa	debian-dep11	org.desktop.Balsa.desktop	balsa	metainfo	
+bambootracker	debian-dep11	bambootracker.desktop	bambootracker	desktop-file	
+bambootracker-qt6	debian-dep11	bambootracker.desktop	bambootracker	desktop-file	
+baobab	flathub	org.gnome.baobab		metainfo	GPL-2.0+
+barrage	debian-dep11	barrage.desktop	barrage	desktop-file	
+bazaar	flathub	io.github.kolunmi.Bazaar		metainfo	GPL-3.0-or-later
+bella	flathub	io.github.josephmawa.Bella		metainfo	GPL-3.0-or-later
+beneath-a-steel-sky	debian-dep11	beneath-a-steel-sky.desktop	beneath-a-steel-sky	desktop-file	
+bespokesynth	debian-dep11	com.bespokesynth.BespokeSynth	bespokesynth	metainfo	GPL-3.0+
+bibletime	flathub	info.bibletime.BibleTime		metainfo	GPL-2.0+
+biblioteca	flathub	app.drey.Biblioteca		metainfo	GPL-3.0
+binary	flathub	io.github.fizzyizzy05.binary		metainfo	GPL-3.0-or-later
+bino3d	flathub	org.bino3d.bino		metainfo	GPL-3.0-or-later
+biplanes-revival	flathub	org.regular_dev.biplanes_revival		metainfo	GPL-3.0-only
+birdfont	debian-dep11	birdfont.desktop	birdfont	desktop-file	
+birdtray	flathub	com.ulduzsoft.Birdtray		metainfo	GPL-3.0+
+bitsnpicas	debian-dep11	bitsnpicas.desktop	bitsnpicas	desktop-file	
+blackbox-terminal	debian-dep11	com.raggesilver.BlackBox	blackbox-terminal	metainfo	GPL-3.0-or-later
+blanket	flathub	com.rafaelmardojai.Blanket		metainfo	GPL-3.0-or-later
+bleachbit	flathub	org.bleachbit.BleachBit		metainfo	GPL-3.0
+blender	debian-dep11	blender.desktop	blender	desktop-file	
+blobby	debian-dep11	blobby	blobby	metainfo	GPL-2.0
+blobwars	debian-dep11	blobwars.desktop	blobwars	desktop-file	
+blockattack	debian-dep11	net.blockattack.game	blockattack	metainfo	GPL-2.0+
+bluefish	debian-dep11	bluefish.desktop	bluefish	metainfo	GPL-2.0-or-later
+bluejay	flathub	io.github.ebonjaeger.bluejay		metainfo	MPL-2.0
+boatswain	flathub	com.feaneron.Boatswain		metainfo	GPL-3.0-or-later
+bobby	flathub	studio.planetpeanut.Bobby		metainfo	GPL-3.0-or-later
+bookup	flathub	org.gnome.gitlab.ilhooq.Bookup		metainfo	GPL-3.0-or-later
+bookworm	debian-dep11	com.github.babluboy.bookworm	bookworm	metainfo	GPL-3.0+
+boxbuddy	flathub	io.github.dvlv.boxbuddyrs		metainfo	MIT
+brasero	debian-dep11	org.gnome.Brasero	brasero	metainfo	GPL-2.0-or-later
+brave	flathub	com.brave.Browser		metainfo	MPL-2.0
+btrfs-assistant	debian-dep11	btrfs-assistant.desktop	btrfs-assistant	metainfo	GPL-3.0-or-later
+buffer	flathub	org.gnome.gitlab.cheywood.Buffer		metainfo	GPL-3.0-or-later
+bugdom	flathub	io.jor.bugdom		metainfo	CC-BY-NC-SA-4.0
+bustle	flathub	org.freedesktop.Bustle		metainfo	LGPL-2.1-or-later
+butt	debian-dep11	butt.desktop	butt	desktop-file	
+butterfly	flathub	dev.linwood.butterfly		metainfo	AGPL-3.0-only
+caffeine-ng	debian-dep11	caffeine.desktop	caffeine	desktop-file	
+calf	debian-dep11	calf.desktop	calf-plugins	desktop-file	
+calligraphy	flathub	dev.geopjr.Calligraphy		metainfo	GPL-3.0-or-later
+calligraplan	debian-dep11	org.kde.calligraplan.desktop	calligraplan	metainfo	GPL-2.0+
+calls	flathub	org.gnome.Calls		metainfo	GPL-3.0-or-later
+cambalache	flathub	ar.xjuan.Cambalache		metainfo	LGPL-2.1
+caneda	debian-dep11	caneda.desktop	caneda	desktop-file	
+cantata	flathub	dog.unix.cantata.Cantata		metainfo	GPL-3.0-or-later
+carburetor	flathub	io.frama.tractor.carburetor		metainfo	GPL-3.0-or-later
+cardpeek	debian-dep11	cardpeek.desktop	cardpeek	metainfo	GPL-3.0+
+cartero	flathub	es.danirod.Cartero		metainfo	GPL-3.0-or-later
+cassette	flathub	space.rirusha.Cassette		metainfo	GPL-3.0-or-later
+cataclysm-dda	flathub	org.cataclysmdda.CataclysmDDA		metainfo	CC-BY-SA-3.0
+cataclysm-dda-git	flathub	org.cataclysmdda.CataclysmDDA		metainfo	CC-BY-SA-3.0
+catfish	debian-dep11	org.xfce.Catfish	catfish	metainfo	GPL-2.0+
+cavasik	flathub	io.github.TheWisker.Cavasik		metainfo	GPL-3.0-or-later
+cdogs-sdl	flathub	io.github.cxong.cdogs-sdl		metainfo	GPL-2.0+
+celluloid	flathub	io.github.celluloid_player.Celluloid		metainfo	GPL-3.0+
+cemu	flathub	info.cemu.Cemu		metainfo	MPL-2.0
+censor	flathub	page.codeberg.censor.Censor		metainfo	AGPL-3.0-only
+chance	flathub	dev.zelikos.rollit		metainfo	GPL-3.0-or-later
+chatterino2	flathub	com.chatterino.chatterino.desktop		metainfo	MIT
+chatterino7	flathub	com.chatterino.chatterino.desktop		metainfo	MIT
+cheese	debian-dep11	org.gnome.Cheese.desktop	cheese	metainfo	GPL-2.0+
+chess-clock	flathub	eu.fortysixandtwo.chessclock		metainfo	GPL-3.0-or-later
+chewing-editor	debian-dep11	chewing-editor.desktop	chewing-editor	desktop-file	
+chiaki	debian-dep11	re.chiaki.Chiaki	chiaki	metainfo	AGPL-3.0-only
+chromium-bsu	debian-dep11	chromium-bsu.desktop	chromium-bsu	desktop-file	
+ciano	flathub	com.github.robertsanseries.ciano		metainfo	GPL-3.0+
+cine	flathub	io.github.diegopvlk.Cine		metainfo	GPL-3.0-or-later
+citations	flathub	org.gnome.World.Citations		metainfo	GPL-3.0-or-later
+clairvoyant	flathub	com.cassidyjames.clairvoyant		metainfo	GPL-3.0-or-later
+clamtk	debian-dep11	clamtk.desktop	clamtk	desktop-file	
+clapgrep	flathub	de.leopoldluley.Clapgrep		metainfo	GPL-3.0-or-later
+clapper	flathub	com.github.rafostar.Clapper		metainfo	GPL-3.0-or-later
+clementine	flathub	org.clementine_player.Clementine		metainfo	GPL-3.0-or-later
+cmakeWithGui	debian-dep11	com.kitware.cmake_gui	cmake-qt-gui	metainfo	BSD-3-Clause
+cmst	debian-dep11	cmst.desktop	cmst	metainfo	MIT
+cobang	flathub	vn.hoabinh.quan.CoBang		metainfo	GPL-3.0-or-later
+codeblocks	debian-dep11	codeblocks.desktop	codeblocks-common	metainfo	GPL-3.0+
+codeblocksFull	debian-dep11	codeblocks.desktop	codeblocks-common	metainfo	GPL-3.0+
+collabora-desktop	flathub	com.collaboraoffice.Office		metainfo	MPL-2.0
+collector	flathub	it.mijorus.collector		metainfo	GPL-3.0-or-later
+collision	flathub	dev.geopjr.Collision		metainfo	BSD-2-Clause
+colobot	debian-dep11	colobot.desktop	colobot	desktop-file	
+comaps	flathub	app.comaps.comaps		metainfo	Apache-2.0
+commit	flathub	re.sonny.Commit		metainfo	GPL-3.0-or-later
+concessio	flathub	io.github.ronniedroid.concessio		metainfo	GPL-3.0-or-later
+confy	flathub	net.kirgroup.confy		metainfo	GPL-3.0-or-later
+conjure	flathub	io.github.nate_xyz.Conjure.desktop		metainfo	GPL-3.0-or-later
+constrict	flathub	io.github.wartybix.Constrict		metainfo	GPL-3.0-or-later
+contour	flathub	org.contourterminal.Contour		metainfo	Apache-2.0
+contrast	flathub	org.gnome.design.Contrast		metainfo	GPL-3.0-or-later
+converseen	flathub	net.fasterland.converseen		metainfo	GPL-3.0
+cool-retro-term	debian-dep11	cool-retro-term.desktop	cool-retro-term	desktop-file	
+coppwr	flathub	io.github.dimtpap.coppwr		metainfo	GPL-3.0-only
+copyq	flathub	com.github.hluk.copyq.desktop		metainfo	GPL-3.0+
+corectrl	debian-dep11	org.corectrl.CoreCtrl	corectrl	metainfo	GPL-3.0-or-later
+corsix-th	flathub	com.corsixth.corsixth		metainfo	BSD-3-Clause AND MIT
+cosmic-ext-calculator	flathub	dev.edfloreshz.Calculator		metainfo	GPL-3.0-only
+cosmic-ext-tweaks	flathub	dev.edfloreshz.CosmicTweaks		metainfo	GPL-3.0-only
+coulomb	flathub	io.github.hamza_algohary.Coulomb		metainfo	GPL-3.0-or-later
+coulr	flathub	com.github.huluti.Coulr		metainfo	MIT
+cozy	flathub	com.github.geigi.cozy		metainfo	GPL-3.0+
+cpu-x	flathub	io.github.thetumultuousunicornofdarkness.cpu-x		metainfo	GPL-3.0+
+cpupower-gui	debian-dep11	org.rnd2.cpupower_gui.desktop	cpupower-gui	metainfo	GPL-3.0-or-later
+crosspipe	flathub	io.github.dp0sk.Crosspipe		metainfo	GPL-3.0-only
+crow-translate	flathub	org.kde.CrowTranslate		metainfo	GPL-3.0-or-later
+cryptomator	flathub	org.cryptomator.Cryptomator		metainfo	GPL-3.0-or-later
+csound-qt	debian-dep11	csoundqt.desktop	csoundqt	desktop-file	
+cubicsdr	debian-dep11	cubicsdr.desktop	cubicsdr	desktop-file	
+cubiomes-viewer	flathub	com.github.cubitect.cubiomes-viewer		metainfo	GPL-3.0
+curtail	flathub	com.github.huluti.Curtail		metainfo	GPL-3.0-or-later
+cutecom	debian-dep11	cutecom.desktop	cutecom	desktop-file	
+cutemaze	debian-dep11	cutemaze.desktop	cutemaze	metainfo	GPL-3.0+
+cutter	flathub	re.rizin.cutter		metainfo	GPL-3.0
+cuyo	debian-dep11	cuyo.desktop	cuyo	desktop-file	
+czkawka	flathub	com.github.qarmin.czkawka		metainfo	MIT
+d-spy	flathub	org.gnome.dspy		metainfo	GPL-3.0-or-later
+daikhan	flathub	io.gitlab.daikhan.stable		metainfo	AGPL-3.0-or-later
+darkradiant	debian-dep11	darkradiant.desktop	darkradiant	desktop-file	
+dasher	debian-dep11	dasher.desktop	dasher	desktop-file	
+dconf-editor	flathub	ca.desrt.dconf-editor		metainfo	GPL-3.0+
+ddcui	debian-dep11	com.ddcutil.ddcui	ddcui	metainfo	CC0-1.0
+ddd	debian-dep11	ddd.desktop	ddd	desktop-file	
+ddnet	debian-dep11	ddnet.desktop	ddnet	desktop-file	
+ddrescueview	debian-dep11	ddrescueview.desktop	ddrescueview	desktop-file	
+decibels	flathub	org.gnome.Decibels		metainfo	GPL-3.0
+deja-dup	flathub	org.gnome.DejaDup		metainfo	GPL-3.0-or-later
+delfin	flathub	cafe.avery.Delfin		metainfo	GPL-3.0
+delineate	flathub	io.github.seadve.Delineate		metainfo	GPL-3.0-or-later
+deluge	debian-dep11	deluge.desktop	deluge-gtk	desktop-file	
+denemo	flathub	org.denemo.Denemo		metainfo	GPL-3.0+
+design	flathub	io.github.dubstar_04.design		metainfo	GPL-3.0-or-later
+deskflow	flathub	org.deskflow.deskflow		metainfo	GPL-2.0-only
+desmume	flathub	org.desmume.DeSmuME		metainfo	GPL-2.0-or-later
+detect-it-easy	flathub	io.github.horsicq.detect-it-easy		metainfo	MIT
+devhelp	debian-dep11	org.gnome.Devhelp.desktop	devhelp	metainfo	GPL-3.0-or-later
+devtoolbox	flathub	me.iepure.devtoolbox		metainfo	GPL-3.0-or-later
+dia	debian-dep11	org.gnome.Dia	dia	metainfo	GPL-3.0+
+dialect	flathub	app.drey.Dialect		metainfo	GPL-3.0-or-later
+diebahn	flathub	de.schmidhuberj.DieBahn		metainfo	GPL-3.0-or-later
+diffpdf	debian-dep11	diffpdf.desktop	diffpdf	desktop-file	
+diffuse	flathub	io.github.mightycreak.Diffuse		metainfo	GPL-2.0-or-later
+digikam	flathub	org.kde.digikam.desktop		metainfo	GPL-2.0+
+dillo	debian-dep11	dillo.desktop	dillo	desktop-file	
+din	debian-dep11	din.desktop	din	desktop-file	
+ding	debian-dep11	ding.desktop	ding	desktop-file	
+dino	flathub	im.dino.Dino		metainfo	GPL-3.0+
+diodon	debian-dep11	diodon.desktop	diodon	desktop-file	
+dippi	flathub	com.cassidyjames.dippi		metainfo	GPL-3.0-or-later
+direwolf	debian-dep11	direwolf.desktop	direwolf	desktop-file	
+direwolf-unstable	debian-dep11	direwolf.desktop	direwolf	desktop-file	
+discord	flathub	com.discordapp.Discord		metainfo	LicenseRef-proprietary=https://discord.com/terms
+dissent	flathub	so.libdb.dissent		metainfo	GPL-3.0+
+distcc	debian-dep11	distccmon-gnome.desktop	distccmon-gnome	desktop-file	
+distroshelf	flathub	com.ranfdev.DistroShelf		metainfo	GPL-3.0-or-later
+djview	debian-dep11	djvulibre-djview4.desktop	djview4	desktop-file	
+dolphin-emu	debian-dep11	dolphin-emu.desktop	dolphin-emu	desktop-file	
+domino-chain	debian-dep11	domino-chain	domino-chain	metainfo	GPL-3.0+
+door-knocker	flathub	xyz.tytanium.DoorKnocker		metainfo	GPL-3.0-or-later
+dosage-tracker	flathub	io.github.diegopvlk.Dosage.desktop		metainfo	GPL-3.0-only
+dosbox	debian-dep11	dosbox.desktop	dosbox	desktop-file	
+dosbox-x	flathub	com.dosbox_x.DOSBox-X		metainfo	GPL-2.0
+doublecmd	debian-dep11	doublecmd.desktop	doublecmd-common	desktop-file	
+drawing	flathub	com.github.maoschanz.drawing		metainfo	GPL-3.0-or-later
+drawpile	flathub	net.drawpile.drawpile		metainfo	GPL-3.0+
+drawy	flathub	org.kde.drawy		metainfo	GPL-3.0-or-later
+dreamchess	debian-dep11	dreamchess.desktop	dreamchess	desktop-file	
+drum-machine	flathub	io.github.revisto.drum-machine		metainfo	GPL-3.0-or-later
+drumkv1	debian-dep11	org.rncbc.drumkv1	drumkv1	metainfo	GPL-2.0+
+dsda-doom	debian-dep11	dsda-doom.desktop	dsda-doom	desktop-file	
+dune3d	flathub	org.dune3d.dune3d		metainfo	GPL-3.0+
+dynamic-wallpaper	flathub	me.dusansimic.DynamicWallpaper		metainfo	GPL-2.0
+eartag	flathub	app.drey.EarTag		metainfo	MIT
+easyeffects	flathub	com.github.wwmm.easyeffects.desktop		metainfo	GPL-3.0-or-later
+easytag	debian-dep11	easytag.desktop	easytag	metainfo	GPL-2.0+
+edb	debian-dep11	edb.desktop	edb-debugger	desktop-file	
+eden	flathub	dev.eden_emu.eden		metainfo	GPL-3.0-or-later
+edmarketconnector	flathub	io.edcd.EDMarketConnector		metainfo	GPL-2.0-only
+eiciel	debian-dep11	org.roger_ferrer.Eiciel	eiciel	metainfo	GPL-2.0+
+eiskaltdcpp	debian-dep11	eiskaltdcpp-qt.desktop	eiskaltdcpp-qt	desktop-file	
+elastic	flathub	app.drey.Elastic		metainfo	GPL-3.0-or-later
+electrum	debian-dep11	org.electrum.electrum	electrum	metainfo	MIT
+elektroid	flathub	io.github.dagargo.Elektroid		metainfo	GPL-3.0+
+eloquent	flathub	re.sonny.Eloquent		metainfo	GPL-3.0
+emacs	debian-dep11	emacs.desktop	emacs-lucid	desktop-file	
+embellish	flathub	io.github.getnf.embellish		metainfo	GPL-3.0-or-later
+emblem	flathub	org.gnome.design.Emblem		metainfo	GPL-3.0-or-later
+emote	flathub	com.tomjwatson.Emote		metainfo	GPL-3.0-or-later
+empty-epsilon	flathub	io.github.daid.EmptyEpsilon		metainfo	GPL-2.0-only AND LicenseRef-TurboSquid-Royalty-Free-License AND OFL-1.1 AND Apache-2.0
+endeavour	flathub	org.gnome.Todo		metainfo	GPL-3.0+
+endless-sky	flathub	io.github.endless_sky.endless_sky		metainfo	GPL-3.0-or-later
+engrampa	debian-dep11	engrampa.desktop	engrampa	desktop-file	
+enigma	debian-dep11	enigma.desktop	enigma	metainfo	GPL-2.0+
+entangle	flathub	org.entangle_photo.Manager		metainfo	GPL-3.0+
+ente-auth	flathub	io.ente.auth		metainfo	AGPL-3.0
+enter-tex	debian-dep11	org.gnome.enter_tex.desktop	enter-tex	metainfo	GPL-3.0+
+eog	flathub	org.gnome.eog		metainfo	GPL-2.0+ and GFDL-1.3
+eom	debian-dep11	eom.desktop	eom	desktop-file	
+epiphany	flathub	org.gnome.Epiphany		metainfo	GPL-3.0+
+errands	flathub	io.github.mrvladus.List		metainfo	Zlib
+etherape	debian-dep11	etherape.desktop	etherape	desktop-file	
+ettercap	debian-dep11	io.github.ettercap	ettercap-graphical	metainfo	GPL-2.0
+euphonica	flathub	io.github.htkhiem.Euphonica		metainfo	GPL-3.0-or-later
+evil-helix	debian-dep11	com.helix_editor.Helix	hx	metainfo	MPL-2.0
+evince	flathub	org.gnome.Evince		metainfo	GPL-2.0-or-later
+evolution	flathub	org.gnome.Evolution.desktop		metainfo	GPL-2.0+ and GFDL-1.3
+exaile	debian-dep11	exaile.desktop	exaile	metainfo	GPL-2.0+
+examine	flathub	io.github.cosmic_utils.Examine		metainfo	GPL-3.0-only
+exercise-timer	flathub	xyz.safeworlds.hiit		metainfo	GPL-3.0
+exhibit	flathub	io.github.nokse22.Exhibit		metainfo	GPL-3.0-or-later
+extremetuxracer	debian-dep11	net.sourceforge.extremetuxracer	extremetuxracer	metainfo	GPL-2.0-or-later
+exult	flathub	info.exult.exult		metainfo	GPL-2.0-only
+eyedropper	flathub	com.github.finefindus.eyedropper		metainfo	GPL-3.0
+far2l	debian-dep11	io.github.elfmz.far2l	far2l-wx	metainfo	GPL-2.0 and BSD-3-Clause
+faugus-launcher	flathub	io.github.Faugus.faugus-launcher		metainfo	MIT
+fceux	debian-dep11	fceux.desktop	fceux	desktop-file	
+fcitx5	flathub	org.fcitx.Fcitx5		metainfo	LGPL-2.1+
+featherpad	debian-dep11	com.github.FeatherPad	featherpad	metainfo	GPL-3.0
+field-monitor	flathub	de.capypara.FieldMonitor		metainfo	GPL-3.0-or-later
+file-roller	flathub	org.gnome.FileRoller		metainfo	GPL-2.0+
+filezilla	debian-dep11	org.filezilla-project.FileZilla	filezilla	metainfo	GPL-2.0-or-later
+filius	debian-dep11	com.gitlab.filius1.filius	filius	metainfo	GPL-3.0
+finamp	flathub	com.unicornsonlsd.finamp		metainfo	MPL-2.0
+firefox	flathub	org.mozilla.firefox		metainfo	MPL-2.0
+firefox-esr	debian-dep11	firefox-esr.desktop	firefox-esr	desktop-file	
+fityk	debian-dep11	fityk.desktop	fityk	desktop-file	
+five-or-more	flathub	org.gnome.five-or-more		metainfo	GPL-3.0+
+flamerobin	debian-dep11	flamerobin.desktop	flamerobin	desktop-file	
+flameshot	flathub	org.flameshot.Flameshot		metainfo	GPL-3.0-or-later
+flamp	debian-dep11	flamp.desktop	flamp	desktop-file	
+flare-signal	flathub	de.schmidhuberj.Flare		metainfo	AGPL-3.0
+fldigi	debian-dep11	fldigi.desktop	fldigi	desktop-file	
+flent	debian-dep11	flent.desktop	flent	metainfo	GPL-3.0+
+flight-of-the-amazon-queen	debian-dep11	flight-of-the-amazon-queen.desktop	flight-of-the-amazon-queen	desktop-file	
+flips	flathub	com.github.Alcaro.Flips		metainfo	GPL-3.0+
+flmsg	debian-dep11	flmsg.desktop	flmsg	desktop-file	
+flowtime	flathub	io.github.diegoivanme.flowtime		metainfo	GPL-3.0-or-later
+flrig	debian-dep11	flrig.desktop	flrig	desktop-file	
+flwrap	debian-dep11	flwrap.desktop	flwrap	desktop-file	
+fmit	debian-dep11	fmit.desktop	fmit	metainfo	GPL-2.0+
+focuswriter	debian-dep11	focuswriter.desktop	focuswriter	metainfo	GPL-3.0+
+foliate	flathub	com.github.johnfactotum.Foliate		metainfo	GPL-3.0-or-later
+folio	flathub	com.toolstack.Folio		metainfo	GPL-3.0+
+foot	debian-dep11	foot.desktop	foot	desktop-file	
+footage	flathub	io.gitlab.adhami3310.Footage		metainfo	GPL-3.0-only
+fooyin	flathub	org.fooyin.fooyin		metainfo	GPL-3.0-or-later
+forecast	flathub	com.jwestall.Forecast		metainfo	GPL-3.0-only
+forge-sparks	flathub	com.mardojai.ForgeSparks		metainfo	MIT
+formiko	debian-dep11	formiko.desktop	formiko	desktop-file	
+four-in-a-row	flathub	org.gnome.Four-in-a-row		metainfo	GPL-3.0+
+fractal	flathub	org.gnome.Fractal		metainfo	GPL-3.0+
+fragments	flathub	de.haeckerfelix.Fragments		metainfo	GPL-3.0-or-later
+freecad	flathub	org.freecad.FreeCAD		metainfo	LGPL-2.1
+freedink	debian-dep11	freedink.desktop	freedink-engine	metainfo	GPL-3.0+
+freedv	debian-dep11	freedv.desktop	freedv	desktop-file	
+freefilesync	debian-dep11	freefilesync.desktop	freefilesync	desktop-file	
+freeorion	flathub	org.freeorion.FreeOrion		metainfo	GPL-2.0 AND CC-BY-SA-3.0
+fretboard	flathub	dev.bragefuglseth.Fretboard		metainfo	GPL-3.0-or-later
+friction-graphics	flathub	graphics.friction.Friction		metainfo	GPL-3.0-only
+fritzing	debian-dep11	org.fritzing.Fritzing.desktop	fritzing	metainfo	GPL-3.0+
+fsearch	flathub	io.github.cboxdoerfer.FSearch		metainfo	GPL-2.0-or-later
+furnace	debian-dep11	furnace.desktop	furnace	desktop-file	
+fuse-emulator	flathub	net.sourceforge.fuse_emulator.Fuse		metainfo	GPL-2.0+
+fwbuilder	debian-dep11	fwbuilder.desktop	fwbuilder	desktop-file	
+gabutdm	flathub	com.github.gabutakut.gabutdm		metainfo	GPL-3.0+
+gajim	flathub	org.gajim.Gajim		metainfo	GPL-3.0-only
+galculator	debian-dep11	galculator.desktop	galculator	metainfo	GPL-2.0+
+gamepad-mirror	flathub	page.codeberg.vendillah.GamepadMirror		metainfo	GPL-3.0-or-later
+gammaray	debian-dep11	GammaRay.desktop	gammaray	metainfo	GPL-2.0+
+gaphor	flathub	org.gaphor.Gaphor		metainfo	Apache-2.0
+gapless	flathub	com.github.neithern.g4music		metainfo	GPL-3.0-or-later
+gargoyle	flathub	io.github.garglk.Gargoyle		metainfo	Artistic-2.0 AND BSD-2-Clause AND BSD-3-Clause AND GPL-2.0-only AND GPL-3.0-only AND MIT
+gcolor3	flathub	nl.hjdskes.gcolor3		metainfo	GPL-2.0+
+gcompris	flathub	org.kde.gcompris		metainfo	AGPL-3.0
+gdm-settings	flathub	io.github.realmazharhussain.GdmSettings		metainfo	AGPL-3.0-or-later
+gdmap	debian-dep11	gdmap.desktop	gdmap	desktop-file	
+geany	debian-dep11	geany.desktop	geany	desktop-file	
+geany-with-vte	debian-dep11	geany.desktop	geany	desktop-file	
+gearlever	flathub	it.mijorus.gearlever		metainfo	GPL-3.0-or-later
+geary	flathub	org.gnome.Geary		metainfo	LGPL-2.1+
+gedit	flathub	org.gnome.gedit.desktop		metainfo	GPL-2.0+
+geeqie	flathub	org.geeqie.Geeqie		metainfo	GPL-3.0+
+gelly	flathub	io.m51.Gelly		metainfo	GPL-3.0-or-later
+gemrb	flathub	org.gemrb.gemrb		metainfo	GPL-2.0-or-later
+geopard	flathub	com.ranfdev.Geopard		metainfo	GPL-3.0-or-later
+geteduroam	flathub	app.eduroam.geteduroam		metainfo	BSD-3-Clause
+ghex	flathub	org.gnome.GHex		metainfo	GPL-2.0+
+giac-with-xcas	debian-dep11	xcas	xcas	metainfo	GPL-3.0+
+giada	flathub	com.giadamusic.Giada		metainfo	GPL-2.0+
+giara	debian-dep11	org.gabmus.giara	giara	metainfo	GPL-3.0+
+gigolo	debian-dep11	gigolo.desktop	gigolo	desktop-file	
+gimp	debian-dep11	org.gimp.GIMP	gimp	metainfo	GPL-3.0+ AND LGPL-3.0+
+git-annex	debian-dep11	git-annex.desktop	git-annex	desktop-file	
+git-cola	debian-dep11	git-cola.desktop	git-cola	metainfo	GPL-2.0
+gitg	flathub	org.gnome.gitg		metainfo	GPL-2.0+
+gitpulsar	flathub	io.gitlab.ilshat_apps.gitpulsar		metainfo	GPL-3.0-or-later
+gitte	flathub	de.wwwtech.gitte		metainfo	AGPL-3.0-or-later
+glade	debian-dep11	org.gnome.Glade	glade	metainfo	GPL-2.0+ and LGPL-2.0+
+glide-media-player	flathub	net.base_art.Glide		metainfo	MIT
+glogg	debian-dep11	glogg.desktop	glogg	desktop-file	
+gmetronome	flathub	org.gnome.gitlab.dqpb.GMetronome		metainfo	GPL-3.0+
+gmrun	debian-dep11	gmrun.desktop	gmrun	desktop-file	
+gmsh	debian-dep11	gmsh.desktop	gmsh	desktop-file	
+gnome-2048	flathub	org.gnome.TwentyFortyEight		metainfo	GPL-3.0+
+gnome-boxes	flathub	org.gnome.Boxes.desktop		metainfo	LGPL-2.1+
+gnome-builder	flathub	org.gnome.Builder		metainfo	GPL-3.0+ and GPL-2.0+ and LGPL-3.0+ and LGPL-2.0+ and MIT
+gnome-calculator	flathub	org.gnome.Calculator		metainfo	GPL-3.0-or-later
+gnome-calendar	flathub	org.gnome.Calendar		metainfo	GPL-3.0-or-later
+gnome-characters	flathub	org.gnome.Characters		metainfo	BSD-3-Clause AND GPL-2.0-or-later
+gnome-chess	flathub	org.gnome.Chess		metainfo	GPL-3.0+
+gnome-clocks	flathub	org.gnome.clocks		metainfo	GPL-2.0-or-later
+gnome-commander	debian-dep11	org.gnome.gnome-commander	gnome-commander	metainfo	GPL-2.0+
+gnome-connections	flathub	org.gnome.Connections		metainfo	GPL-3.0-or-later
+gnome-console	debian-dep11	org.gnome.Console	gnome-console	metainfo	GPL-3.0
+gnome-contacts	flathub	org.gnome.Contacts		metainfo	GPL-2.0-or-later
+gnome-decoder	flathub	com.belmoussaoui.Decoder		metainfo	GPL-3.0-or-later
+gnome-disk-utility	debian-dep11	org.gnome.DiskUtility.desktop	gnome-disk-utility	metainfo	GPL-2.0+
+gnome-extension-manager	flathub	com.mattjakeman.ExtensionManager		metainfo	GPL-3.0-or-later
+gnome-feeds	debian-dep11	org.gabmus.gfeeds	gnome-feeds	metainfo	GPL-3.0+
+gnome-firmware	flathub	org.gnome.Firmware		metainfo	GPL-2.0+
+gnome-font-viewer	flathub	org.gnome.font-viewer		metainfo	GPL-2.0+
+gnome-frog	flathub	com.github.tenderowl.frog		metainfo	MIT
+gnome-graphs	flathub	se.sjoerd.Graphs		metainfo	GPL-3.0-or-later
+gnome-keysign	flathub	org.gnome.Keysign		metainfo	GPL-3.0-or-later
+gnome-klotski	flathub	org.gnome.Klotski		metainfo	GPL-3.0+
+gnome-logs	flathub	org.gnome.Logs		metainfo	GPL-3.0+
+gnome-mahjongg	flathub	org.gnome.Mahjongg		metainfo	GPL-3.0-or-later
+gnome-manuals	flathub	org.gnome.Manuals		metainfo	GPL-3.0-or-later
+gnome-maps	flathub	org.gnome.Maps		metainfo	GPL-2.0-or-later
+gnome-mines	flathub	org.gnome.Mines		metainfo	GPL-3.0+
+gnome-multi-writer	debian-dep11	org.gnome.MultiWriter.desktop	gnome-multi-writer	metainfo	GPL-2.0+
+gnome-music	flathub	org.gnome.Music		metainfo	GPL-2.0+ and LGPL-2.0+ and CC-BY-SA-4.0
+gnome-network-displays	flathub	org.gnome.NetworkDisplays.desktop		metainfo	GPL-3.0-or-later
+gnome-nibbles	flathub	org.gnome.Nibbles		metainfo	GPL-3.0+
+gnome-notes	flathub	org.gnome.Notes		metainfo	GPL-3.0+ and LGPL-3.0 and LGPL-2.0+
+gnome-obfuscate	flathub	com.belmoussaoui.Obfuscate		metainfo	GPL-3.0-or-later
+gnome-podcasts	flathub	org.gnome.Podcasts		metainfo	GPL-3.0
+gnome-pomodoro	debian-dep11	org.gnome.Pomodoro	gnome-shell-pomodoro	metainfo	GPL-3.0+
+gnome-power-manager	flathub	org.gnome.PowerStats.desktop		metainfo	GPL-2.0+ and GFDL-1.3
+gnome-robots	flathub	org.gnome.Robots		metainfo	GPL-3.0+
+gnome-screenshot	debian-dep11	org.gnome.Screenshot.desktop	gnome-screenshot	metainfo	GPL-2.0+
+gnome-secrets	flathub	org.gnome.World.Secrets		metainfo	GPL-3.0-only
+gnome-solanum	flathub	org.gnome.Solanum		metainfo	GPL-3.0-or-later
+gnome-sound-recorder	flathub	org.gnome.SoundRecorder.desktop		metainfo	GPL-2.0+
+gnome-sudoku	flathub	org.gnome.Sudoku		metainfo	GPL-3.0-or-later
+gnome-system-monitor	debian-dep11	org.gnome.SystemMonitor	gnome-system-monitor	metainfo	GPL-2.0
+gnome-taquin	flathub	org.gnome.Taquin		metainfo	GPL-3.0+
+gnome-terminal	debian-dep11	org.gnome.Terminal.desktop	gnome-terminal	metainfo	GPL-3.0+
+gnome-tetravex	flathub	org.gnome.Tetravex		metainfo	GPL-2.0-or-later
+gnome-text-editor	flathub	org.gnome.TextEditor		metainfo	GPL-3.0-or-later
+gnome-tour	debian-dep11	org.gnome.Tour	gnome-tour	metainfo	GPL-3.0-or-later
+gnome-tweaks	debian-dep11	org.gnome.tweaks	gnome-tweaks	metainfo	GPL-3.0+
+gnome-usage	debian-dep11	org.gnome.Usage	gnome-usage	metainfo	GPL-3.0-or-later
+gnome-weather	flathub	org.gnome.Weather		metainfo	GPL-2.0-or-later
+gnote	flathub	org.gnome.Gnote		metainfo	GPL-3.0-only
+gnubg	debian-dep11	gnubg.desktop	gnubg	desktop-file	
+gnucash	debian-dep11	gnucash.desktop	gnucash	desktop-file	
+gnumeric	debian-dep11	org.gnumeric.gnumeric	gnumeric	desktop-file	
+gobby	debian-dep11	gobby-0.5.desktop	gobby	desktop-file	
+godot3	flathub	org.godotengine.Godot3		metainfo	MIT
+golden-cheetah	debian-dep11	goldencheetah.desktop	goldencheetah	desktop-file	
+goldendict-ng	flathub	io.github.xiaoyifang.goldendict_ng		metainfo	GPL-3.0-or-later
+goodvibes	flathub	io.gitlab.Goodvibes		metainfo	GPL-3.0
+google-chrome	flathub	com.google.Chrome		metainfo	LicenseRef-proprietary
+goverlay	flathub	io.github.benjamimgois.goverlay		metainfo	GPL-3.0
+goxel	debian-dep11	goxel.desktop	goxel	desktop-file	
+gparted	debian-dep11	gparted.desktop	gparted	metainfo	GPL-2.0+
+gpodder	debian-dep11	gpodder.desktop	gpodder	desktop-file	
+gpredict	debian-dep11	gpredict.desktop	gpredict	desktop-file	
+gpscorrelate	debian-dep11	io.github.dfandrich.gpscorrelate	gpscorrelate-gui	metainfo	GPL-2.0+
+gpsprune	debian-dep11	gpsprune.desktop	gpsprune	desktop-file	
+gpu-screen-recorder-gtk	flathub	com.dec05eba.gpu_screen_recorder		metainfo	GPL-3.0-only
+gpu-viewer	flathub	io.github.arunsivaramanneo.GPUViewer		metainfo	GPL-3.0
+gqrx	flathub	dk.gqrx.gqrx		metainfo	GPL-3.0
+gradia	flathub	be.alexandervanhee.gradia		metainfo	GPL-3.0-or-later
+gramps	flathub	org.gramps_project.Gramps		metainfo	GPL-2.0-or-later
+grandorgue	debian-dep11	net.sourceforge.GrandOrgue	grandorgue	metainfo	GPL-2.0+
+gretl	debian-dep11	gretl.desktop	gretl-common	desktop-file	
+grisbi	flathub	org.grisbi.Grisbi		metainfo	GPL-2.0-or-later
+gromit-mpx	flathub	net.christianbeier.Gromit-MPX		metainfo	GPL-2.0-only
+grsync	debian-dep11	grsync.desktop	grsync	desktop-file	
+gsmartcontrol	debian-dep11	gsmartcontrol	gsmartcontrol	metainfo	GPL-3.0
+gswatcher	flathub	io.github.lxndr.gswatcher		metainfo	AGPL-3.0-or-later
+gtg	flathub	org.gnome.GTG		metainfo	GPL-3.0
+gthumb	flathub	org.gnome.gThumb		metainfo	GPL-2.0+
+gtimelog	debian-dep11	org.gtimelog.GTimeLog	gtimelog	metainfo	GPL-2.0
+gtkhash	flathub	org.gtkhash.gtkhash		metainfo	GPL-2.0+
+gtkwave	debian-dep11	gtkwave.desktop	gtkwave	desktop-file	
+gtranslator	flathub	org.gnome.Gtranslator		metainfo	GPL-3.0-or-later
+gucharmap	debian-dep11	gucharmap.desktop	gucharmap	metainfo	GPL-3.0+
+guitarix	debian-dep11	org.guitarix.guitarix	guitarix	metainfo	GPL-2.0-or-later
+gummi	debian-dep11	gummi.desktop	gummi	desktop-file	
+guvcview	debian-dep11	net.sourceforge.guvcview	guvcview	metainfo	GPL-2.0+
+gweled	debian-dep11	org.gweled.gweled	gweled	metainfo	GPL-2.0+ and GFDL-1.3
+gwyddion	debian-dep11	gwyddion.desktop	gwyddion	desktop-file	
+haguichi	flathub	com.github.ztefn.haguichi		metainfo	GPL-3.0-or-later
+halftone	flathub	io.github.tfuxu.Halftone		metainfo	GPL-3.0-or-later
+halloy	flathub	org.squidowl.halloy		metainfo	GPL-3.0-or-later
+hamster	debian-dep11	org.gnome.Hamster	hamster-time-tracker	metainfo	GPL-3.0+ and CC-BY-SA-3.0
+handbrake	flathub	fr.handbrake.ghb		metainfo	GPL-2.0-only
+hardinfo2	debian-dep11	org.hardinfo2.hardinfo2	hardinfo2	metainfo	GPL-2.0-or-later
+haruna	flathub	org.kde.haruna		metainfo	GPL-3.0-or-later
+hashes	flathub	io.github.zefr0x.hashes		metainfo	GPL-3.0-only
+hatari	debian-dep11	hatari.desktop	hatari	desktop-file	
+health	flathub	dev.Cogitri.Health		metainfo	GPL-3.0-or-later
+heaptrack	debian-dep11	org.kde.heaptrack.desktop	heaptrack-gui	metainfo	GPL-2.0-or-later
+hedgemodmanager	flathub	io.github.hedge_dev.hedgemodmanager		metainfo	MIT
+hedgewars	debian-dep11	hedgewars.desktop	hedgewars	desktop-file	
+helix	debian-dep11	com.helix_editor.Helix	hx	metainfo	MPL-2.0
+helvum	flathub	org.pipewire.Helvum		metainfo	GPL-3.0-only
+hex-a-hop	debian-dep11	hex-a-hop.desktop	hex-a-hop	desktop-file	
+hieroglyphic	flathub	io.github.finefindus.Hieroglyphic		metainfo	GPL-3.0
+high-tide	flathub	io.github.nokse22.high-tide		metainfo	GPL-3.0-or-later
+hitori	flathub	org.gnome.Hitori		metainfo	GPL-3.0+
+hivelytracker	debian-dep11	hivelytracker.desktop	hivelytracker	desktop-file	
+homebank	debian-dep11	homebank.desktop	homebank	desktop-file	
+horizon-eda	flathub	org.horizon_eda.HorizonEDA		metainfo	GPL-3.0+
+htmldoc	debian-dep11	htmldoc.desktop	htmldoc	desktop-file	
+httraqt	debian-dep11	httraqt.desktop	httraqt	desktop-file	
+hugin	debian-dep11	hugin.desktop	hugin	desktop-file	
+hydrapaper	flathub	org.gabmus.hydrapaper		metainfo	GPL-3.0+
+hydrogen	flathub	org.hydrogenmusic.Hydrogen		metainfo	GPL-2.0-or-later
+hyperrogue	debian-dep11	hyperrogue.desktop	hyperrogue	desktop-file	
+iagno	flathub	org.gnome.Reversi		metainfo	GPL-3.0+
+iaito	flathub	org.radare.iaito		metainfo	GPL-3.0
+icemon	debian-dep11	icemon.desktop	icecc-monitor	desktop-file	
+icon-library	flathub	org.gnome.design.IconLibrary		metainfo	GPL-3.0+
+iconic	flathub	nl.emphisia.icon		metainfo	GPL-3.0-or-later
+identity	flathub	org.gnome.gitlab.YaLTeR.Identity		metainfo	GPL-3.0-or-later
+idescriptor	flathub	io.github.idescriptor.iDescriptor		metainfo	AGPL-3.0-or-later
+ignition	flathub	io.github.flattool.Ignition		metainfo	GPL-3.0-or-later
+image-analyzer	debian-dep11	image-analyzer.desktop	image-analyzer	desktop-file	
+image-roll	flathub	com.github.weclaw1.ImageRoll		metainfo	MIT
+imagination	debian-dep11	net.sf.imagination.imagination	imagination	metainfo	GPL-2.0-or-later
+imgbrd-grabber	flathub	org.bionus.Grabber		metainfo	Apache-2.0
+impression	flathub	io.gitlab.adhami3310.Impression		metainfo	GPL-3.0
+imsprog	debian-dep11	io.github.bigbigmdm.imsprog	imsprog	metainfo	GPL-3.0+
+inkscape	flathub	org.inkscape.Inkscape		metainfo	GPL-2.0-or-later
+inspector	flathub	io.github.nokse22.inspector.desktop		metainfo	GPL-3.0-or-later
+instead	debian-dep11	instead.desktop	instead	desktop-file	
+iotas	flathub	org.gnome.World.Iotas		metainfo	GPL-3.0-or-later
+iplan	flathub	ir.imansalmani.IPlan		metainfo	GPL-3.0-or-later
+iplookup-gtk	flathub	io.github.bytezz.IPLookup		metainfo	GPL-3.0-or-later
+jacktrip	flathub	org.jacktrip.JackTrip		metainfo	GPL-3.0+
+jameica	debian-dep11	jameica.desktop	jameica	desktop-file	
+jami	flathub	net.jami.Jami		metainfo	GPL-3.0+
+jamulus	debian-dep11	jamulus.desktop	jamulus	desktop-file	
+jasp-desktop	flathub	org.jaspstats.JASP		metainfo	AGPL-3.0+
+jellyfin-desktop	flathub	org.jellyfin.JellyfinDesktop		metainfo	GPL-2.0
+jgmenu	debian-dep11	jgmenu.desktop	jgmenu	desktop-file	
+jmol	debian-dep11	net.sourceforge.jmol.jmol	jmol	metainfo	LGPL-2.1-or-later
+joe	debian-dep11	joe.desktop	joe	desktop-file	
+josm	flathub	org.openstreetmap.josm		metainfo	GPL-2.0+
+jstest-gtk	debian-dep11	jstest-gtk.desktop	jstest-gtk	desktop-file	
+jtdx	debian-dep11	jtdx.desktop	jtdx	desktop-file	
+jugglinglab	debian-dep11	jugglinglab.desktop	jugglinglab	desktop-file	
+julius	flathub	com.github.bvschaik.julius		metainfo	AGPL-3.0-only
+jumpnbump	debian-dep11	jumpnbump.desktop	jumpnbump	metainfo	GPL-2.0+
+junction	flathub	re.sonny.Junction		metainfo	GPL-3.0
+kaidan	flathub	im.kaidan.kaidan		metainfo	GPL-3.0+
+kana	flathub	com.felipekinoshita.Kana		metainfo	GPL-3.0-or-later
+karere	flathub	io.github.tobagin.karere		metainfo	GPL-3.0-or-later
+karlender	flathub	codes.loers.Karlender		metainfo	GPL-3.0-or-later
+kasasa	flathub	io.github.kelvinnovais.Kasasa		metainfo	GPL-3.0-or-later
+kazam	debian-dep11	kazam.desktop	kazam	desktop-file	
+kazumi	flathub	io.github.Predidit.Kazumi		metainfo	GPL-3.0-or-later
+kcollectd	debian-dep11	net.aerusso.kcollectd	kcollectd	desktop-file	
+kdiff3	flathub	org.kde.kdiff3.desktop		metainfo	GPL-2.0-or-later
+kdiskmark	debian-dep11	kdiskmark.desktop	kdiskmark	desktop-file	
+keepassxc	flathub	org.keepassxc.KeePassXC.desktop		metainfo	GPL-3.0-or-later
+key-rack	flathub	app.drey.KeyRack		metainfo	GPL-3.0
+kgeotag	flathub	org.kde.kgeotag		metainfo	GPL-3.0
+kid3	flathub	org.kde.kid3		metainfo	GPL-2.0+
+kile	flathub	org.kde.kile		metainfo	GPL-2.0+
+kitty	debian-dep11	kitty.desktop	kitty	desktop-file	
+kiwix	flathub	org.kiwix.desktop		metainfo	GPL-3.0+
+klavaro	debian-dep11	klavaro.desktop	klavaro	metainfo	GPL-3.0+ and GFDL-1.3
+klayout	debian-dep11	klayout.desktop	klayout	desktop-file	
+kmetronome	flathub	net.sourceforge.kmetronome		metainfo	GPL-2.0-or-later
+kmidimon	flathub	net.sourceforge.kmidimon		metainfo	GPL-2.0-or-later
+kmymoney	flathub	org.kde.kmymoney.desktop		metainfo	GPL-2.0+
+kodi	debian-dep11	org.xbmc.kodi	kodi	metainfo	GPL-2.0-only GPL-2.0-or-later LGPL-2.1-or-later MIT BSD-3-Clause BSD-4-Clause
+komikku	flathub	info.febvre.Komikku		metainfo	GPL-3.0-or-later
+konbucase	flathub	com.github.ryonakano.konbucase		metainfo	GPL-3.0-or-later
+kontainer	flathub	io.github.DenysMb.Kontainer		metainfo	GPL-3.0-or-later
+kooha	flathub	io.github.seadve.Kooha		metainfo	GPL-3.0-or-later
+koreader	flathub	rocks.koreader.KOReader		metainfo	AGPL-3.0-only
+kotatogram-desktop	flathub	io.github.kotatogram		metainfo	GPL-3.0
+kphotoalbum	flathub	org.kde.kphotoalbum		metainfo	GPL-3.0
+krename	flathub	org.kde.krename		metainfo	GPL-2.0
+krita	flathub	org.kde.krita		metainfo	GPL-3.0-only
+kronometer	flathub	org.kde.kronometer		metainfo	GPL-2.0+
+kshutdown	debian-dep11	kshutdown.desktop	kshutdown	desktop-file	
+ksnip	flathub	org.ksnip.ksnip		metainfo	GPL-2.0+
+kstars	flathub	org.kde.kstars.desktop		metainfo	GPL-2.0+
+ktailctl	flathub	org.fkoehler.KTailctl		metainfo	GPL-3.0+
+ktimetracker	flathub	org.kde.ktimetracker		metainfo	GPL-2.0
+kupfer	debian-dep11	kupfer.desktop	kupfer	desktop-file	
+kvirc	debian-dep11	net.kvirc.KVIrc5	kvirc	desktop-file	
+kxstitch	flathub	org.kde.kxstitch		metainfo	GPL-2.0-or-later
+labplot	flathub	org.kde.labplot		metainfo	GPL-2.0+
+lact	flathub	io.github.ilya_zlobintsev.LACT		metainfo	MIT
+lagrange	flathub	fi.skyjake.Lagrange		metainfo	BSD-2-Clause
+lbreakouthd	debian-dep11	lbreakouthd.desktop	lbreakouthd	desktop-file	
+learn6502	flathub	eu.jumplink.Learn6502		metainfo	GPL-3.0-or-later
+lenspect	flathub	io.github.vmkspv.lenspect		metainfo	GPL-3.0-or-later
+leocad	debian-dep11	org.leocad.LeoCAD	leocad	metainfo	GPL-2.0
+li-ri	flathub	io.github.petitlapin.Li-ri		metainfo	GPL-2.0-or-later
+librecad	debian-dep11	librecad.desktop	librecad	desktop-file	
+libremines	flathub	io.github.Bollos00.LibreMines		metainfo	GPL-3.0+
+libreoffice	flathub	org.libreoffice.LibreOffice		metainfo	MPL-2.0
+librepcb	flathub	org.librepcb.LibrePCB		metainfo	GPL-3.0-or-later
+lifeograph	flathub	net.sourceforge.Lifeograph		metainfo	GPL-3.0
+liferea	flathub	net.sourceforge.liferea		metainfo	GPL-2.0+
+lightsoff	flathub	org.gnome.LightsOff		metainfo	GPL-3.0+
+lincity-ng	flathub	io.github.lincity_ng.lincity-ng		metainfo	GPL-2.0-or-later
+lingot	flathub	org.nongnu.lingot		metainfo	GPL-2.0
+linssid	debian-dep11	net.sf.linssid	linssid	metainfo	GPL-3.0-only
+liquidwar5	debian-dep11	liquidwar.desktop	liquidwar	desktop-file	
+livecaptions	flathub	net.sapples.LiveCaptions		metainfo	GPL-3.0-or-later
+livi	flathub	org.sigxcpu.Livi		metainfo	GPL-3.0-or-later
+lmms	debian-dep11	lmms.desktop	lmms	desktop-file	
+lock	flathub	com.konstantintutsch.Lock		metainfo	MIT
+logisim	debian-dep11	logisim.desktop	logisim	desktop-file	
+lollypop	flathub	org.gnome.Lollypop		metainfo	GPL-3.0+
+lorem	flathub	org.gnome.design.Lorem		metainfo	GPL-3.0-or-later
+loupe	flathub	org.gnome.Loupe		metainfo	GPL-3.0-or-later
+ltris	debian-dep11	ltris2.desktop	ltris	desktop-file	
+luakit	debian-dep11	luakit.desktop	luakit	desktop-file	
+luanti	flathub	org.luanti.luanti		metainfo	LGPL-2.1+ AND CC-BY-SA-3.0 AND MIT AND Apache-2.0
+luckybackup	debian-dep11	luckybackup.desktop	luckybackup	desktop-file	
+lugaru	debian-dep11	lugaru.desktop	lugaru	metainfo	GPL-2.0+ and CC-BY-SA-3.0
+luminance	flathub	com.sidevesh.Luminance		metainfo	GPL-3.0-only
+lure-of-the-temptress	debian-dep11	lure-of-the-temptress.desktop	lure-of-the-temptress	desktop-file	
+lutris	flathub	net.lutris.Lutris		metainfo	GPL-3.0-or-later
+lxtask	debian-dep11	lxtask.desktop	lxtask	desktop-file	
+lxterminal	debian-dep11	lxterminal.desktop	lxterminal	desktop-file	
+lyx	debian-dep11	lyx.desktop	lyx	desktop-file	
+mandelbulber	debian-dep11	mandelbulber2.desktop	mandelbulber2	desktop-file	
+mangareader	flathub	com.georgefb.mangareader		metainfo	GPL-3.0-or-later
+mangojuice	flathub	io.github.radiolamp.mangojuice		metainfo	GPL-3.0-or-later
+marker	flathub	com.github.fabiocolacio.marker.desktop		metainfo	GPL-3.0
+mate-calc	debian-dep11	mate-calc.desktop	mate-calc	desktop-file	
+mate-terminal	debian-dep11	mate-terminal.desktop	mate-terminal	desktop-file	
+material-maker	flathub	io.github.RodZill4.Material-Maker		metainfo	MIT
+materialgram	flathub	io.github.kukuruzka165.materialgram		metainfo	GPL-3.0
+mcomix	debian-dep11	mcomix.desktop	mcomix	metainfo	GPL-2.0+
+mediainfo-gui	debian-dep11	mediainfo-gui.desktop	mediainfo-gui	metainfo	BSD-2-Clause
+mediawriter	flathub	org.fedoraproject.MediaWriter.desktop		metainfo	GPL-2.0+
+mednaffe	debian-dep11	mednaffe.desktop	mednaffe	desktop-file	
+megaglest	debian-dep11	megaglest.desktop	megaglest-data	metainfo	GPL-3.0+ and CC-BY-SA-3.0
+meld	debian-dep11	org.gnome.Meld.desktop	meld	metainfo	GPL-2.0+
+memorado	flathub	im.bernard.Memorado		metainfo	GPL-3.0-or-later
+mendingwall	flathub	org.indii.mendingwall		metainfo	GPL-3.0-or-later
+menulibre	debian-dep11	menulibre.desktop	menulibre	metainfo	GPL-3.0+
+merkaartor	debian-dep11	org.merkaartor.merkaartor	merkaartor	metainfo	GPL-2.0
+meshlab	debian-dep11	meshlab.desktop	meshlab	desktop-file	
+meshtasticd	flathub	org.meshtastic.meshtasticd		metainfo	GPL-3.0-or-later
+metadata-cleaner	flathub	io.gitlab.metadatacleaner.metadatacleaner		metainfo	GPL-3.0-or-later
+meteo-qt	debian-dep11	meteo-qt.desktop	meteo-qt	desktop-file	
+metronome	flathub	com.adrienplazas.Metronome		metainfo	GPL-3.0+
+mgba	flathub	io.mgba.mGBA		metainfo	MPL-2.0
+mhabit	flathub	io.github.friesi23.mhabit		metainfo	Apache-2.0
+micro	debian-dep11	micro.desktop	micro	desktop-file	
+micro-full	debian-dep11	micro.desktop	micro	desktop-file	
+microsoft-edge	flathub	com.microsoft.Edge		metainfo	LicenseRef-proprietary
+milkytracker	debian-dep11	org.milkytracker.MilkyTracker	milkytracker	metainfo	GPL-3.0+ AND BSD-3-Clause
+millisecond	flathub	io.github.gaheldev.Millisecond		metainfo	GPL-3.0-or-later
+minder	debian-dep11	com.github.phase1geo.minder	minder	metainfo	GPL-3.0+
+minigalaxy	flathub	io.github.sharkwouter.Minigalaxy		metainfo	GPL-3.0-or-later
+mission-center	flathub	io.missioncenter.MissionCenter		metainfo	GPL-3.0-or-later
+mixxx	flathub	org.mixxx.Mixxx		metainfo	GPL-2.0
+mkchromecast	debian-dep11	mkchromecast.desktop	mkchromecast	desktop-file	
+mkvtoolnix	flathub	org.bunkus.mkvtoolnix-gui		metainfo	GPL-2.0
+mmex	flathub	org.moneymanagerex.MMEX		metainfo	GPL-2.0-only
+mnemosyne	debian-dep11	mnemosyne.desktop	mnemosyne	desktop-file	
+modem-manager-gui	debian-dep11	modem-manager-gui.desktop	modem-manager-gui	metainfo	GPL-3.0+ and CC0-1.0
+monitorets	flathub	io.github.jorchube.monitorets		metainfo	GPL-3.0-or-later
+moonlight-qt	flathub	com.moonlight_stream.Moonlight		metainfo	GPL-3.0+
+mopidy-argos	flathub	io.github.orontee.Argos.desktop		metainfo	GPL-3.0-or-later
+mousai	flathub	io.github.seadve.Mousai		metainfo	GPL-3.0-or-later
+mousam	flathub	io.github.amit9838.mousam.desktop		metainfo	GPL-3.0-or-later
+mousepad	flathub	org.xfce.mousepad		metainfo	GPL-2.0+
+mozillavpn	flathub	org.mozilla.vpn		metainfo	MPL-2.0
+mpc-qt	flathub	io.github.mpc_qt.mpc-qt		metainfo	GPL-2.0-or-later
+mplayer	debian-dep11	mplayer.desktop	mplayer-gui	desktop-file	
+mpris-timer	flathub	io.github.efogdev.mpris-timer		metainfo	MIT
+mpsolve	debian-dep11	xmpsolve.desktop	xmpsolve	desktop-file	
+mpv	debian-dep11	io.mpv.mpv	mpv	metainfo	GPL-2.0-or-later AND LGPL-2.0-or-later
+mrrescue	debian-dep11	mrrescue.desktop	mrrescue	desktop-file	
+mtpaint	debian-dep11	mtpaint.desktop	mtpaint	desktop-file	
+multiplex	flathub	com.pojtinger.felicitas.Multiplex		metainfo	AGPL-3.0-or-later
+multivnc	flathub	net.christianbeier.MultiVNC		metainfo	GPL-3.0-only
+mumble	flathub	info.mumble.Mumble		metainfo	BSD-3-Clause
+muse	flathub	io.github.muse_sequencer.Muse		metainfo	GPL-2.0+
+musescore	flathub	org.musescore.MuseScore		metainfo	GPL-3.0-only
+mypaint	debian-dep11	org.mypaint.mypaint	mypaint	metainfo	GPL-2.0+
+naev	flathub	org.naev.Naev		metainfo	GPL-3.0-or-later
+nagstamon	debian-dep11	nagstamon.desktop	nagstamon	desktop-file	
+naps2	flathub	com.naps2.Naps2		metainfo	GPL-2.0-or-later
+nautilus	debian-dep11	org.gnome.Nautilus	nautilus	metainfo	GPL-3.0-or-later
+nemo	debian-dep11	nemo.desktop	nemo	desktop-file	
+neothesia	flathub	com.github.polymeilex.neothesia		metainfo	GPL-3.0-only
+neovim	debian-dep11	nvim.desktop	neovim-runtime	desktop-file	
+nestopia-ue	debian-dep11	nestopia.desktop	nestopia	metainfo	GPL-2.0+
+netpeek	flathub	io.github.zingytomato.netpeek		metainfo	GPL-3.0-or-later
+newelle	flathub	io.github.qwersyk.Newelle		metainfo	GPL-3.0-or-later
+newsflash	flathub	io.gitlab.news_flash.NewsFlash		metainfo	GPL-3.0+
+nextcloud-client	flathub	com.nextcloud.desktopclient.nextcloud		metainfo	GPL-2.0+
+nicotine-plus	flathub	org.nicotine_plus.Nicotine		metainfo	GPL-3.0-or-later
+nitrokey-app	debian-dep11	com.nitrokey.nitrokey-app	nitrokey-app	metainfo	GPL-3.0+
+nitrokey-app2	flathub	com.nitrokey.nitrokey-app2		metainfo	Apache-2.0
+nocturne	flathub	com.jeffser.Nocturne		metainfo	GPL-3.0-or-later
+nomacs	flathub	org.nomacs.ImageLounge		metainfo	GPL-3.0
+normcap	flathub	com.github.dynobo.normcap		metainfo	GPL-3.0-or-later
+notes	flathub	io.github.nuttyartist.notes		metainfo	MPL-2.0
+notify-client	flathub	com.ranfdev.Notify		metainfo	GPL-3.0-or-later
+nucleus	flathub	page.codeberg.lo_vely.Nucleus		metainfo	GPL-3.0-or-later
+numberstation	debian-dep11	org.postmarketos.Numberstation	numberstation	metainfo	GPL-3.0
+nwg-clipman	debian-dep11	nwg-clipman.desktop	nwg-clipman	desktop-file	
+nxdumpclient	flathub	org.v1993.NXDumpClient		metainfo	GPL-3.0-or-later
+oboete	flathub	dev.mariinkys.Oboete		metainfo	GPL-3.0-only
+obs-studio	flathub	com.obsproject.Studio		metainfo	GPL-2.0-or-later
+obsidian	flathub	md.obsidian.Obsidian		metainfo	LicenseRef-proprietary=https://obsidian.md/eula
+ocrfeeder	flathub	org.gnome.OCRFeeder		metainfo	GPL-3.0+
+octave	flathub	org.octave.Octave		metainfo	GPL-3.0+
+okteta	flathub	org.kde.okteta.desktop		metainfo	GPL-2.0 OR GPL-3.0
+onboard	debian-dep11	onboard.desktop	onboard	desktop-file	
+one-click-backup	flathub	io.gitlab.dev_nis.one-click-backup		metainfo	GPL-3.0-or-later
+onioncircuits	debian-dep11	onioncircuits.desktop	onioncircuits	desktop-file	
+onionshare-gui	flathub	org.onionshare.OnionShare		metainfo	GPL-3.0
+open-scq30	flathub	com.oppzippy.OpenSCQ30		metainfo	GPL-3.0+
+openclonk	debian-dep11	openclonk.desktop	openclonk	desktop-file	
+opencpn	debian-dep11	org.opencpn.OpenCPN	opencpn	metainfo	GPL-2.0+
+openfreebuds	flathub	pw.mmk.OpenFreebuds		metainfo	GPL-3.0-or-later
+openmotor	debian-dep11	openmotor.desktop	openmotor	desktop-file	
+openomf	flathub	org.openomf.OpenOMF		metainfo	MIT
+openorienteering-mapper	debian-dep11	mapper.desktop	openorienteering-mapper	desktop-file	
+openrgb	flathub	org.openrgb.OpenRGB		metainfo	GPL-2.0-or-later
+openscad	debian-dep11	org.openscad.OpenSCAD	openscad	metainfo	GPL-3.0+
+openscad-unstable	debian-dep11	org.openscad.OpenSCAD	openscad	metainfo	GPL-3.0+
+openshot-qt	flathub	org.openshot.OpenShot		metainfo	GPL-3.0-or-later
+opensnitch-ui	debian-dep11	io.github.evilsocket.opensnitch	python3-opensnitch-ui	metainfo	GPL-3.0-or-later
+openttd	debian-dep11	openttd.desktop	openttd	desktop-file	
+openttd-jgrpp	debian-dep11	openttd.desktop	openttd	desktop-file	
+orage	debian-dep11	org.xfce.orage	orage	metainfo	GPL-2.0+
+orbvis	flathub	io.github.wojciech_graj.OrbVis		metainfo	GPL-2.0-or-later
+orca-slicer	flathub	com.orcaslicer.OrcaSlicer		metainfo	AGPL-3.0-only
+organicmaps	flathub	app.organicmaps.desktop		metainfo	Apache-2.0
+osdlyrics	debian-dep11	osdlyrics.desktop	osdlyrics	desktop-file	
+osmo	debian-dep11	osmo.desktop	osmo	desktop-file	
+otpclient	flathub	com.github.paolostivanin.OTPClient.desktop		metainfo	GPL-3.0+
+otto-matic	flathub	io.jor.ottomatic		metainfo	CC-BY-NC-SA-4.0
+oversteer	flathub	io.github.berarma.Oversteer		metainfo	GPL-3.0+
+packet	flathub	io.github.nozwock.Packet		metainfo	GPL-3.0+
+padthv1	debian-dep11	org.rncbc.padthv1	padthv1	metainfo	GPL-2.0+
+pageedit	debian-dep11	pageedit.desktop	pageedit	desktop-file	
+paleta	flathub	io.github.nate_xyz.Paleta		metainfo	GPL-3.0-or-later
+palette	flathub	org.gnome.design.Palette		metainfo	GPL-3.0
+pan	debian-dep11	org.gnome.pan	pan	metainfo	GPL-2.0
+pantheon-tweaks	flathub	io.github.pantheon_tweaks.pantheon-tweaks		metainfo	GPL-3.0-or-later
+paper-clip	flathub	io.github.diegoivan.pdf_metadata_editor		metainfo	GPL-3.0-or-later
+papers	flathub	org.gnome.Papers		metainfo	GPL-2.0-or-later
+paperwork	flathub	work.openpaper.Paperwork.desktop		metainfo	GPL-3.0+
+parabolic	flathub	org.nickvision.tubeconverter		metainfo	MIT
+parallel-launcher	flathub	ca.parallel_launcher.ParallelLauncher		metainfo	GPL-3.0
+paraview	flathub	org.paraview.ParaView		metainfo	BSD-3-Clause
+parla	flathub	io.github.trufae.Parla		metainfo	GPL-3.0
+parlatype	flathub	xyz.parlatype.Parlatype		metainfo	GPL-3.0+
+parole	debian-dep11	org.xfce.Parole.desktop	parole	metainfo	GPL-2.0+
+passes	flathub	me.sanchezrodriguez.passes.desktop		metainfo	GPL-3.0-or-later
+pasystray	debian-dep11	pasystray.desktop	pasystray	desktop-file	
+pavucontrol	flathub	org.pulseaudio.pavucontrol		metainfo	GPL-2.0+
+pcmanfm	debian-dep11	pcmanfm.desktop	pcmanfm	desktop-file	
+pdfarranger	flathub	com.github.jeromerobert.pdfarranger		metainfo	GPL-3.0-or-later
+pdfchain	debian-dep11	pdfchain.desktop	pdfchain	desktop-file	
+pdfmixtool	flathub	eu.scarpetta.PDFMixTool		metainfo	GPL-3.0+
+pdftricks	flathub	com.github.muriloventuroso.pdftricks		metainfo	GPL-3.0+
+peek	debian-dep11	com.uploadedlobster.peek.desktop	peek	metainfo	GPL-3.0+
+pegasus-frontend	flathub	org.pegasus_frontend.Pegasus		metainfo	GPL-3.0+
+pencil2d	flathub	org.pencil2d.Pencil2D		metainfo	GPL-2.0-only
+performous	debian-dep11	performous.desktop	performous	desktop-file	
+persepolis	debian-dep11	com.github.persepolisdm.persepolis	persepolis	metainfo	GPL-3.0
+phosh-mobile-settings	debian-dep11	mobi.phosh.MobileSettings.desktop	phosh-mobile-settings	metainfo	GPL-3.0-or-later
+photocollage	debian-dep11	photocollage.desktop	photocollage	metainfo	GPL-2.0+
+photoflare	debian-dep11	io.photoflare.photoflare	photoflare	metainfo	GPL-3.0+
+photoqt	flathub	org.photoqt.PhotoQt		metainfo	GPL-2.0+
+pianobooster	debian-dep11	pianobooster.desktop	pianobooster	desktop-file	
+picard	flathub	org.musicbrainz.Picard		metainfo	GPL-2.0-or-later
+pigment	flathub	com.jeffser.Pigment		metainfo	GPL-3.0-or-later
+pika-backup	flathub	org.gnome.World.PikaBackup		metainfo	GPL-3.0
+pineapple-pictures	flathub	net.blumia.pineapple-pictures		metainfo	MIT
+pingus	debian-dep11	pingus.desktop	pingus	desktop-file	
+pinit	flathub	com.github.ryonakano.pinit		metainfo	GPL-3.0-or-later
+pinta	flathub	com.github.PintaProject.Pinta		metainfo	MIT
+pioneer	flathub	net.pioneerspacesim.Pioneer		metainfo	GPL-3.0-only
+pioneers	debian-dep11	pioneers.desktop	pioneers	desktop-file	
+pipeline	flathub	de.schmidhuberj.tubefeeder		metainfo	GPL-3.0-or-later
+piper	flathub	org.freedesktop.Piper		metainfo	GPL-2.0-or-later
+pithos	flathub	io.github.Pithos		metainfo	GPL-3.0+
+pitivi	flathub	org.pitivi.Pitivi		metainfo	LGPL-2.0+
+pixelorama	flathub	com.orama_interactive.Pixelorama		metainfo	MIT
+plakativ	debian-dep11	de.mister-muffin.plakativ	plakativ	metainfo	GPL-3.0
+planify	flathub	io.github.alainm23.planify		metainfo	GPL-3.0+
+plank	debian-dep11	plank.desktop	plank	metainfo	GPL-3.0
+planner	debian-dep11	app.drey.Planner	planner-data	desktop-file	
+plattenalbum	flathub	de.wagnermartin.Plattenalbum		metainfo	GPL-3.0-or-later
+plover	debian-dep11	plover.desktop	plover	desktop-file	
+plover_4	debian-dep11	plover.desktop	plover	desktop-file	
+pluma	debian-dep11	pluma.desktop	pluma	desktop-file	
+pnmixer	debian-dep11	pnmixer.desktop	pnmixer	desktop-file	
+pods	flathub	com.github.marhkb.Pods		metainfo	GPL-3.0-or-later
+poedit	flathub	net.poedit.Poedit		metainfo	MIT
+poezio	flathub	io.poez.Poezio		metainfo	GPL-3.0+
+pokerth	debian-dep11	pokerth.desktop	pokerth	desktop-file	
+polari	flathub	org.gnome.Polari.desktop		metainfo	GPL-2.0-or-later
+poliedros	flathub	io.github.kriptolix.Poliedros		metainfo	GPL-3.0-or-later
+popsicle	flathub	com.system76.Popsicle		metainfo	MIT
+portfolio-filemanager	flathub	dev.tchx84.Portfolio		metainfo	GPL-3.0-or-later
+praat	debian-dep11	praat.desktop	praat	desktop-file	
+pragha	debian-dep11	pragha.desktop	pragha	desktop-file	
+previewqt	flathub	org.previewqt.PreviewQt		metainfo	GPL-2.0+
+prismlauncher	flathub	org.prismlauncher.PrismLauncher		metainfo	GPL-3.0-only
+process-viewer	debian-dep11	fr.guillaume_gomez.ProcessViewer	process-viewer	metainfo	MIT
+progress-tracker	flathub	io.github.smolblackcat.Progress		metainfo	MIT
+protonplus	flathub	com.vysp3r.ProtonPlus		metainfo	GPL-3.0-or-later
+psi-plus	debian-dep11	com.psi-plus.psi-plus	psi-plus	metainfo	GPL-2.0+
+pspp	flathub	org.gnu.pspp		metainfo	GPL-3.0+
+ptyxis	debian-dep11	org.gnome.Ptyxis	ptyxis	metainfo	GPL-3.0-or-later
+pulseeffects-legacy	flathub	com.github.wwmm.pulseeffects.desktop		metainfo	GPL-3.0
+pulseview	debian-dep11	org.sigrok.PulseView.desktop	pulseview	metainfo	GPL-3.0+
+punes	flathub	io.github.punesemu.puNES		metainfo	GPL-2.0
+pure-maps	flathub	io.github.rinigus.PureMaps		metainfo	GPL-3.0-or-later
+puredata	debian-dep11	org.puredata.pd-gui	puredata-gui	metainfo	BSD-3-Clause
+pwsafe	debian-dep11	pwsafe.desktop	passwordsafe	desktop-file	
+pwvucontrol	flathub	com.saivert.pwvucontrol		metainfo	GPL-3.0-only
+pychess	debian-dep11	pychess.desktop	pychess	metainfo	GPL-3.0
+pympress	debian-dep11	io.github.pympress	pympress	desktop-file	
+pysolfc	debian-dep11	pysol.desktop	pysolfc	desktop-file	
+pyspread	debian-dep11	io.gitlab.pyspread.pyspread	pyspread	metainfo	GPL-3.0-or-later
+pytrainer	debian-dep11	pytrainer.desktop	pytrainer	desktop-file	
+q4wine	debian-dep11	q4wine.desktop	q4wine	desktop-file	
+qFlipper	debian-dep11	one.flipperzero.qflipper	qflipper	metainfo	GPL-3.0-or-later
+qalculate-gtk	debian-dep11	qalculate-gtk.desktop	qalculate-gtk	metainfo	GPL-2.0+
+qalculate-qt	flathub	io.github.Qalculate.qalculate-qt		metainfo	GPL-2.0+
+qbittorrent	flathub	org.qbittorrent.qBittorrent		metainfo	GPL-3.0-or-later and OpenSSL
+qbittorrent-enhanced	flathub	org.qbittorrent.qBittorrent		metainfo	GPL-3.0-or-later and OpenSSL
+qcomicbook	debian-dep11	qcomicbook.desktop	qcomicbook	desktop-file	
+qdigidoc	flathub	ee.ria.qdigidoc4		metainfo	LGPL-2.1-or-later
+qdiskinfo	debian-dep11	qdiskinfo.desktop	qdiskinfo	desktop-file	
+qdmr	debian-dep11	qdmr.desktop	qdmr	desktop-file	
+qgis	flathub	org.qgis.qgis.desktop		metainfo	GPL-2.0+
+qgis-ltr	flathub	org.qgis.qgis.desktop		metainfo	GPL-2.0+
+qgit	debian-dep11	qgit.desktop	qgit	metainfo	GPL-2.0
+qimgv	debian-dep11	qimgv	qimgv	metainfo	GPL-3.0-or-later
+qjackctl	debian-dep11	org.rncbc.qjackctl	qjackctl	metainfo	GPL-2.0+
+qjoypad	debian-dep11	qjoypad.desktop	qjoypad	desktop-file	
+qlcplus	debian-dep11	org.qlcplus.QLCPlus	qlcplus	metainfo	Apache-2.0
+qmidiarp	debian-dep11	qmidiarp.desktop	qmidiarp	metainfo	GPL-2.0
+qmidinet	debian-dep11	org.rncbc.qmidinet	qmidinet	metainfo	GPL-2.0+
+qmmp	debian-dep11	com.ylsoftware.qmmp	qmmp	metainfo	GPL-2.0+
+qpdfview	debian-dep11	qpdfview.desktop	qpdfview	metainfo	GPL-2.0+
+qpwgraph	flathub	org.rncbc.qpwgraph		metainfo	GPL-2.0+
+qsampler	debian-dep11	org.rncbc.qsampler	qsampler	metainfo	GPL-2.0+
+qspeakers	debian-dep11	rocks.noise.qspeakers	qspeakers	metainfo	GPL-3.0-or-later
+qsstv	debian-dep11	qsstv.desktop	qsstv	desktop-file	
+qstopmotion	debian-dep11	qstopmotion.desktop	qstopmotion	desktop-file	
+qsynth	flathub	org.rncbc.qsynth		metainfo	GPL-2.0+
+qtads	debian-dep11	nikos.chantziaras.qtads	qtads	metainfo	GPL-3.0+
+qtcreator	debian-dep11	org.qt-project.qtcreator	qtcreator	metainfo	GPL-3.0
+qtikz	debian-dep11	qtikz.desktop	qtikz	desktop-file	
+qtox	flathub	io.github.qtox.qTox		metainfo	GPL-3.0
+qtpass	debian-dep11	qtpass.desktop	qtpass	metainfo	GPL-3.0
+qtractor	flathub	org.rncbc.qtractor		metainfo	GPL-2.0+
+qtrvsim	debian-dep11	cz.cvut.edu.comparch.qtrvsim	qtrvsim	metainfo	GPL-3.0-or-later
+quadrapassel	flathub	org.gnome.Quadrapassel		metainfo	GPL-3.0+
+quassel	debian-dep11	quassel.desktop	quassel	desktop-file	
+quasselClient	debian-dep11	quasselclient.desktop	quassel-client	desktop-file	
+quick-lookup	flathub	com.github.johnfactotum.QuickLookup		metainfo	GPL-3.0-or-later
+quodlibet	flathub	io.github.quodlibet.QuodLibet		metainfo	GPL-2.0-or-later
+qutebrowser	debian-dep11	org.qutebrowser.qutebrowser	qutebrowser	metainfo	GPL-3.0
+qvge	debian-dep11	qvge.desktop	qvge	desktop-file	
+qview	flathub	com.interversehq.qView		metainfo	GPL-3.0+
+raider	flathub	com.github.ADBeveridge.Raider		metainfo	GPL-3.0-or-later
+rakarrack	debian-dep11	rakarrack.desktop	rakarrack	desktop-file	
+rawtherapee	debian-dep11	com.rawtherapee.RawTherapee	rawtherapee	metainfo	GPL-3.0+
+raze	flathub	org.zdoom.Raze		metainfo	LicenseRef-proprietary=https://github.com/ZDoom/Raze/blob/master/package/common/buildlic.txt
+razergenie	flathub	xyz.z3ntu.razergenie		metainfo	GPL-3.0-or-later
+rclone-browser	debian-dep11	rclone-browser.desktop	rclone-browser	desktop-file	
+read-it-later	flathub	com.belmoussaoui.ReadItLater		metainfo	GPL-3.0-or-later
+reco	flathub	com.github.ryonakano.reco		metainfo	GPL-3.0-or-later
+recoll	debian-dep11	org.recoll.recoll	recollgui	metainfo	GPL-2.0+
+rednotebook	debian-dep11	rednotebook	rednotebook	metainfo	GPL-2.0+
+refine	flathub	page.tesk.Refine		metainfo	GPL-3.0-or-later
+regextester	flathub	com.github.artemanufrij.regextester		metainfo	GPL-3.0+
+remind	debian-dep11	tkremind.desktop	tkremind	desktop-file	
+remmina	flathub	org.remmina.Remmina		metainfo	GPL-2.0+
+renpy	debian-dep11	renpy.desktop	renpy	desktop-file	
+resonance	flathub	io.github.nate_xyz.Resonance		metainfo	GPL-3.0-or-later
+resources	flathub	net.nokyan.Resources		metainfo	GPL-3.0-or-later
+retext	flathub	me.mitya57.ReText		metainfo	GPL-2.0+
+retroarch	debian-dep11	com.libretro.RetroArch	retroarch	metainfo	GPL-3.0
+retroarch-bare	debian-dep11	com.libretro.RetroArch	retroarch	metainfo	GPL-3.0
+rfdump	debian-dep11	rfdump.desktop	rfdump	desktop-file	
+riseup-vpn	debian-dep11	riseup-vpn.desktop	riseup-vpn	desktop-file	
+ristretto	flathub	org.xfce.ristretto		metainfo	GPL-2.0+
+rmg	flathub	com.github.Rosalie241.RMG		metainfo	GPL-3.0-only
+rnote	flathub	com.github.flxzt.rnote		metainfo	GPL-3.0-or-later
+rosegarden	flathub	com.rosegardenmusic.rosegarden		metainfo	GPL-2.0+
+rsibreak	debian-dep11	org.kde.rsibreak	rsibreak	metainfo	GPL-2.0+
+rssguard	flathub	io.github.martinrotter.rssguard		metainfo	GPL-3.0
+ruffle	flathub	rs.ruffle.Ruffle		metainfo	MIT OR Apache-2.0
+ruqola	flathub	org.kde.ruqola		metainfo	GPL-2.0+
+rxvt-unicode	debian-dep11	rxvt-unicode.desktop	rxvt-unicode	desktop-file	
+rxvt-unicode-unwrapped-emoji	debian-dep11	rxvt-unicode.desktop	rxvt-unicode	desktop-file	
+rymdport	flathub	io.github.jacalz.rymdport		metainfo	GPL-3.0-or-later
+saga	debian-dep11	org.saga_gis.saga_gui.desktop	saga	metainfo	GPL-2.0-or-later and LGPL-2.1-or-later
+sakura	debian-dep11	sakura.desktop	sakura	desktop-file	
+samplv1	debian-dep11	org.rncbc.samplv1	samplv1	metainfo	GPL-2.0+
+satellite	debian-dep11	satellite.desktop	satellite-gtk	desktop-file	
+sayonara	debian-dep11	com.sayonara-player.Sayonara	sayonara	metainfo	GPL-3.0+
+schemes	flathub	app.devsuite.Schemes		metainfo	GPL-3.0-or-later
+schismtracker	debian-dep11	schism.desktop	schism	desktop-file	
+scite	debian-dep11	scite.desktop	scite	desktop-file	
+scribus	debian-dep11	scribus.desktop	scribus	metainfo	GPL-2.0+
+scummvm	debian-dep11	org.scummvm.scummvm	scummvm	metainfo	GPL-3.0-or-later
+seabird	flathub	dev.skynomads.Seabird		metainfo	MPL-2.0
+seafile-client	debian-dep11	com.seafile.seafile-applet	seafile-gui	desktop-file	
+seahorse	flathub	org.gnome.seahorse.Application		metainfo	GPL-2.0+ and LGPL-2.0+
+sequeler	flathub	io.github.ellie_commons.sequeler		metainfo	GPL-3.0+
+serigy	flathub	io.github.cleomenezesjr.Serigy		metainfo	GPL-3.0-or-later
+setzer	flathub	org.cvfosammmm.Setzer		metainfo	GPL-3.0-or-later
+sfxr-qt	debian-dep11	com.agateau.sfxr-qt	sfxr-qt	desktop-file	
+sgdboop	flathub	com.steamgriddb.SGDBoop		metainfo	Zlib
+share-preview	flathub	com.rafaelmardojai.SharePreview		metainfo	GPL-3.0+
+shortwave	flathub	de.haeckerfelix.Shortwave		metainfo	GPL-3.0-or-later
+shotcut	flathub	org.shotcut.Shotcut		metainfo	GPL-3.0-only
+shotwell	flathub	org.gnome.Shotwell		metainfo	LGPL-2.1+
+showtime	flathub	org.gnome.Showtime		metainfo	GPL-3.0-or-later
+shutter	debian-dep11	org.shutterproject.shutter	shutter	metainfo	GPL-3.0+
+sigil	debian-dep11	sigil.desktop	sigil	desktop-file	
+simple-scan	flathub	org.gnome.SimpleScan		metainfo	GPL-3.0+
+simplescreenrecorder	debian-dep11	be.maartenbaert.simplescreenrecorder	simplescreenrecorder	metainfo	GPL-3.0+
+sioyek	debian-dep11	sioyek.desktop	sioyek	desktop-file	
+sirikali	flathub	io.github.mhogomchungu.sirikali		metainfo	GPL-2.0-or-later
+siril	flathub	org.siril.Siril		metainfo	GPL-3.0+
+skrooge	flathub	org.kde.skrooge		metainfo	GPL-2.0+
+slack	flathub	com.slack.Slack		metainfo	LicenseRef-proprietary=https://slack.com/terms-of-service/user
+smile	flathub	it.mijorus.smile		metainfo	GPL-3.0-or-later
+smplayer	debian-dep11	info.smplayer.SMPlayer	smplayer	metainfo	GPL-2.0-or-later
+snapper-gui	debian-dep11	snapper-gui.desktop	snapper-gui	desktop-file	
+snapshot	flathub	org.gnome.Snapshot		metainfo	GPL-3.0-or-later
+snoop	flathub	de.philippun1.Snoop.desktop		metainfo	GPL-3.0-or-later
+solfege	debian-dep11	solfege.desktop	solfege	desktop-file	
+solvespace	debian-dep11	com.solvespace.SolveSpace	solvespace	metainfo	GPL-3.0-or-later
+sonata	debian-dep11	sonata.desktop	sonata	desktop-file	
+songrec	flathub	re.fossplant.songrec		metainfo	GPL-3.0+
+sonic-pi	debian-dep11	sonic-pi.desktop	sonic-pi	desktop-file	
+sonic-visualiser	debian-dep11	sonic-visualiser.desktop	sonic-visualiser	desktop-file	
+sopwith	debian-dep11	sopwith.desktop	sopwith	desktop-file	
+sound-juicer	flathub	org.gnome.SoundJuicer.desktop		metainfo	GPL-2.0+
+spatialite-gui	debian-dep11	spatialite-gui.desktop	spatialite-gui	desktop-file	
+spedread	flathub	com.github.Darazaki.Spedread		metainfo	GPL-3.0-or-later
+speedcrunch	flathub	org.speedcrunch.SpeedCrunch		metainfo	GPL-2.0+
+speedtest	flathub	xyz.ketok.Speedtest		metainfo	GPL-3.0-or-later
+spek	debian-dep11	cc.spek.Spek	spek	metainfo	GPL-3.0
+spice-up	flathub	com.github.philip_scott.spice-up		metainfo	GPL-3.0+
+spotify	flathub	com.spotify.Client		metainfo	LicenseRef-proprietary=https://www.spotify.com/us/legal/end-user-agreement/
+spyder	debian-dep11	org.spyder_ide.spyder	spyder	metainfo	MIT
+sqlitebrowser	debian-dep11	sqlitebrowser.desktop	sqlitebrowser	metainfo	MPL-2.0 and GPL-3.0+
+srain	flathub	im.srain.Srain		metainfo	GPL-3.0
+steam	flathub	com.valvesoftware.Steam		metainfo	LicenseRef-proprietary
+steelix	debian-dep11	com.helix_editor.Helix	hx	metainfo	MPL-2.0
+stella	debian-dep11	stella.desktop	stella	desktop-file	
+stellarium	flathub	org.stellarium.Stellarium		metainfo	GPL-2.0-or-later
+sticky-notes	flathub	com.vixalien.sticky		metainfo	MIT
+stockpile	flathub	garden.turtle.Jellybean		metainfo	AGPL-3.0-or-later
+strawberry	flathub	org.strawberrymusicplayer.strawberry		metainfo	GPL-3.0+
+subtitlecomposer	flathub	org.kde.subtitlecomposer		metainfo	GPL-2.0+
+subtitleeditor	debian-dep11	org.kitone.subtitleeditor	subtitleeditor	desktop-file	
+sunshine	flathub	dev.lizardbyte.app.Sunshine		metainfo	GPL-3.0-only
+supercollider	debian-dep11	SuperColliderIDE.desktop	supercollider-ide	desktop-file	
+supertuxkart-server	debian-dep11	supertuxkart.desktop	supertuxkart	metainfo	GPL-3.0+
+survex	debian-dep11	survex-aven.desktop	survex-aven	desktop-file	
+svxlink	debian-dep11	org.svxlink.Qtel	qtel	metainfo	GPL-2.0
+swell-foop	flathub	org.gnome.SwellFoop		metainfo	GPL-3.0+
+switcheroo	flathub	io.gitlab.adhami3310.Converter		metainfo	GPL-3.0-only
+switchfin	flathub	fun.dragonfly.switchfin		metainfo	Apache-2.0
+symbolic-preview	flathub	org.gnome.design.SymbolicPreview		metainfo	GPL-3.0+
+synapse	debian-dep11	synapse.desktop	synapse	desktop-file	
+syncplay	debian-dep11	syncplay.desktop	syncplay	desktop-file	
+syncthing	debian-dep11	syncthing-ui.desktop	syncthing	desktop-file	
+syncthingtray	debian-dep11	io.github.martchus.syncthingtray	syncthingtray	metainfo	GPL-2.0+
+synfigstudio	flathub	org.synfig.SynfigStudio		metainfo	GPL-3.0
+synthv1	debian-dep11	org.rncbc.synthv1	synthv1	metainfo	GPL-2.0+
+sysprof	debian-dep11	org.gnome.Sysprof	sysprof	metainfo	GPL-3.0+
+system-config-printer	debian-dep11	system-config-printer.desktop	system-config-printer	metainfo	GPL-2.0+
+szyszka	flathub	com.github.qarmin.szyszka		metainfo	MIT
+tagger	flathub	org.nickvision.tagger		metainfo	MIT
+taisei	flathub	org.taisei_project.Taisei		metainfo	MIT and CC-BY-4.0 and CC0-1.0
+tali	flathub	org.gnome.Tali		metainfo	GPL-2.0+
+tangram	flathub	re.sonny.Tangram		metainfo	GPL-3.0
+tasks	flathub	dev.edfloreshz.Tasks		metainfo	GPL-3.0-only
+tauno-monitor	flathub	art.taunoerik.tauno-monitor		metainfo	GPL-3.0-or-later
+teeworlds	debian-dep11	teeworlds.desktop	teeworlds	desktop-file	
+telegram-desktop	flathub	org.telegram.desktop		metainfo	GPL-3.0
+telegraph	flathub	io.github.fkinoshita.Telegraph		metainfo	GPL-3.0-only
+teleprompter	flathub	io.github.nokse22.teleprompter.desktop		metainfo	GPL-3.0-or-later
+tellico	flathub	org.kde.tellico.desktop		metainfo	GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+tennix	debian-dep11	tennix.desktop	tennix	desktop-file	
+terminator	debian-dep11	terminator.desktop	terminator	metainfo	GPL-2.0-only
+texmacs	debian-dep11	texmacs.desktop	texmacs-bin	desktop-file	
+texmaker	debian-dep11	texmaker.desktop	texmaker	metainfo	GPL-2.0-or-later
+texstudio	debian-dep11	org.texstudio.TeXstudio	texstudio	metainfo	GPL-2.0
+textcompare	flathub	io.github.josephmawa.TextCompare		metainfo	GPL-3.0-or-later
+textpieces	flathub	io.gitlab.liferooter.TextPieces		metainfo	GPL-3.0-or-later
+texworks	flathub	org.tug.texworks		metainfo	GPL-2.0+
+the-legend-of-edgar	debian-dep11	edgar.desktop	edgar	desktop-file	
+theforceengine	flathub	io.github.theforceengine.tfe		metainfo	GPL-2.0
+thunar	debian-dep11	org.xfce.thunar	thunar	metainfo	GPL-2.0
+thunderbird	flathub	org.mozilla.thunderbird		metainfo	MPL-2.0
+ticketbooth	debian-dep11	me.iepure.Ticketbooth	ticketbooth	metainfo	GPL-3.0-or-later
+tidal-cycles-full	debian-dep11	SuperColliderIDE.desktop	supercollider-ide	desktop-file	
+tikzit	debian-dep11	tikzit.desktop	tikzit	desktop-file	
+tilda	debian-dep11	tilda.desktop	tilda	metainfo	GPL-2.0
+tiled	flathub	org.mapeditor.Tiled.desktop		metainfo	GPL-2.0+ and BSD-2-Clause
+tilem	debian-dep11	tilem2.desktop	tilem	desktop-file	
+tilix	debian-dep11	com.gexperts.Tilix	tilix	metainfo	MPL-2.0
+timeshift	debian-dep11	timeshift-gtk.desktop	timeshift	metainfo	GPL-2.0-or-later
+tint2	debian-dep11	tint2.desktop	tint2	desktop-file	
+tiny-wii-backup-manager	flathub	it.mq1.TinyWiiBackupManager		metainfo	GPL-3.0-only
+tipp10	flathub	com.gitlab.tipp10.tipp10		metainfo	GPL-2.0-only
+tonearm	flathub	dev.dergs.Tonearm		metainfo	GPL-3.0-or-later
+tortoisehg	debian-dep11	thg.desktop	tortoisehg	desktop-file	
+totem	flathub	org.gnome.Totem.desktop		metainfo	GPL-2.0+
+toxic	debian-dep11	toxic.desktop	toxic	desktop-file	
+tqsl	flathub	org.arrl.trustedqsl		metainfo	BSD-4-Clause
+trackballs	debian-dep11	trackballs.desktop	trackballs	metainfo	GPL-2.0+
+transmission-remote-gtk	flathub	io.github.TransmissionRemoteGtk		metainfo	GPL-2.0+
+trayscale	flathub	dev.deedles.Trayscale		metainfo	MIT
+treesheets	flathub	com.strlen.TreeSheets		metainfo	Zlib
+tremotesf	flathub	org.equeim.Tremotesf		metainfo	GPL-3.0+
+tsukimi	flathub	moe.tsuna.tsukimi		metainfo	GPL-3.0-or-later
+tuba	flathub	dev.geopjr.Tuba		metainfo	GPL-3.0-only
+tuhi	flathub	org.freedesktop.Tuhi		metainfo	GPL-2.0+
+turnon	flathub	de.swsnr.turnon		metainfo	EUPL-1.2
+turntable	flathub	dev.geopjr.Turntable		metainfo	GPL-3.0-only
+turtle	flathub	de.philippun1.turtle		metainfo	GPL-3.0+
+tuxguitar	debian-dep11	tuxguitar.desktop	tuxguitar	desktop-file	
+twinkle	debian-dep11	twinkle.desktop	twinkle	desktop-file	
+typesetter	flathub	net.trowell.typesetter		metainfo	GPL-3.0-or-later
+typography	flathub	org.gnome.design.Typography		metainfo	GPL-3.0
+uefitool	debian-dep11	uefitool.desktop	uefitool	desktop-file	
+uget	debian-dep11	uget-gtk.desktop	uget	desktop-file	
+unofficial-homestuck-collection	flathub	dev.bambosh.UnofficialHomestuckCollection		metainfo	GPL-3.0
+upnp-router-control	flathub	org.upnproutercontrol.UPnPRouterControl		metainfo	GPL-3.0-or-later
+upscaler	flathub	io.gitlab.theevilskeleton.Upscaler		metainfo	GPL-3.0
+usbkvm	flathub	net.carrotindustries.usbkvm		metainfo	GPL-3.0
+usbview	debian-dep11	com.kroah.usbview	usbview	metainfo	GPL-2.0-only
+uzdoom	flathub	org.zdoom.UZDoom		metainfo	GPL-3.0
+valuta	flathub	io.github.idevecore.Valuta		metainfo	GPL-3.0-or-later
+varia	flathub	io.github.giantpinkrobots.varia		metainfo	MPL-2.0
+variety	debian-dep11	variety.desktop	variety	metainfo	GPL-3.0
+veloren	flathub	net.veloren.veloren		metainfo	GPL-3.0-or-later
+vermouth	flathub	com.dekomote.vermouth		metainfo	MIT
+veroroute	debian-dep11	veroroute.desktop	veroroute	desktop-file	
+vibrantlinux	flathub	io.github.libvibrant.vibrantLinux		metainfo	MIT
+vidcutter	flathub	com.ozmartians.VidCutter.desktop		metainfo	GPL-3.0+
+video-downloader	flathub	com.github.unrud.VideoDownloader		metainfo	GPL-3.0-or-later
+video-trimmer	flathub	org.gnome.gitlab.YaLTeR.VideoTrimmer		metainfo	GPL-3.0-or-later
+viewnior	debian-dep11	viewnior.desktop	viewnior	metainfo	GPL-3.0+
+viking	debian-dep11	viking.desktop	viking	desktop-file	
+vim	debian-dep11	vim.desktop	vim-common	desktop-file	
+vinegar	flathub	org.vinegarhq.Vinegar		metainfo	GPL-3.0-only
+vipsdisp	flathub	org.libvips.vipsdisp		metainfo	MIT
+virt-manager	debian-dep11	virt-manager.desktop	virt-manager	metainfo	GPL-2.0+
+virt-viewer	debian-dep11	remote-viewer	virt-viewer	metainfo	GPL-2.0+
+vitetris	debian-dep11	vitetris.desktop	vitetris	desktop-file	
+vlc	debian-dep11	org.videolan.vlc	vlc	metainfo	GPL-2.0+
+vmpk	flathub	net.sourceforge.VMPK		metainfo	GPL-3.0-or-later
+vokoscreen-ng	debian-dep11	de.volkoh.linuxecke.vokoscreen_ng	vokoscreen-ng	metainfo	GPL-2.0-only
+vorta	flathub	com.borgbase.Vorta		metainfo	GPL-3.0-only
+vscode	flathub	com.visualstudio.code		metainfo	LicenseRef-proprietary=https://code.visualstudio.com/license
+vscodium	flathub	com.vscodium.codium		metainfo	MIT
+vym	debian-dep11	vym.desktop	vym	desktop-file	
+warehouse	flathub	io.github.flattool.Warehouse.desktop		metainfo	GPL-3.0-only
+warp	flathub	app.drey.Warp		metainfo	GPL-3.0-only
+warpinator	flathub	org.x.Warpinator		metainfo	GPL-3.0+
+watchmate	flathub	io.gitlab.azymohliad.WatchMate		metainfo	GPL-3.0
+waycheck	flathub	dev.serebit.Waycheck		metainfo	Apache-2.0
+waylyrics	flathub	io.github.waylyrics.Waylyrics		metainfo	MIT
+web-archives	flathub	com.github.birros.WebArchives.desktop		metainfo	GPL-3.0+
+webcamoid	debian-dep11	io.github.webcamoid.Webcamoid	webcamoid	metainfo	GPL-3.0-or-later
+webfont-bundler	flathub	com.rafaelmardojai.WebfontKitGenerator		metainfo	GPL-3.0-or-later
+welle-io	flathub	io.welle.welle-gui		metainfo	GPL-2.0+
+wesnoth	flathub	org.wesnoth.Wesnoth		metainfo	GPL-2.0-or-later
+wezterm	flathub	org.wezfurlong.wezterm		metainfo	MIT
+wfview	debian-dep11	org.wfview.wfview	wfview	metainfo	GPL-3.0-or-later
+whatip	flathub	org.gabmus.whatip		metainfo	GPL-3.0+
+whatsie	flathub	com.ktechpit.whatsie		metainfo	MIT
+wheelwizard	flathub	io.github.TeamWheelWizard.WheelWizard		metainfo	GPL-3.0
+wifi-qr	debian-dep11	org.debian.wifi-qr	wifi-qr	metainfo	GPL-3.0+
+wike	flathub	com.github.hugolabe.Wike		metainfo	GPL-3.0-or-later
+wildcard	flathub	net.ffkkinos.Wildcard		metainfo	GPL-3.0-or-later
+wiliwili	flathub	cn.xfangfang.wiliwili		metainfo	GPL-3.0-only
+wireshark	flathub	org.wireshark.Wireshark		metainfo	GPL-2.0
+wivrn	flathub	io.github.wivrn.wivrn		metainfo	GPL-3.0-or-later
+wordbook	flathub	dev.mufeed.Wordbook		metainfo	GPL-3.0-or-later
+wordgrinder	debian-dep11	wordgrinder.desktop	wordgrinder-x11	desktop-file	
+worker	debian-dep11	de.boomerangsworld.worker	worker	metainfo	GPL-2.0-or-later
+workrave	debian-dep11	org.workrave.workrave	workrave	metainfo	GPL-3.0-or-later
+wpa_supplicant_gui	debian-dep11	wpa_gui.desktop	wpagui	desktop-file	
+wsjtx	debian-dep11	wsjtx.desktop	wsjtx	desktop-file	
+wxformbuilder	debian-dep11	org.wxformbuilder.wxFormBuilder	wxformbuilder	metainfo	GPL-2.0+
+wxhexeditor	debian-dep11	wxHexEditor.desktop	wxhexeditor	desktop-file	
+wxmaxima	flathub	io.github.wxmaxima_developers.wxMaxima		metainfo	GPL-2.0-or-later
+x11vnc	debian-dep11	x11vnc.desktop	x11vnc	desktop-file	
+xaos	flathub	io.github.xaos_project.XaoS		metainfo	GPL-2.0+
+xarchiver	debian-dep11	xarchiver.desktop	xarchiver	desktop-file	
+xca	flathub	de.hohnstaedt.xca		metainfo	BSD-3-Clause
+xchm	debian-dep11	com.github.xchm	xchm	metainfo	GPL-2.0
+xdaliclock	debian-dep11	xdaliclock.desktop	xdaliclock	desktop-file	
+xfburn	debian-dep11	org.xfce.xfburn	xfburn	metainfo	GPL-2.0+
+xfce4-appfinder	debian-dep11	org.xfce.xfce4-appfinder	xfce4-appfinder	metainfo	GPL-2.0+
+xfce4-dict	debian-dep11	xfce4-dict.desktop	xfce4-dict	desktop-file	
+xfce4-panel-profiles	debian-dep11	org.xfce.PanelProfiles	xfce4-panel-profiles	metainfo	GPL-3.0-or-later
+xfce4-screenshooter	debian-dep11	org.xfce.screenshooter	xfce4-screenshooter	metainfo	GPL-2.0+
+xfce4-taskmanager	debian-dep11	xfce4-taskmanager.desktop	xfce4-taskmanager	desktop-file	
+xfce4-terminal	debian-dep11	xfce4-terminal.desktop	xfce4-terminal	desktop-file	
+xfe	debian-dep11	xfe.desktop	xfe	desktop-file	
+xfig	debian-dep11	org.xfig.xfig	xfig	metainfo	Xfig
+xinput-calibrator	debian-dep11	org.freedesktop.software.xinput_calibrator	xinput-calibrator	metainfo	
+xiphos	debian-dep11	xiphos.desktop	xiphos	metainfo	GPL-2.0+
+xmlcopyeditor	debian-dep11	xmlcopyeditor.desktop	xmlcopyeditor	desktop-file	
+xnec2c	debian-dep11	xnec2c.desktop	xnec2c	desktop-file	
+xournalpp	flathub	com.github.xournalpp.xournalpp		metainfo	GPL-2.0
+xpad	debian-dep11	net.launchpad.xpad	xpad	metainfo	GPL-3.0
+xsensors	debian-dep11	com.github.mystro256.xsensors	xsensors	metainfo	GPL-2.0+
+xsnow	debian-dep11	xsnow.desktop	xsnow	metainfo	GPL-3.0+
+xygrib	debian-dep11	xygrib.desktop	xygrib	desktop-file	
+yambar	debian-dep11	yambar.desktop	yambar	desktop-file	
+ymuse	flathub	com.yktoo.ymuse		metainfo	Apache-2.0
+yoshimi	debian-dep11	net.sourceforge.projects.yoshimi_2247	yoshimi	metainfo	GPL-2.0+
+yubioath-flutter	flathub	com.yubico.yubioath		metainfo	BSD-2-Clause
+yuview	flathub	de.rwth_aachen.ient.YUView		metainfo	GPL-3.0-or-later
+zapzap	flathub	com.rtosta.zapzap		metainfo	GPL-3.0-or-later
+zatackax	debian-dep11	zatackax.desktop	zatacka	desktop-file	
+zaz	debian-dep11	zaz.desktop	zaz	desktop-file	
+zed-editor	flathub	dev.zed.Zed		metainfo	AGPL-3.0-or-later and Apache-2.0 and GPL-3.0-or-later
+zegrapher	debian-dep11	ZeGrapher.desktop	zegrapher	desktop-file	
+zenmap	debian-dep11	zenmap.desktop	zenmap	desktop-file	
+zim	flathub	org.zim_wiki.Zim		metainfo	GPL-2.0+
+zint-qt	debian-dep11	zint-qt.desktop	zint-qt	desktop-file	
+zoom-us	flathub	us.zoom.Zoom		metainfo	LicenseRef-proprietary
+kdePackages.akonadi-import-wizard	debian-dep11	org.kde.akonadiimportwizard	akonadi-import-wizard	desktop-file	
+kdePackages.akregator	flathub	org.kde.akregator		metainfo	GPL-2.0+
+kdePackages.alligator	flathub	org.kde.alligator		metainfo	GPL-2.0-or-later
+kdePackages.angelfish	flathub	org.kde.angelfish		metainfo	GPL-2.0-or-later
+kdePackages.arianna	flathub	org.kde.arianna		metainfo	GPL-3.0
+kdePackages.ark	flathub	org.kde.ark.desktop		metainfo	GPL-2.0+
+kdePackages.artikulate	flathub	org.kde.artikulate.desktop		metainfo	GPL-2.0+
+kdePackages.audex	flathub	org.kde.audex		metainfo	GPL-3.0-or-later
+kdePackages.audiotube	flathub	org.kde.audiotube		metainfo	GPL-2.0+
+kdePackages.blinken	flathub	org.kde.blinken.desktop		metainfo	GPL-2.0-or-later
+kdePackages.bomber	flathub	org.kde.bomber		metainfo	GPL-2.0+
+kdePackages.bovo	flathub	org.kde.bovo		metainfo	GPL-2.0+
+kdePackages.calindori	flathub	org.kde.calindori		metainfo	GPL-3.0+
+kdePackages.cantor	flathub	org.kde.cantor.desktop		metainfo	GPL-2.0+
+kdePackages.discover	debian-dep11	org.kde.discover.desktop	plasma-discover	metainfo	GPL-2.0+
+kdePackages.dolphin	flathub	org.kde.dolphin.desktop		metainfo	GPL-2.0-or-later
+kdePackages.dragon	flathub	org.kde.dragonplayer		metainfo	GPL-2.0+
+kdePackages.elisa	flathub	org.kde.elisa.desktop		metainfo	LGPL-3.0
+kdePackages.falkon	flathub	org.kde.falkon.desktop		metainfo	GPL-3.0+
+kdePackages.filelight	flathub	org.kde.filelight.desktop		metainfo	GPL-2.0+
+kdePackages.francis	flathub	org.kde.francis		metainfo	GPL-3.0-or-later
+kdePackages.ghostwriter	flathub	org.kde.ghostwriter.desktop		metainfo	GPL-3.0+
+kdePackages.granatier	flathub	org.kde.granatier		metainfo	GPL-2.0+
+kdePackages.gwenview	flathub	org.kde.gwenview.desktop		metainfo	GPL-2.0+
+kdePackages.isoimagewriter	flathub	org.kde.isoimagewriter.desktop		metainfo	GPL-3.0
+kdePackages.juk	flathub	org.kde.juk.desktop		metainfo	GPL-2.0+
+kdePackages.k3b	debian-dep11	org.kde.k3b.desktop	k3b	metainfo	
+kdePackages.kaddressbook	debian-dep11	org.kde.kaddressbook.desktop	kaddressbook	metainfo	GPL-2.0+
+kdePackages.kalarm	debian-dep11	org.kde.kalarm.desktop	kalarm	metainfo	GPL-2.0+
+kdePackages.kalgebra	flathub	org.kde.kalgebra		metainfo	GPL-2.0+
+kdePackages.kalk	flathub	org.kde.kalk		metainfo	GPL-3.0-or-later
+kdePackages.kalm	flathub	org.kde.kalm		metainfo	GPL-2.0-or-later
+kdePackages.kalzium	flathub	org.kde.kalzium.desktop		metainfo	GPL-2.0+
+kdePackages.kamoso	flathub	org.kde.kamoso		metainfo	GPL-2.0+
+kdePackages.kanagram	flathub	org.kde.kanagram.desktop		metainfo	GPL-2.0+
+kdePackages.kapman	flathub	org.kde.kapman		metainfo	GPL-2.0+
+kdePackages.kapptemplate	debian-dep11	org.kde.kapptemplate.desktop	kapptemplate	metainfo	GPL-2.0-or-later
+kdePackages.kasts	flathub	org.kde.kasts		metainfo	GPL-2.0-or-later
+kdePackages.kate	flathub	org.kde.kate.desktop		metainfo	LGPL-2.1+
+kdePackages.katomic	flathub	org.kde.katomic		metainfo	GPL-2.0+
+kdePackages.kbackup	flathub	org.kde.kbackup		metainfo	GPL-2.0+
+kdePackages.kblackbox	flathub	org.kde.kblackbox		metainfo	GPL-2.0+
+kdePackages.kblocks	flathub	org.kde.kblocks		metainfo	GPL-2.0+
+kdePackages.kbounce	flathub	org.kde.kbounce		metainfo	GPL-2.0+
+kdePackages.kbreakout	flathub	org.kde.kbreakout		metainfo	GPL-2.0+
+kdePackages.kbruch	flathub	org.kde.kbruch.desktop		metainfo	GPL-2.0+
+kdePackages.kcachegrind	flathub	org.kde.kcachegrind.desktop		metainfo	GPL-2.0-or-later
+kdePackages.kcalc	flathub	org.kde.kcalc.desktop		metainfo	GPL-2.0+
+kdePackages.kcharselect	flathub	org.kde.kcharselect		metainfo	GPL-2.0+
+kdePackages.kclock	flathub	org.kde.kclock		metainfo	GPL-2.0-or-later
+kdePackages.kcolorchooser	flathub	org.kde.kcolorchooser.desktop		metainfo	MIT
+kdePackages.kde-dev-utils	flathub	org.kde.kuiviewer		metainfo	LGPL-2.0
+kdePackages.kdenlive	flathub	org.kde.kdenlive.desktop		metainfo	GPL-3.0-only
+kdePackages.kdevelop	flathub	org.kde.kdevelop.desktop		metainfo	GPL-2.0-or-later
+kdePackages.kdf	flathub	org.kde.kdf		metainfo	GPL-2.0+
+kdePackages.kdialog	debian-dep11	org.kde.kdialog	kdialog	metainfo	GPL-2.0+
+kdePackages.kdiamond	flathub	org.kde.kdiamond		metainfo	GPL-2.0+
+kdePackages.kdominate	flathub	org.kde.kdominate		metainfo	GPL-2.0+
+kdePackages.keepsecret	flathub	org.kde.keepsecret		metainfo	GPL-2.0-or-later
+kdePackages.keysmith	flathub	org.kde.keysmith		metainfo	GPL-3.0-or-later
+kdePackages.kfind	flathub	org.kde.kfind		metainfo	GPL-2.0-or-later
+kdePackages.kfourinline	flathub	org.kde.kfourinline		metainfo	GPL-2.0+
+kdePackages.kgeography	flathub	org.kde.kgeography.desktop		metainfo	GPL-2.0+
+kdePackages.kget	flathub	org.kde.kget		metainfo	GPL-2.0+
+kdePackages.kgoldrunner	flathub	org.kde.kgoldrunner		metainfo	GPL-2.0+
+kdePackages.kgpg	debian-dep11	org.kde.kgpg.desktop	kgpg	metainfo	GPL-2.0+
+kdePackages.kgraphviewer	flathub	org.kde.kgraphviewer.desktop		metainfo	GPL-2.0+
+kdePackages.khangman	flathub	org.kde.khangman.desktop		metainfo	GPL-2.0+
+kdePackages.khelpcenter	debian-dep11	org.kde.khelpcenter	khelpcenter	metainfo	GPL-2.0+
+kdePackages.kig	flathub	org.kde.kig.desktop		metainfo	GPL-2.0-or-later
+kdePackages.kigo	flathub	org.kde.kigo		metainfo	GPL-2.0+
+kdePackages.killbots	flathub	org.kde.killbots		metainfo	GPL-2.0+ and GFDL-1.3
+kdePackages.kimagemapeditor	flathub	org.kde.kimagemapeditor.desktop		metainfo	GPL-2.0+
+kdePackages.kinfocenter	debian-dep11	org.kde.kinfocenter	kinfocenter	metainfo	GPL-2.0-or-later
+kdePackages.kiriki	flathub	org.kde.kiriki		metainfo	GPL-2.0+
+kdePackages.kiten	flathub	org.kde.kiten.desktop		metainfo	GPL-2.0+
+kdePackages.kjumpingcube	flathub	org.kde.kjumpingcube		metainfo	GPL-2.0+ and GFDL-1.3
+kdePackages.kleopatra	flathub	org.kde.kleopatra		metainfo	GPL-2.0+
+kdePackages.klettres	flathub	org.kde.klettres.desktop		metainfo	GPL-2.0+
+kdePackages.klevernotes	flathub	org.kde.klevernotes		metainfo	GPL-3.0-or-later
+kdePackages.klickety	flathub	org.kde.klickety		metainfo	GPL-2.0+
+kdePackages.klines	flathub	org.kde.klines		metainfo	GPL-2.0
+kdePackages.kmag	debian-dep11	org.kde.kmag	kmag	metainfo	GPL-2.0+
+kdePackages.kmahjongg	flathub	org.kde.kmahjongg		metainfo	GPL-2.0+
+kdePackages.kmenuedit	debian-dep11	org.kde.kmenuedit.desktop	kmenuedit	metainfo	GPL-2.0+
+kdePackages.kmines	flathub	org.kde.kmines		metainfo	GPL-2.0+
+kdePackages.kmix	debian-dep11	org.kde.kmix.desktop	kmix	metainfo	GPL-2.0+
+kdePackages.kmousetool	debian-dep11	org.kde.kmousetool	kmousetool	metainfo	GPL-2.0+
+kdePackages.kmouth	debian-dep11	org.kde.kmouth	kmouth	metainfo	GPL-2.0-or-later
+kdePackages.kmplot	flathub	org.kde.kmplot.desktop		metainfo	GPL-2.0+
+kdePackages.knavalbattle	flathub	org.kde.knavalbattle		metainfo	GPL-2.0+
+kdePackages.knetwalk	flathub	org.kde.knetwalk		metainfo	GPL-2.0+
+kdePackages.knights	flathub	org.kde.knights		metainfo	GPL-2.0+
+kdePackages.koko	flathub	org.kde.koko.desktop		metainfo	LGPL-2.1-only OR LGPL-3.0-only
+kdePackages.kolf	flathub	org.kde.kolf		metainfo	GPL-2.0+
+kdePackages.kollision	flathub	org.kde.kollision		metainfo	GPL-2.0+
+kdePackages.kolourpaint	flathub	org.kde.kolourpaint.desktop		metainfo	BSD-2-Clause and LGPL-2.0+ and GFDL-1.2
+kdePackages.kompare	flathub	org.kde.kompare.desktop		metainfo	GPL-2.0+
+kdePackages.kongress	flathub	org.kde.kongress.desktop		metainfo	GPL-3.0+
+kdePackages.konquest	flathub	org.kde.konquest		metainfo	GPL-2.0+
+kdePackages.konsole	flathub	org.kde.konsole.desktop		metainfo	GPL-2.0+
+kdePackages.kontact	flathub	org.kde.kontact		metainfo	GPL-2.0+
+kdePackages.kontrast	flathub	org.kde.kontrast		metainfo	GPL-3.0-or-later
+kdePackages.konversation	flathub	org.kde.konversation.desktop		metainfo	GPL-2.0+
+kdePackages.korganizer	debian-dep11	org.kde.korganizer.desktop	korganizer	metainfo	GPL-2.0+
+kdePackages.kpat	flathub	org.kde.kpat		metainfo	GPL-2.0+
+kdePackages.krdc	flathub	org.kde.krdc.desktop		metainfo	GPL-2.0+
+kdePackages.krecorder	flathub	org.kde.krecorder		metainfo	GPL-3.0-or-later
+kdePackages.kreversi	flathub	org.kde.kreversi		metainfo	GPL-2.0+
+kdePackages.krfb	debian-dep11	org.kde.krfb.desktop	krfb	metainfo	GPL-2.0+
+kdePackages.kruler	flathub	org.kde.kruler.desktop		metainfo	GPL-2.0+
+kdePackages.kshisen	flathub	org.kde.kshisen		metainfo	GPL-2.0+
+kdePackages.ksirk	flathub	org.kde.ksirk		metainfo	GPL-2.0+
+kdePackages.ksnakeduel	flathub	org.kde.ksnakeduel		metainfo	GPL-2.0+
+kdePackages.kspaceduel	debian-dep11	org.kde.kspaceduel	kspaceduel	metainfo	GPL-2.0+
+kdePackages.ksquares	flathub	org.kde.ksquares		metainfo	GPL-2.0+
+kdePackages.ksudoku	flathub	org.kde.ksudoku		metainfo	GPL-2.0-only
+kdePackages.ksystemlog	debian-dep11	org.kde.ksystemlog	ksystemlog	metainfo	GPL-2.0-or-later
+kdePackages.kteatime	flathub	org.kde.kteatime.desktop		metainfo	GPL-2.0+
+kdePackages.ktimer	debian-dep11	org.kde.ktimer	ktimer	metainfo	GPL-2.0+
+kdePackages.ktorrent	flathub	org.kde.ktorrent.desktop		metainfo	GPL-2.0+
+kdePackages.ktouch	flathub	org.kde.ktouch.desktop		metainfo	GPL-2.0+
+kdePackages.ktrip	flathub	org.kde.ktrip		metainfo	GPL-2.0-or-later
+kdePackages.ktuberling	flathub	org.kde.ktuberling		metainfo	GPL-2.0+
+kdePackages.kturtle	flathub	org.kde.kturtle.desktop		metainfo	GPL-2.0+
+kdePackages.kubrick	flathub	org.kde.kubrick		metainfo	GPL-2.0+
+kdePackages.kwalletmanager	flathub	org.kde.kwalletmanager		metainfo	GPL-2.0+
+kdePackages.kwave	flathub	org.kde.kwave		metainfo	GPL-2.0+
+kdePackages.kweather	flathub	org.kde.kweather		metainfo	GPL-2.0-or-later
+kdePackages.kwordquiz	flathub	org.kde.kwordquiz.desktop		metainfo	GPL-2.0+
+kdePackages.lokalize	flathub	org.kde.lokalize		metainfo	GPL-2.0+
+kdePackages.lskat	flathub	org.kde.lskat		metainfo	GPL-2.0+
+kdePackages.marknote	flathub	org.kde.marknote		metainfo	GPL-2.0-or-later
+kdePackages.massif-visualizer	flathub	org.kde.massif-visualizer		metainfo	GPL-2.0+
+kdePackages.merkuro	flathub	org.kde.merkuro		metainfo	GPL-3.0-or-later
+kdePackages.minuet	flathub	org.kde.minuet.desktop		metainfo	GPL-2.0+
+kdePackages.palapeli	flathub	org.kde.palapeli		metainfo	GPL-2.0+ and GFDL-1.3
+kdePackages.parley	flathub	org.kde.parley.desktop		metainfo	GPL-2.0+
+kdePackages.partitionmanager	debian-dep11	org.kde.partitionmanager.desktop	partitionmanager	metainfo	GPL-3.0+
+kdePackages.picmi	flathub	org.kde.picmi		metainfo	GPL-2.0+
+kdePackages.pim-data-exporter	debian-dep11	org.kde.pimdataexporter.desktop	pim-data-exporter	metainfo	GPL-2.0+
+kdePackages.pim-sieve-editor	debian-dep11	org.kde.sieveeditor.desktop	pim-sieve-editor	metainfo	GPL-2.0+
+kdePackages.plasma-dialer	debian-dep11	org.kde.plasma.dialer	plasma-dialer	metainfo	GPL-3.0-only
+kdePackages.plasma-phonebook	debian-dep11	org.kde.phonebook	plasma-phonebook	metainfo	GPL-3.0-only
+kdePackages.plasma-systemmonitor	debian-dep11	org.kde.plasma-systemmonitor	plasma-systemmonitor	metainfo	GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+kdePackages.plasma-welcome	debian-dep11	org.kde.plasma-welcome	plasma-welcome	metainfo	GPL-2.0+
+kdePackages.plasmatube	flathub	org.kde.plasmatube		metainfo	GPL-3.0-or-later
+kdePackages.qmlkonsole	flathub	org.kde.qmlkonsole		metainfo	GPL-2.0-or-later
+kdePackages.qrca	flathub	org.kde.qrca		metainfo	GPL-3.0+
+kdePackages.rocs	flathub	org.kde.rocs.desktop		metainfo	GPL-2.0-or-later
+kdePackages.skanlite	flathub	org.kde.skanlite.desktop		metainfo	GPL-2.0+ and GFDL-1.3
+kdePackages.skanpage	flathub	org.kde.skanpage.desktop		metainfo	GPL-2.0+
+kdePackages.skladnik	debian-dep11	org.kde.skladnik	skladnik	metainfo	GPL-2.0+
+kdePackages.spacebar	debian-dep11	org.kde.spacebar	spacebar	metainfo	GPL-2.0-or-later
+kdePackages.spectacle	debian-dep11	org.kde.spectacle.desktop	kde-spectacle	metainfo	GPL-2.0+
+kdePackages.step	debian-dep11	org.kde.step.desktop	step	metainfo	GPL-2.0+
+kdePackages.sweeper	debian-dep11	org.kde.sweeper	sweeper	metainfo	LGPL-2.1+
+kdePackages.systemsettings	debian-dep11	org.kde.systemsettings	systemsettings	metainfo	GPL-2.0+
+kdePackages.telly-skout	flathub	org.kde.telly-skout		metainfo	GPL-2.0-or-later
+kdePackages.tokodon	flathub	org.kde.tokodon		metainfo	GPL-3.0
+kdePackages.umbrello	flathub	org.kde.umbrello.desktop		metainfo	GPL-2.0+
+kdePackages.yakuake	flathub	org.kde.yakuake.desktop		metainfo	GPL-2.0+

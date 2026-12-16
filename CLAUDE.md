@@ -400,7 +400,9 @@ The big daemon files are cohesive but long — go straight to the function:
   its .desktop/metainfo via AppStream — Flathub's and Debian's catalogues matched to the index by the desktop file
   both launch (the package's own app, never a helper or a library's demo), the well-known ones no desktop file finds
   by a curated table (`tools/pkg-names/aliases.tsv`: firefox, chrome, steam…), vendored as `assets/pkg-names.tsv` by
-  `tools/pkg-names/gen-pkg-names.sh` (regenerate with the index). An Install cell, its page and its installing tile
+  `tools/pkg-names/gen-pkg-names.sh` (regenerate with the index). The words are the apps' authors' and translators':
+  `assets/pkg-names.NOTICE.md` (the terms; its counts follow a regeneration) and `pkg-names.sources.tsv` (where each
+  app's came from, written by the generator), both installed to `share/doc/waverunner/`. An Install cell, its page and its installing tile
   SHOW that name (`shown`: "Minas", the grid's name once installed; the page then names the package first); the
   rank FINDS by it (`Used::named`, read again when the language changes): the own name fits at most as a name typed
   ahead (common words — "Calculadora" — must not leave the others out), its words as `Fit::Keyword`.

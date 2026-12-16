@@ -11,6 +11,16 @@
 #
 #   attr <TAB> lang <TAB> name <TAB> keyword;keyword;…
 #
+# WHERE EACH APP'S WORDS CAME FROM is written beside the table
+# (pkg-names.sources.tsv: the catalogue, the component, Debian's package, and
+# whether the app has a MetaInfo file of its own or only its desktop file):
+# the words are their authors' and translators', under each app's own terms —
+# pkg-names.NOTICE.md says which. Neither catalogue carries the licence of an
+# app's metadata, so the table cannot name it app by app; the sources file is
+# how anyone finds it.
+#
+#   attr <TAB> source <TAB> component <TAB> package <TAB> from <TAB> project licence
+#
 # lang is the shell's catalogue tag (en, es, fr, de, it, pt = Brazil,
 # pt_PT = Portugal). A language's name left empty is the English one; its
 # keywords are its own (English's are searched in every language anyway).
@@ -44,6 +54,12 @@ class Comp:
         self.kind = ""
         self.names = {}  # lang -> name
         self.keywords = {}  # lang -> [keyword]
+        # Where it came from (pkg-names.sources.tsv).
+        self.src = ""  # flathub | debian-dep11
+        self.cid = ""  # the component's id, as its catalogue writes it
+        self.pkg = ""  # Debian's package
+        self.metainfo = True  # False: made from the desktop file alone
+        self.project_license = ""  # the PROGRAM's licence, where the catalogue says it
 
 
 # --- Flathub: AppStream XML -------------------------------------------------
@@ -56,6 +72,8 @@ with gzip.open(flathub_gz, "rb") as f:
         c = Comp()
         c.kind = el.get("type", "")
         cid = (el.findtext("id") or "").strip()
+        c.src, c.cid = "flathub", cid
+        c.project_license = clean(el.findtext("project_license"))
         if cid:
             c.ids.append(stem(cid))
         for l in el.findall("launchable"):
@@ -120,19 +138,33 @@ def joined(lines):
     return out
 
 
+# What only an app's MetaInfo file can say. Debian's generator also makes a
+# component from a desktop file alone (its hint `no-metainfo`): name, summary,
+# keywords and categories then come from that file, which carries the
+# program's own licence, not a metadata licence.
+METAINFO_ONLY = {"ProjectLicense", "Releases", "ContentRating", "Url", "Screenshots", "Developer", "Languages"}
+
 debian = []
 for doc in debian_components(debian_gz):
     c = Comp()
+    c.src = "debian-dep11"
     section, sub = None, None
+    keys = set()
     for line in joined(doc):
         if not line.startswith(" "):
             key, _, rest = line.partition(":")
             section, sub = key, None
+            keys.add(key)
             rest = rest.strip()
             if key == "ID":
-                c.ids.append(stem(scalar(rest)))
+                c.cid = scalar(rest)
+                c.ids.append(stem(c.cid))
             elif key == "Type":
                 c.kind = rest
+            elif key == "Package":
+                c.pkg = clean(scalar(rest))
+            elif key == "ProjectLicense":
+                c.project_license = clean(scalar(rest))
             continue
         body = line[2:]
         if section == "Name" and not body.startswith("- "):
@@ -153,6 +185,7 @@ for doc in debian_components(debian_gz):
                 c.ids.append(stem(scalar(body[2:])))
             elif not body.startswith("- "):
                 sub = body.rstrip(":").strip()
+    c.metainfo = bool(keys & METAINFO_ONLY)
     if c.ids:
         debian.append(c)
 
@@ -218,6 +251,7 @@ if aliases_path:
         aliases[attr] = stem(cid)
 
 rows = []
+sources = []
 matched = 0
 single = []
 aliased = set()
@@ -259,6 +293,7 @@ with open(index_path, encoding="utf-8") as f:
         if "en" not in comp.names:
             continue
         matched += 1
+        sources.append((attr, comp.src, comp.cid, comp.pkg, "metainfo" if comp.metainfo else "desktop-file", comp.project_license))
         en_name = comp.names["en"]
         en_words = list(dict.fromkeys(k.lower() for k in comp.keywords.get("en", [])))
         # (English's row always: the name a cell shows when the shell's
@@ -283,6 +318,20 @@ with open(out_path + ".tmp", "w", encoding="utf-8") as f:
         f.write(f"{attr}\t{lang}\t{name}\t{words}\n")
 os.replace(out_path + ".tmp", out_path)
 print(f">> wrote {out_path}: {matched} apps ({len(aliased)} by aliases.tsv), {len(rows)} lines", file=sys.stderr)
+
+# Where each app's words came from, beside the table.
+sources_path = (out_path[: -len(".tsv")] if out_path.endswith(".tsv") else out_path) + ".sources.tsv"
+desktop_only = sum(1 for s in sources if s[4] == "desktop-file")
+with open(sources_path + ".tmp", "w", encoding="utf-8") as f:
+    f.write(
+        f"golem-pkg-names-sources-v1\t{time.strftime('%Y-%m-%d')}\tapps:{len(sources)}"
+        f"\tflathub:{sum(1 for s in sources if s[1] == 'flathub')}"
+        f"\tdebian-dep11:{sum(1 for s in sources if s[1] == 'debian-dep11')}\tdesktop-file-only:{desktop_only}\n"
+    )
+    for row in sources:
+        f.write("\t".join(row) + "\n")
+os.replace(sources_path + ".tmp", sources_path)
+print(f">> wrote {sources_path}: {len(sources)} apps, {desktop_only} from a desktop file alone", file=sys.stderr)
 for attr in sorted(set(aliases) - aliased):
     print(f"   alias {attr}: not in the index", file=sys.stderr)
 # (PKG_NAMES_SINGLE=1: the packages named by their one desktop file, to read
