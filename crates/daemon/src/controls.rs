@@ -883,6 +883,14 @@ fn out(program: &str, args: &[&str]) -> Option<String> {
     finish(cmd, true)
 }
 
+/// [`out`] in the C locale, for an answer that is READ, not shown: nmcli says
+/// "sí:HOLA" for "yes:HOLA" in Spanish (the ASUS, 2026-12-16).
+fn out_c(program: &str, args: &[&str]) -> Option<String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args).env("LC_ALL", "C.UTF-8").env_remove("LANGUAGE");
+    finish(cmd, true)
+}
+
 /// Run a program for its effect.
 fn run(program: &str, args: &[&str]) -> bool {
     let mut cmd = Command::new(program);
@@ -1110,8 +1118,9 @@ fn read_devices(view: &mut ControlView, class: &str, key: &'static str, none: &'
 // ---------------------------------------------------------------- network
 
 fn wifi_state() -> Option<(bool, Option<String>)> {
-    let on = out("nmcli", &["-t", "-f", "WIFI", "radio"])?.trim() == "enabled";
-    let name = out("nmcli", &["-t", "-f", "ACTIVE,SSID", "dev", "wifi"]).and_then(|t| {
+    let on = out_c("nmcli", &["-t", "-f", "WIFI", "radio"])?.trim() == "enabled";
+    // (What NetworkManager already knows: a scan could outlast the worker's 4 s.)
+    let name = out_c("nmcli", &["-t", "-f", "ACTIVE,SSID", "dev", "wifi", "list", "--rescan", "no"]).and_then(|t| {
         t.lines().find_map(|l| l.strip_prefix("yes:").map(str::to_owned)).filter(|s| !s.is_empty())
     });
     Some((on, name))
