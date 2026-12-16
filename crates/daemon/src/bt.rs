@@ -1138,4 +1138,52 @@ mod tests {
             assert_eq!(after, before, "every session that ended closed its connection");
         });
     }
+
+    /// The connection zbus hands a call is not an argument on the bus: the
+    /// agent's methods keep the signatures BlueZ calls them with (a wrong one
+    /// and pairing would fail with no word).
+    #[test]
+    fn the_agent_keeps_the_signatures_bluez_calls() {
+        let Some(bus) = Bus::up() else {
+            eprintln!("no dbus-daemon on PATH: skipped");
+            return;
+        };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let connect = || async {
+                zbus::connection::Builder::address(bus.address.as_str())
+                    .unwrap()
+                    .build()
+                    .await
+                    .unwrap()
+            };
+            let served = connect().await;
+            let (events, _seen) = calloop::channel::channel::<BtEvent>();
+            served
+                .object_server()
+                .at(AGENT_PATH, Agent { events, known: Arc::default() })
+                .await
+                .unwrap();
+            let name = served.unique_name().unwrap().to_string();
+            let asker = connect().await;
+            let xml: String = Proxy::new(&asker, name.as_str(), AGENT_PATH, "org.freedesktop.DBus.Introspectable")
+                .await
+                .unwrap()
+                .call("Introspect", &())
+                .await
+                .unwrap();
+            let types = |method: &str| -> Vec<String> {
+                let start = xml.find(&format!("<method name=\"{method}\">")).unwrap();
+                let end = start + xml[start..].find("</method>").unwrap();
+                xml[start..end]
+                    .split("type=\"")
+                    .skip(1)
+                    .map(|s| s.split('"').next().unwrap_or("").to_owned())
+                    .collect()
+            };
+            assert_eq!(types("RequestConfirmation"), ["o", "u"]);
+            assert_eq!(types("RequestAuthorization"), ["o"]);
+            assert_eq!(types("AuthorizeService"), ["o", "s"]);
+        });
+    }
 }
