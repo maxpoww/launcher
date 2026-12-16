@@ -56,6 +56,9 @@ type Item = (&'static str, u8, &'static str);
 /// The settings in the order they stand on the grid — kin beside kin: how
 /// Golem looks, the screen and the sound, the connections, power, the
 /// owner's security, the keys and the system. Fixed: use moves nothing.
+/// The tile that is the manual, not a page (`Panel::elsewhere`, `open_named`).
+const MANUAL: &str = "Documentation";
+
 const SETTINGS: [Item; 47] = [
     // (name, kin, search keywords: what else people call it or look for
     // it by).
@@ -1632,6 +1635,15 @@ impl Panel {
     /// Open the setting named `label` (from the apps grid's search): now if
     /// the pills exist, else as soon as they do.
     pub(crate) fn open_named(&mut self, label: &'static str) {
+        // (The manual is not a page: by name too it is the browser, as a click
+        // on its tile is — `elsewhere`. Opened as a page it showed the
+        // grid's placeholder, "Placeholder for the documentation controls.",
+        // in English — reached from the dock's search, "manual" or "ayuda",
+        // and `display show documentation`; the ASUS, 2026-12-16.)
+        if label == MANUAL {
+            self.action = Some(PanelAction::Manual);
+            return;
+        }
         if self.pills.is_empty() {
             self.pending_open = Some(label);
             return;
@@ -1799,7 +1811,7 @@ impl Panel {
         if let Some(label) = self.boxed(i) {
             return Some(PanelAction::Boxed(label));
         }
-        (!self.modules && self.pills.get(i)?.label == "Documentation").then_some(PanelAction::Manual)
+        (!self.modules && self.pills.get(i)?.label == MANUAL).then_some(PanelAction::Manual)
     }
 
     /// The manual asked for (`PanelAction::Manual`), taken.
@@ -5310,6 +5322,10 @@ impl App {
     /// panel with that setting opening out of its pill (a use in the game).
     pub(crate) fn open_control(&mut self, label: &'static str) {
         self.panel_from_search = None;
+        if label == MANUAL {
+            self.open_manual();
+            return;
+        }
         if crate::controls::box_of(label) == "Colours" {
             self.settings_box(label);
             return;
@@ -6347,6 +6363,10 @@ impl App {
     /// a setting, and the pointer-free way to look at one).
     pub(crate) fn show_control(&mut self, label: &'static str) {
         self.panel_from_search = None;
+        if label == MANUAL {
+            self.open_manual();
+            return;
+        }
         // (Colours has its box mid-screen: `Panel::boxed`.)
         if crate::controls::box_of(label) == "Colours" {
             self.settings_box(label);
@@ -6800,6 +6820,24 @@ mod tests {
         assert_eq!(names[1].action, PanelAction::Target(1));
         let scales: Vec<&Chip> = c.chips.iter().filter(|ch| matches!(ch.action, PanelAction::Scale(_))).collect();
         assert!(scales.iter().all(|ch| ch.rect.y > names[0].rect.y + names[0].rect.h), "the screens come first");
+    }
+
+    /// Documentation by name is the manual, as its tile is: never the grid's
+    /// placeholder page ("Placeholder for the documentation controls.", seen
+    /// on the ASUS from the dock's search, 2026-12-16).
+    #[test]
+    fn the_manual_by_name_is_the_browser_not_a_page() {
+        let mut p = panel();
+        p.field = Rect::new(40.0, 90.0, 960.0, 560.0);
+        p.step(0.0, None);
+        p.open_named("Documentation");
+        assert!(p.open.is_none(), "no page opens for the manual");
+        assert!(p.take_manual(), "the manual is asked for instead");
+        // (And before the grid is laid out, it is not kept for later either.)
+        let mut q = panel();
+        q.open_named("Documentation");
+        assert!(q.pending_open.is_none());
+        assert!(q.take_manual());
     }
 
     /// The panel with `label` open and the MacBook's screen read into it.
