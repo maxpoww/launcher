@@ -3928,7 +3928,7 @@ pub fn scene(
         let content_w = (typed_px + chip_room + 2.0 * pad + 8.0)
             .max(SEARCH_W_MIN)
             .min(card_w - 2.0 * GRID_PAD_X);
-        let k = 1.0 + LIFT * sp.lift;
+        let k = crate::animation::at_rest(1.0 + LIFT * sp.lift);
         let (sw, sh) = (lerp(compact_w, content_w, search_expand) * k, sp.h * k);
         let cy = boxx.y + SEARCH_H / 2.0;
         let draw_rect = Rect::new(cx - sw / 2.0, cy - sh / 2.0, sw, sh);
@@ -4839,7 +4839,7 @@ pub fn scene(
                 continue;
             };
             let r = Rect::new(rest.x + off * row.w, rest.y, rest.w, rest.h);
-            let s = layout.tabs_scales.get(p).copied().unwrap_or(1.0);
+            let s = crate::animation::at_rest(layout.tabs_scales.get(p).copied().unwrap_or(1.0));
             let (font, line) = (crate::deep_search::TAB_FONT_PX * s, crate::deep_search::TAB_LINE_PX * s);
             let lit = d.lit.contains(&i);
             let a = if lit {
@@ -4935,7 +4935,7 @@ pub fn scene(
                 continue; // didn't fit its row
             }
             let lift = control_lift.get(i).copied().unwrap_or(0.0);
-            let k = 1.0 + LIFT * lift;
+            let k = crate::animation::at_rest(1.0 + LIFT * lift);
             let (pw, ph) = (r.w * k, r.h * k);
             let rect = Rect::new(r.x + r.w / 2.0 - pw / 2.0, r.y + r.h / 2.0 - ph / 2.0, pw, ph);
             if panel_mix <= 0.0005 {
@@ -5450,7 +5450,7 @@ pub fn scene(
         }
         fill[3] *= q.a;
         // Everything about the box's centre, at the size it is this frame.
-        let k = q.scale;
+        let k = crate::animation::at_rest(q.scale);
         let (cx, cy) = (q.rect.x + q.rect.w / 2.0, q.rect.y + q.rect.h / 2.0);
         let at = |x: f32, y: f32| (cx + (x - cx) * k, cy + (y - cy) * k);
         let place = |r: Rect| {

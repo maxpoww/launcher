@@ -31,6 +31,21 @@ pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
+/// A size factor within a thousandth of its rest IS its rest. Where words are
+/// cached only "at rest", their size must then be exactly the rest size: an
+/// ease that approaches its end exponentially never quite gets there, and
+/// every frame of that last thousandth — and every opening, ending a hair off
+/// in its own way — was a size of its own, a new entry in the label cache,
+/// kept for good (2026-12-17: the dock's cache went from 24 labels to 8,374
+/// after 20 openings of four Controls pages, its heap 63 → 142 MB).
+pub fn at_rest(k: f32) -> f32 {
+    if (k - 1.0).abs() < 0.001 {
+        1.0
+    } else {
+        k
+    }
+}
+
 /// [`lerp`] over an RGBA quad — the one every OPTIONS surface uses to cross a
 /// pill's colour into a box's.
 ///
@@ -395,6 +410,15 @@ impl Animator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_factor_within_a_thousandth_of_rest_is_rest() {
+        assert_eq!(at_rest(1.0), 1.0);
+        assert_eq!(at_rest(0.99996), 1.0);
+        assert_eq!(at_rest(1.0004), 1.0);
+        assert_eq!(at_rest(0.998), 0.998);
+        assert_eq!(at_rest(0.08), 0.08);
+    }
 
     /// Serialises the tests that touch the process-wide reduce-motion flag
     /// against the one test with mid-flight assertions, so parallel test

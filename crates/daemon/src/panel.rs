@@ -4104,7 +4104,9 @@ impl Panel {
         }
         let fx = open.from.x * fw / (fw - open.from.w).max(1.0);
         let fy = open.from.y * fh / (fh - open.from.h).max(1.0);
-        let cs = lerp(0.08, 1.0, k);
+        // (At rest exactly once within a thousandth: the opening ease never
+        // reaches 1, and the words below are cached only at rest — `at_rest`.)
+        let cs = crate::animation::at_rest(lerp(0.08, 1.0, k));
         let map = |x: f32, y: f32| (f.x + fx + (x - fx) * cs, f.y + fy + (y - fy) * cs);
         let ink = |a: f32| Some([paint.ink[0], paint.ink[1], paint.ink[2], paint.ink[3] * a * ca]);
         let resting = (cs - 1.0).abs() < 0.001;
@@ -6838,6 +6840,33 @@ mod tests {
         q.open_named("Documentation");
         assert!(q.pending_open.is_none());
         assert!(q.take_manual());
+    }
+
+    /// An open page's words are cached at ONE size each. The opening ease
+    /// never quite reaches 1, and the words were cached "at rest" from a
+    /// thousandth off — at a size a hair under it, a new one each frame of
+    /// that tail and each opening: a new entry in the dock's label cache each
+    /// time, kept for good (2026-12-17, the ASUS: 24 cached labels at the
+    /// start, 8,374 after 20 openings of four pages; `animation::at_rest`).
+    #[test]
+    fn an_open_pages_cached_words_have_one_size_each() {
+        let paint = PanelPaint { ink: [1.0; 4], bright: false, highlight: [1.0, 1.0, 1.0, 0.1], plate: [0.5; 4], fill: [0.1, 0.1, 0.1, 1.0] };
+        let mut sizes: std::collections::HashMap<String, std::collections::HashSet<(u32, u32)>> = Default::default();
+        for dt in [1.0 / 60.0, 1.0 / 144.0] {
+            let mut p = display_open("Scale", 1.0);
+            for _ in 0..240 {
+                p.step(dt, None);
+                let d = p.draw(paint);
+                for l in d.labels.iter().chain(d.clipped.iter().flat_map(|c| &c.2)) {
+                    if l.cache {
+                        sizes.entry(l.text.clone()).or_default().insert((l.font_px.to_bits(), l.line_px.to_bits()));
+                    }
+                }
+            }
+        }
+        assert!(sizes.len() > 3, "the open page has words cached at rest: {}", sizes.len());
+        let many: Vec<String> = sizes.iter().filter(|(_, s)| s.len() > 1).map(|(t, s)| format!("{t:?} at {} sizes", s.len())).collect();
+        assert!(many.is_empty(), "cached at more than one size: {many:?}");
     }
 
     /// The panel with `label` open and the MacBook's screen read into it.
