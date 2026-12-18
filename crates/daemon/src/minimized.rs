@@ -66,6 +66,40 @@ fn norm_addr(addr: &str) -> String {
     format!("0x{}", addr.trim().trim_start_matches("0x"))
 }
 
+/// A window's address as the compositor gives it — hex digits only. Anything
+/// else in a `min-add` is refused: the address is put into a path and into
+/// the compositor's Lua (`restore_min("…")`) (the night audit, 2026-12-18).
+fn addr_ok(addr: &str) -> bool {
+    let hex = addr.trim_start_matches("0x");
+    !hex.is_empty() && hex.len() <= 16 && hex.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Where the plugin leaves a minimized window's picture — the ONLY place the
+/// dock reads one from (the night audit, 2026-12-18, MIN-1): the path used to
+/// come in the `min-add` line, and a window CLASS with a space in it shifted
+/// the fields, so any app could name the file the dock read (`/dev/zero`: the
+/// dock read until it ran out of memory).
+fn min_picture_path(addr: &str) -> String {
+    let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into()) + "/waverunner-min";
+    format!("{dir}/{addr}.rgba")
+}
+
+/// A thumbnail file, read to at most `want + 1` bytes and only if it is a
+/// regular file: never more than one picture's worth, never a pipe.
+fn read_picture(path: &str, want: usize) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    // O_NONBLOCK: a pipe opens at once (and is then refused below) instead of
+    // waiting for a writer for ever.
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    let mut raw = Vec::with_capacity(want);
+    file.take(want as u64 + 1).read_to_end(&mut raw)?;
+    Ok(raw)
+}
+
 /// Turn one raw capture into a premultiplied icon-array layer.
 ///
 /// The wire format is straight-alpha RGBA, `ICON_SIZE`², the window content
@@ -127,7 +161,7 @@ impl App {
     /// its picture — see [`App::min_pictures_fetch`].
     fn min_add_tile(&mut self, payload: &str) -> Option<(String, String)> {
         let mut parts = payload.splitn(6, ' ');
-        let (Some(addr), Some(ws), Some(aspect), Some(class), Some(path)) = (
+        let (Some(addr), Some(ws), Some(aspect), Some(class), Some(_said_path)) = (
             parts.next(),
             parts.next(),
             parts.next(),
@@ -138,6 +172,11 @@ impl App {
             return None;
         };
         let addr = norm_addr(addr);
+        if !addr_ok(&addr) {
+            warn!("min-add: not a window's address: {addr:?}");
+            return None;
+        }
+        let path = min_picture_path(&addr);
         let ws = ws.parse::<i64>().unwrap_or(0);
         let aspect = aspect
             .parse::<f32>()
@@ -168,7 +207,7 @@ impl App {
             "min-add: {} minimized window(s) on the dock",
             self.minimized.len()
         );
-        Some((addr, path.to_owned()))
+        Some((addr, path))
     }
 
     /// Read the plugin's thumbnails (a 256² picture each) and make them
@@ -196,7 +235,7 @@ impl App {
                 wanted
                     .into_iter()
                     .map(|(addr, path)| {
-                        let pixels = match std::fs::read(&path) {
+                        let pixels = match read_picture(&path, want) {
                             Ok(raw) if raw.len() == want => Some(to_dock_layer(fit(raw))),
                             Ok(raw) => {
                                 debug!("min-add {addr}: thumbnail {path:?} is {} bytes, want {want}", raw.len());
@@ -255,7 +294,6 @@ impl App {
     /// the plugin left in its runtime folder (a letter tile when it is gone).
     /// (Called from the apps landing, which refilters after.)
     pub(crate) fn adopt_minimized(&mut self) {
-        let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into()) + "/waverunner-min";
         let mut wanted = Vec::new();
         for w in crate::hypr::minimized_windows() {
             let addr = norm_addr(&w.address);
@@ -265,7 +303,7 @@ impl App {
             // One token per field before the title: a class with spaces
             // would shift them (the badge just won't resolve for it).
             let class: String = w.class.split_whitespace().collect::<Vec<_>>().join("_");
-            let path = format!("{dir}/{addr}.rgba");
+            let path = min_picture_path(&addr);
             debug!("minimized: adopting {addr} ({class}) left from before this daemon");
             if let Some(picture) = self.min_add_tile(&format!("{addr} -1 {} {class} {path} {}", w.aspect, w.title)) {
                 wanted.push(picture);
@@ -358,5 +396,45 @@ impl App {
                 renderer.update_icon_layer(base + slot as u32, pixels);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_hex_address_is_a_window() {
+        assert!(addr_ok("0x5f36ef151840"));
+        assert!(!addr_ok("0x"));
+        assert!(!addr_ok("0x1\")hl.dispatch(hl.dsp.exec_cmd(\"id\"))--"));
+        assert!(!addr_ok("/dev/zero"));
+        assert!(!addr_ok("0x12345678901234567"), "longer than a pointer");
+    }
+
+    #[test]
+    fn the_picture_is_always_read_from_the_docks_own_folder() {
+        assert!(min_picture_path("0xabc").ends_with("/waverunner-min/0xabc.rgba"));
+    }
+
+    #[test]
+    fn a_picture_is_read_to_its_size_and_never_from_a_pipe() {
+        let d = std::env::temp_dir().join(format!("waverunner-min-test-{}", std::process::id()));
+        if d.exists() {
+            std::fs::remove_dir_all(&d).expect("an old scratch dir");
+        }
+        std::fs::create_dir_all(&d).expect("a scratch dir");
+        let big = d.join("big.rgba");
+        std::fs::write(&big, vec![7u8; 4096]).expect("a file");
+        let raw = read_picture(big.to_str().expect("utf-8"), 16).expect("read");
+        assert_eq!(raw.len(), 17, "never more than one picture's worth (and one byte to tell)");
+        let pipe = d.join("pipe.rgba");
+        let c = std::ffi::CString::new(pipe.to_str().expect("utf-8")).expect("no NUL");
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "mkfifo");
+        // No writer: a blocking open would wait for ever — it must come back at once.
+        let t0 = std::time::Instant::now();
+        assert!(read_picture(pipe.to_str().expect("utf-8"), 16).is_err(), "a pipe is not a picture");
+        assert!(t0.elapsed() < std::time::Duration::from_secs(1), "it waited on the pipe");
+        std::fs::remove_dir_all(&d).expect("clean up");
     }
 }
