@@ -760,6 +760,11 @@ impl App {
                                 crate::lock_notes::arrived(&app_shown(n));
                             }
                             self.notif.history.insert(0, n.clone());
+                            // (The cap in memory too, not only on disk: a flood
+                            // or weeks of uptime grew it without end, and every
+                            // new card scans and hashes all of it on the loop —
+                            // the night audit, 2026-12-18.)
+                            self.notif.history.truncate(HISTORY_CAP);
                             arrived = true;
                             changed = true;
                             new_rows += 1;

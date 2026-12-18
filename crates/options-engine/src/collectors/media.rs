@@ -139,6 +139,9 @@ fn changes_rule() -> zbus::Result<MatchRule<'static>> {
         .build())
 }
 
+/// How long one player may take to answer a reconcile.
+const PLAYER_PATIENCE: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// Read EVERY MPRIS player. Nothing is chosen and nothing is discarded — that
 /// was finding #83: `pick_best` kept one and dropped the rest, so two players
 /// were indistinguishable from one, and the phone won over the desktop as often
@@ -150,8 +153,14 @@ async fn reconcile(conn: &Connection) -> zbus::Result<Vec<Playing>> {
     for name in names {
         let name = name.as_str();
         if name.starts_with(MPRIS_PREFIX) {
-            if let Some(ms) = read_player(conn, name).await {
-                candidates.push(ms);
+            // One second a player at most (the night audit, 2026-12-18): a
+            // player stopped with Ctrl+Z keeps its bus name and never answers,
+            // and nothing timed the call out — the media layer stood still,
+            // and with the signal streams unread meanwhile it could stay so.
+            match tokio::time::timeout(PLAYER_PATIENCE, read_player(conn, name)).await {
+                Ok(Some(ms)) => candidates.push(ms),
+                Ok(None) => {}
+                Err(_) => tracing::debug!("media: {name} did not answer within {PLAYER_PATIENCE:?}; left out"),
             }
         }
     }
