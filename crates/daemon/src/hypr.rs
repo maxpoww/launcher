@@ -19,8 +19,9 @@ use std::path::PathBuf;
 
 use anyhow::{anyhow, Context};
 use calloop::generic::Generic;
+use calloop::timer::{TimeoutAction, Timer};
 use calloop::{Interest, LoopHandle, Mode, PostAction};
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use crate::App;
 
@@ -1401,13 +1402,15 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                 loop {
                     match reader.read(&mut buf) {
                         Ok(0) => {
-                            warn!("Hyprland event socket closed; intellihide inactive");
+                            warn!("Hyprland event socket closed; listening again soon");
+                            resubscribe_later(&app.loop_handle, RESUBSCRIBE_FIRST);
                             return Ok(PostAction::Remove);
                         }
                         Ok(n) => pending.extend_from_slice(&buf[..n]),
                         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                         Err(e) => {
-                            warn!("Hyprland event socket error: {e}");
+                            warn!("Hyprland event socket error: {e}; listening again soon");
+                            resubscribe_later(&app.loop_handle, RESUBSCRIBE_FIRST);
                             return Ok(PostAction::Remove);
                         }
                     }
@@ -1679,6 +1682,46 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
         )
         .map_err(|e| anyhow!("registering Hyprland event source: {e}"))?;
     Ok(())
+}
+
+/// The first wait before the event socket is tried again, and the longest.
+pub(crate) const RESUBSCRIBE_FIRST: std::time::Duration = std::time::Duration::from_millis(250);
+const RESUBSCRIBE_MAX: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The wait after `wait` when the event socket is still not there.
+fn resubscribe_next(wait: std::time::Duration) -> std::time::Duration {
+    (wait * 2).min(RESUBSCRIBE_MAX)
+}
+
+/// LISTEN AGAIN after the event socket was lost (2026-12-18, the night audit).
+/// Hyprland drops a client whose queue of unsent events reaches 64
+/// (`CEventManager::postEvent`), and the kernel holds only ~200 small ones on
+/// the socket: a dock that stalled through a burst — a window title changing
+/// fast, the first frames after a wake — heard nothing more for the rest of
+/// the session (no intellihide, no window pill, no clean-up of closed
+/// windows). Tried after `first`, then with a growing wait (a compositor that
+/// restarts is not there at once); once back, the layout is read again as at
+/// start ([`crate::App::hypr_events_back`]). Also for a socket that was not
+/// there when the dock started.
+pub(crate) fn resubscribe_later(handle: &LoopHandle<'static, App>, first: std::time::Duration) {
+    let mut wait = first;
+    let armed = handle.insert_source(Timer::from_duration(first), move |_, _, app: &mut App| {
+        match subscribe(&app.loop_handle) {
+            Ok(()) => {
+                info!("Hyprland event socket: listening again");
+                app.hypr_events_back();
+                TimeoutAction::Drop
+            }
+            Err(e) => {
+                wait = resubscribe_next(wait);
+                debug!("Hyprland event socket still away ({e:#}); again in {wait:?}");
+                TimeoutAction::ToDuration(wait)
+            }
+        }
+    });
+    if let Err(e) = armed {
+        warn!("Hyprland event socket: cannot arm listening again: {e}");
+    }
 }
 
 /// The focused monitor: geometry in **logical** pixels plus its active
@@ -2747,6 +2790,24 @@ fn effective_leaf(snapshot: &[AnimLeaf], leaf: &AnimLeaf) -> AnimLeaf {
         speed: from.speed,
         bezier: from.bezier,
         style: if leaf.style.is_empty() { from.style } else { leaf.style.clone() },
+    }
+}
+
+#[cfg(test)]
+mod resubscribe_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn listening_again_waits_longer_each_time_up_to_five_seconds() {
+        let mut wait = RESUBSCRIBE_FIRST;
+        let mut seen = vec![wait];
+        for _ in 0..7 {
+            wait = resubscribe_next(wait);
+            seen.push(wait);
+        }
+        let ms: Vec<u128> = seen.iter().map(Duration::as_millis).collect();
+        assert_eq!(ms, [250, 500, 1000, 2000, 4000, 5000, 5000, 5000]);
     }
 }
 

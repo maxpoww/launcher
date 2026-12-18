@@ -1613,16 +1613,13 @@ fn main() -> anyhow::Result<()> {
     // topbar (colour-match + window pill) needs them.
     if app.config.input.intellihide || app.options_layer.is_some() {
         match hypr::subscribe(&event_loop.handle()) {
-            Ok(()) => {
-                app.on_layout_changed();
-                // The steady zone poll is intellihide-only (float moves emit no
-                // event); the bar colour-match runs its own self-healing poll
-                // (started from `reeval_options_bar`).
-                if app.config.input.intellihide {
-                    app.zone_poll_arm(ZONE_POLL_INTERVAL);
-                }
+            Ok(()) => app.hypr_events_back(),
+            Err(e) => {
+                // (Not there yet — a restart racing the compositor's: tried
+                // again until it is.)
+                warn!("Hyprland IPC unavailable: {e:#}; trying again");
+                hypr::resubscribe_later(&event_loop.handle(), hypr::RESUBSCRIBE_FIRST);
             }
-            Err(e) => warn!("Hyprland IPC unavailable: {e:#}"),
         }
     }
 
@@ -4396,6 +4393,18 @@ impl App {
     /// and the re-tiling they cause all emit *no* Hyprland event
     /// (verified on socket2), so events alone can never be sufficient.
     /// (Re)start the zone poll, its first look after `first`.
+    /// The compositor's events are heard (at start, or again after the event
+    /// socket was lost — `hypr::resubscribe_later`): the layout read anew,
+    /// and the steady zone poll on if it is not. That poll is intellihide-only
+    /// (float moves emit no event); the bar colour-match runs its own
+    /// self-healing poll (started from `reeval_options_bar`).
+    fn hypr_events_back(&mut self) {
+        self.on_layout_changed();
+        if self.config.input.intellihide && self.zone_poll.is_none() {
+            self.zone_poll_arm(ZONE_POLL_INTERVAL);
+        }
+    }
+
     fn zone_poll_arm(&mut self, first: Duration) {
         if let Some(old) = self.zone_poll.take() {
             self.loop_handle.remove(old);
