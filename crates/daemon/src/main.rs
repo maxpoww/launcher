@@ -4830,15 +4830,13 @@ impl App {
     fn cava_volume_step(&mut self, up: bool) {
         const STEP: u32 = 5;
         let delta = if up { "5%+" } else { "5%-" };
-        if let Err(e) = std::process::Command::new("wpctl")
-            .args(["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", delta])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-        {
-            warn!("cava: volume {delta} failed: {e}");
-            return;
-        }
+        // On a thread that waits for it: a `wpctl` spawned and dropped here
+        // stayed a zombie for every notch of the wheel (76 after one turn,
+        // 2026-12-18). A failure is logged there; the poll then shows the truth.
+        crate::launch::run_detached(
+            "wpctl",
+            ["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", delta].map(String::from).to_vec(),
+        );
         // Show the new level NOW. The collector polls every 2 s, and a readout
         // that lags two seconds behind the hand turning the knob is not a
         // readout. The value is computed rather than guessed — the step and

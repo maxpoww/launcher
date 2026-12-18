@@ -9,7 +9,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::sync::OnceLock;
 
 use anyhow::{bail, Context};
-use tracing::info;
+use tracing::{info, warn};
 
 /// Hyprland's "open this where it was started" ticket.
 ///
@@ -127,6 +127,28 @@ fn dock_only_vars_when(pinned: bool) -> &'static [&'static str] {
 /// [`launch_env`] does for a launch.
 pub(crate) fn without_dock_pin(cmd: &mut std::process::Command) -> &mut std::process::Command {
     without(cmd, dock_only_vars())
+}
+
+/// Run a program to its end on a thread of its own, as [`without_dock_pin`] makes it: the event loop
+/// never waits for it, and it is REAPED. A `Child` dropped without a wait stays a zombie until the
+/// dock ends — the dock on the dev box held 76 `wpctl` ones after one turn of the wheel over the
+/// player's pill (2026-12-18). What went wrong is logged. The handle is for tests.
+pub(crate) fn run_detached(bin: impl Into<String>, args: Vec<String>) -> Option<std::thread::JoinHandle<()>> {
+    let bin: String = bin.into();
+    let spawned = std::thread::Builder::new().name("run-detached".into()).spawn(move || {
+        match without_dock_pin(&mut std::process::Command::new(&bin)).args(&args).output() {
+            Ok(o) if o.status.success() => {}
+            Ok(o) => warn!("{bin} {args:?}: {}", String::from_utf8_lossy(&o.stderr).trim()),
+            Err(e) => warn!("cannot run {bin}: {e}"),
+        }
+    });
+    match spawned {
+        Ok(handle) => Some(handle),
+        Err(e) => {
+            warn!("no thread to run a program on: {e}");
+            None
+        }
+    }
 }
 
 fn without<'a>(cmd: &'a mut std::process::Command, vars: &[&str]) -> &'a mut std::process::Command {
@@ -414,6 +436,50 @@ pub fn banner_cmd(pkg: &str, version: Option<&str>, program: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Our children that are zombies, named `comm`: (pid, state) from /proc.
+    fn our_zombies(comm: &str) -> Vec<u32> {
+        let me = std::process::id().to_string();
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir("/proc").expect("/proc").flatten() {
+            let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else { continue };
+            // pid (comm) state ppid …  — the comm may hold spaces, so split after its ')'.
+            let (Some(open), Some(close)) = (stat.find('('), stat.rfind(')')) else { continue };
+            let name = &stat[open + 1..close];
+            let rest: Vec<&str> = stat[close + 1..].split_whitespace().collect();
+            if name == comm && rest.first() == Some(&"Z") && rest.get(1) == Some(&me.as_str()) {
+                found.push(stat[..open].trim().parse().unwrap_or(0));
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn a_dropped_child_is_a_zombie_the_check_can_see() {
+        // The bug of 2026-12-18 made visible, so the next test means something: a `Child`
+        // dropped without a wait stays a zombie of ours.
+        let child = std::process::Command::new("true").spawn().expect("`true` runs");
+        let pid = child.id();
+        drop(child);
+        for _ in 0..200 {
+            if our_zombies("true").contains(&pid) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the dropped child {pid} never showed as our zombie");
+    }
+
+    #[test]
+    fn a_detached_program_is_reaped() {
+        for _ in 0..5 {
+            run_detached("sh", vec!["-c".into(), "exit 0".into()])
+                .expect("a thread to run it on")
+                .join()
+                .expect("the thread ends");
+        }
+        assert_eq!(our_zombies("sh"), Vec::<u32>::new(), "run_detached left zombies");
+    }
 
     #[test]
     fn a_launch_never_carries_the_compositors_workspace_ticket() {

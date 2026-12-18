@@ -667,19 +667,9 @@ pub(crate) fn idle_base_text() -> Option<String> {
 }
 
 /// Run a command to its end on a thread of its own (so it is reaped and the
-/// event loop never waits for it).
+/// event loop never waits for it): [`crate::launch::run_detached`].
 fn run_detached(bin: impl Into<String>, args: Vec<String>) {
-    let bin: String = bin.into();
-    let _ = std::thread::Builder::new()
-        .name("gear-cmd".into())
-        .spawn(move || match crate::launch::without_dock_pin(&mut Command::new(&bin)).args(&args).output() {
-            Ok(o) if o.status.success() => {}
-            Ok(o) => warn!(
-                "gear: {bin} {args:?}: {}",
-                String::from_utf8_lossy(&o.stderr).trim()
-            ),
-            Err(e) => warn!("gear: cannot run {bin}: {e}"),
-        });
+    crate::launch::run_detached(bin, args);
 }
 
 impl App {
