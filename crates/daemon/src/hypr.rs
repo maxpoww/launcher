@@ -36,7 +36,35 @@ const SCREEN_DRIFT: &[&str] = &["monitoradded", "monitorremoved", "configreloade
 /// Events that change how many tiles a space is divided between — what Golem's
 /// solitary-pseudo rule answers to. `movewindow` covers both spaces it touches,
 /// since the sweep looks at every workspace anyway.
-const LAYOUT_SHAPE: &[&str] = &["openwindow", "closewindow", "movewindow"];
+const LAYOUT_SHAPE: &[&str] = &["openwindow", "closewindow", "movewindowv2"];
+
+/// Which of the event handlers in [`subscribe`] an event's NAME reaches.
+/// Hyprland sends ten events twice, a v1 and a v2 back to back
+/// (`monitoradded` + `monitoraddedv2`, `movewindow` + `movewindowv2`,
+/// `workspace` + `workspacev2`…): matched by prefix, a hotplug re-asserted the
+/// screens twice (two hyprsunset starts at once), a move turned the side twice,
+/// a desk change was handed back twice (the night audit, 2026-12-18). Each is
+/// heard ONCE, by its exact name.
+#[derive(Debug, Default, PartialEq)]
+struct Heard {
+    /// The screens drifted: re-assert their state ([`SCREEN_DRIFT`]).
+    screen: bool,
+    /// A space's tiles changed ([`LAYOUT_SHAPE`]).
+    shape: bool,
+    /// A window's state turned (fullscreen, moved between spaces).
+    side: bool,
+    /// The space changed (`workspacev2>>ID,NAME`).
+    workspace: bool,
+}
+
+fn heard(name: &str) -> Heard {
+    Heard {
+        screen: SCREEN_DRIFT.contains(&name),
+        shape: LAYOUT_SHAPE.contains(&name),
+        side: name == "fullscreen" || name == "movewindowv2",
+        workspace: name == "workspacev2",
+    }
+}
 
 const RELEVANT: &[&str] = &[
     "openwindow",
@@ -1419,9 +1447,10 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                     let line: Vec<u8> = pending.drain(..=nl).collect();
                     if let Ok(line) = std::str::from_utf8(&line) {
                         let name = line.split(">>").next().unwrap_or("");
+                        let heard = heard(name);
                         // `openwindow>>ADDR,workspace,class,title` — focus a
                         // just-launched app the instant its window maps.
-                        if name.starts_with("openwindow") {
+                        if name == "openwindow" {
                             if let Some(addr) =
                                 line.split(">>").nth(1).and_then(|d| d.split(',').next())
                             {
@@ -1461,7 +1490,7 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                         // is down to one tile and hands the proportions back
                         // when it has to be shared — see
                         // `App::sync_solitary_pseudo`.
-                        if LAYOUT_SHAPE.iter().any(|r| name.starts_with(r)) {
+                        if heard.shape {
                             app.schedule_solitary_pseudo();
                             // A window arrived or left: what is typed next is
                             // for a window, not for the desktop.
@@ -1474,7 +1503,7 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                         // its place (`side.rs`; Max, 2026-10-14: "pantalla
                         // completa cuando cierra tiene que volver a como
                         // estaba, igual que todo el resto de los estados").
-                        if name.starts_with("fullscreen") || name.starts_with("movewindow") {
+                        if heard.side {
                             app.side_state_changed();
                         }
                         // `movewindowv2>>ADDR,WSID,WSNAME` / `moveworkspacev2>>…`
@@ -1487,7 +1516,7 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                         // `workspacev2>>ID,NAME` — the space changed. Hand back
                         // the window that was left there, if the way in didn't
                         // (see [`crate::focus_cycle`]).
-                        if name.starts_with("workspace") && !name.starts_with("workspacerule") {
+                        if heard.workspace {
                             if let Some(id) = line
                                 .split(">>")
                                 .nth(1)
@@ -1508,7 +1537,7 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                         // overlapping column was raised by the compositor
                         // over the bars below it: the order goes back
                         // (`side.rs`).
-                        if name.starts_with("activewindowv2") {
+                        if name == "activewindowv2" {
                             if let Some(addr) = line
                                 .split(">>")
                                 .nth(1)
@@ -1519,7 +1548,7 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                                 app.side_focus_changed(&addr);
                             }
                         }
-                        if name.starts_with("closewindow") {
+                        if name == "closewindow" {
                             if let Some(addr) = line.split(">>").nth(1).map(str::trim) {
                                 let addr = format!("0x{}", addr.trim_start_matches("0x"));
                                 let was_on = app.stage.is_on();
@@ -1568,7 +1597,7 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                         // stays lost (2026-09-15 — a whole morning's windows
                         // mapped tiled). Heal both halves: the rule, and the
                         // window that slipped past it.
-                        if name.starts_with("openwindow") {
+                        if name == "openwindow" {
                             if let Some(addr) = line
                                 .split(">>")
                                 .nth(1)
@@ -1605,7 +1634,7 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                         // among them. Re-assert everything the shell owns in
                         // the compositor: the screen look (`screen.rs`), the
                         // float rule, the border colour.
-                        if SCREEN_DRIFT.iter().any(|r| name.starts_with(r)) {
+                        if heard.screen {
                             debug!("hypr event: {} — re-asserting screen", name.trim());
                             app.reassert_screen_state();
                             app.reassert_floating_mode();
@@ -1631,7 +1660,7 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                             }
                         }
                         // A screen plugged in gets the wallpaper too.
-                        if name.starts_with("monitoradded") {
+                        if name == "monitoradded" {
                             crate::controls::reassert_wallpaper();
                         }
                         // …and, plugged in or out, the screens stand as the
@@ -2790,6 +2819,44 @@ fn effective_leaf(snapshot: &[AnimLeaf], leaf: &AnimLeaf) -> AnimLeaf {
         speed: from.speed,
         bezier: from.bezier,
         style: if leaf.style.is_empty() { from.style } else { leaf.style.clone() },
+    }
+}
+
+#[cfg(test)]
+mod heard_tests {
+    use super::*;
+
+    /// Every event Hyprland 0.55.4 sends as a v1 and a v2 back to back
+    /// (its source's `postEvent` calls, read 2026-12-18).
+    const PAIRS: &[(&str, &str)] = &[
+        ("activespecial", "activespecialv2"),
+        ("activewindow", "activewindowv2"),
+        ("focusedmon", "focusedmonv2"),
+        ("monitoradded", "monitoraddedv2"),
+        ("monitorremoved", "monitorremovedv2"),
+        ("movewindow", "movewindowv2"),
+        ("moveworkspace", "moveworkspacev2"),
+        ("screencast", "screencastv2"),
+        ("windowtitle", "windowtitlev2"),
+        ("workspace", "workspacev2"),
+    ];
+
+    #[test]
+    fn an_event_hyprland_sends_twice_is_heard_once() {
+        for (v1, v2) in PAIRS {
+            let (a, b) = (heard(v1), heard(v2));
+            let both = (a.screen && b.screen) || (a.shape && b.shape) || (a.side && b.side) || (a.workspace && b.workspace);
+            assert!(!both, "{v1} and {v2} both reach a handler: {a:?} {b:?}");
+        }
+    }
+
+    #[test]
+    fn every_handler_still_hears_its_events() {
+        assert!(heard("monitoradded").screen && heard("monitorremoved").screen && heard("configreloaded").screen);
+        assert!(heard("openwindow").shape && heard("closewindow").shape && heard("movewindowv2").shape);
+        assert!(heard("fullscreen").side && heard("movewindowv2").side);
+        assert!(heard("workspacev2").workspace);
+        assert_eq!(heard("workspacerule"), Heard::default());
     }
 }
 
