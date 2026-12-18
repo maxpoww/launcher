@@ -187,21 +187,9 @@ async fn pick_file(conn: &Connection, token: u32) -> zbus::Result<Option<PathBuf
 /// `file:///home/max/a%20b.jpg` → `/home/max/a b.jpg`.
 pub(crate) fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
-    let bytes = rest.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(b) = u8::from_str_radix(&rest[i + 1..i + 3], 16) {
-                out.push(b);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    let path = String::from_utf8(out).ok()?;
+    // (On bytes: a `%` before a character of several bytes panicked the old
+    // `&str` slicing — the night audit, 2026-12-18.)
+    let path = crate::trash::decode_path(rest).into_string().ok()?;
     path.starts_with('/').then(|| PathBuf::from(path))
 }
 
@@ -544,6 +532,8 @@ mod tests {
             Some(PathBuf::from("/home/max/a bé.jpg"))
         );
         assert_eq!(uri_to_path("https://example.com/x"), None);
+        // A `%` before a character of several bytes is kept as it is.
+        assert_eq!(uri_to_path("file:///tmp/100%€"), Some(PathBuf::from("/tmp/100%€")));
         assert_eq!(uri_to_path("file://relative"), None);
     }
 

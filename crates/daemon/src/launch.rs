@@ -129,15 +129,23 @@ pub(crate) fn without_dock_pin(cmd: &mut std::process::Command) -> &mut std::pro
     without(cmd, dock_only_vars())
 }
 
+/// How long a program run with [`run_detached`] may take before `timeout` ends it.
+const DETACHED_FOR_SECS: &str = "30";
+
 /// Run a program to its end on a thread of its own, as [`without_dock_pin`] makes it: the event loop
 /// never waits for it, and it is REAPED. A `Child` dropped without a wait stays a zombie until the
 /// dock ends — the dock on the dev box held 76 `wpctl` ones after one turn of the wheel over the
-/// player's pill (2026-12-18). What went wrong is logged. The handle is for tests.
+/// player's pill (2026-12-18). Under coreutils' `timeout` (30 s): a program that hangs — a wedged
+/// PipeWire under a `wpctl` — does not keep a thread and a process for each call. What went wrong
+/// is logged. The handle is for tests.
 pub(crate) fn run_detached(bin: impl Into<String>, args: Vec<String>) -> Option<std::thread::JoinHandle<()>> {
     let bin: String = bin.into();
     let spawned = std::thread::Builder::new().name("run-detached".into()).spawn(move || {
-        match without_dock_pin(&mut std::process::Command::new(&bin)).args(&args).output() {
+        let mut cmd = std::process::Command::new("timeout");
+        cmd.arg(DETACHED_FOR_SECS).arg(&bin).args(&args).stdin(std::process::Stdio::null());
+        match without_dock_pin(&mut cmd).output() {
             Ok(o) if o.status.success() => {}
+            Ok(o) if o.status.code() == Some(124) => warn!("{bin} {args:?}: still running after {DETACHED_FOR_SECS} s; ended"),
             Ok(o) => warn!("{bin} {args:?}: {}", String::from_utf8_lossy(&o.stderr).trim()),
             Err(e) => warn!("cannot run {bin}: {e}"),
         }
@@ -148,6 +156,18 @@ pub(crate) fn run_detached(bin: impl Into<String>, args: Vec<String>) -> Option<
             warn!("no thread to run a program on: {e}");
             None
         }
+    }
+}
+
+/// End a child that is no longer wanted and REAP it: `kill` alone leaves a
+/// zombie until the dock ends (the night audit, 2026-12-18). A child that
+/// already ended is only reaped.
+pub(crate) fn end_child(child: &mut std::process::Child, what: &str) {
+    if let Err(e) = child.kill() {
+        tracing::debug!("{what}: kill: {e} (it had ended)");
+    }
+    if let Err(e) = child.wait() {
+        warn!("{what}: could not be reaped: {e}");
     }
 }
 

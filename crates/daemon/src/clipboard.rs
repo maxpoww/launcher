@@ -500,16 +500,25 @@ fn run_watch(events: &Sender<ClipEvent>, last_hash: &mut Option<u64>) -> std::io
         .ok_or_else(|| std::io::Error::other("no stdout"))?;
     let reader = BufReader::new(stdout);
     for line in reader.lines() {
-        line?; // each line = "the clipboard changed"
+        // each line = "the clipboard changed"
+        if let Err(e) = line {
+            // (The watcher ended and reaped before this one goes: left
+            // running, the next start made a second one — the night audit,
+            // 2026-12-18.)
+            crate::launch::end_child(&mut child, "clipboard: wl-paste --watch");
+            return Err(e);
+        }
         if let Some(entry) = capture(last_hash) {
             if events.send(ClipEvent::Captured(Box::new(entry))).is_err() {
-                // UI gone: stop the watcher (and let the child be reaped).
-                let _ = child.kill();
+                // UI gone: stop the watcher, and reap it.
+                crate::launch::end_child(&mut child, "clipboard: wl-paste --watch");
                 return Ok(false);
             }
         }
     }
-    let _ = child.wait();
+    if let Err(e) = child.wait() {
+        warn!("clipboard: wl-paste --watch could not be reaped: {e}");
+    }
     Ok(true)
 }
 
@@ -1073,23 +1082,13 @@ fn file_names(uri_list: &str) -> Vec<String> {
         .collect()
 }
 
-/// Minimal percent-decoding for `file://` URIs (spaces etc.).
+/// Minimal percent-decoding for `file://` URIs (spaces etc.), on BYTES
+/// ([`crate::trash::decode_path`]): the old one sliced the `&str` at byte
+/// offsets, and a `%` before a character of several bytes — `100%€` in a
+/// uri-list any app can put on the clipboard — panicked the watcher thread,
+/// and the history stopped for the session (the night audit, 2026-12-18).
 fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(byte) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(byte);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    crate::trash::decode_path(s).to_string_lossy().into_owned()
 }
 
 /// First non-empty line, whitespace-collapsed and capped.
@@ -5239,6 +5238,16 @@ fn push_bottom_rounded(scene: &mut Scene, r: Rect, radius: f32, color: [f32; 4])
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_uri_list_with_a_percent_before_a_wide_character_does_not_panic() {
+        // `100%€`: the `%` is followed by the first of €'s three bytes — the old
+        // decoder sliced the `&str` there and the watcher thread died.
+        assert_eq!(percent_decode("/tmp/100%€"), "/tmp/100%€");
+        assert_eq!(percent_decode("/tmp/a%20b%C3%A9.jpg"), "/tmp/a bé.jpg");
+        assert_eq!(percent_decode("/tmp/end%"), "/tmp/end%");
+        assert_eq!(percent_decode("/tmp/%zz%2"), "/tmp/%zz%2");
+    }
 
     #[test]
     fn box_scaling_is_lockstep_and_reduces_at_unity() {

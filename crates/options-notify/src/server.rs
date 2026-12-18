@@ -292,8 +292,8 @@ fn build_event(
         id,
         app_name,
         app_icon: (!app_icon.is_empty()).then_some(app_icon),
-        summary,
-        body,
+        summary: cap_text(summary, SUMMARY_MAX),
+        body: cap_text(body, BODY_MAX),
         urgency: hint_u8(hints, "urgency")
             .map(UrgencyLevel::from_u8)
             .unwrap_or_default(),
@@ -401,7 +401,14 @@ fn parse_image(v: &OwnedValue) -> Option<(Vec<u8>, (u32, u32))> {
         Vec<u8>,
     ) = v.try_clone().ok()?.try_into().ok()?;
     let (w, h) = (w.max(0) as usize, h.max(0) as usize);
-    let ch = channels.clamp(1, 4) as usize;
+    // (Three or four channels only: with one or two, `px[1]`/`px[2]` below
+    // read past the pixel — a grey `image-data` from any app panicked the
+    // method and its caller waited 25 s for a reply; the night audit,
+    // 2026-12-18. The spec's image-data is RGB or RGBA.)
+    if !(3..=4).contains(&channels) {
+        return None;
+    }
+    let ch = channels as usize;
     let rs = (rowstride.max(0) as usize).max(w * ch);
     if w == 0 || h == 0 || data.len() < h * rs {
         return None;
@@ -416,6 +423,27 @@ fn parse_image(v: &OwnedValue) -> Option<(Vec<u8>, (u32, u32))> {
         }
     }
     Some((rgba, (w as u32, h as u32)))
+}
+
+/// The most a notification's summary and body carry, in characters (the
+/// night audit, 2026-12-18): nothing capped them, and the dock measures a
+/// card's text word by word on its event loop and keeps it in its history —
+/// a notification of a megabyte stalled it for seconds. A card shows four
+/// lines; this is far past what any reader reads there.
+const SUMMARY_MAX: usize = 512;
+const BODY_MAX: usize = 4096;
+
+/// `text` cut to `max` characters (on a character's edge) with "…" after.
+fn cap_text(text: String, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        None => text,
+        Some((at, _)) => {
+            let mut cut = text;
+            cut.truncate(at);
+            cut.push('…');
+            cut
+        }
+    }
 }
 
 /// Load an image *file* referenced by a notification (an `image-path` hint or a
@@ -433,7 +461,31 @@ fn load_image_file(reference: &str) -> Option<(Vec<u8>, (u32, u32))> {
     if !path.starts_with('/') {
         return None;
     }
-    let img = image::open(path).ok()?;
+    // A REGULAR FILE, of a sane size, read without waiting (the night audit,
+    // 2026-12-18): this runs inside `notify` with the interface held, and
+    // `image::open` on a pipe (`mkfifo /tmp/a.png`, named by any app's
+    // `image-path`) blocked there for ever — no notification again for the
+    // session, the bus name still owned so nothing restarted it. Opened
+    // O_NONBLOCK (a pipe opens at once), judged on the OPENED file (a swap
+    // after a look cannot slip a pipe in), read to a cap, decoded from memory.
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    const MAX_FILE: u64 = 32 << 20;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > MAX_FILE {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.take(MAX_FILE + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_FILE {
+        return None;
+    }
+    let img = image::load_from_memory(&bytes).ok()?;
     // Cap the long edge: the card tile is small, and this bounds the D-Bus
     // payload (every `ActiveChanged` re-sends the whole active list).
     const MAX_EDGE: u32 = 96;
@@ -450,6 +502,60 @@ fn load_image_file(reference: &str) -> Option<(Vec<u8>, (u32, u32))> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("options-notify-test-{}-{name}", std::process::id()));
+        if d.exists() {
+            std::fs::remove_dir_all(&d).expect("an old scratch dir");
+        }
+        std::fs::create_dir_all(&d).expect("a scratch dir");
+        d
+    }
+
+    #[test]
+    fn a_long_text_is_cut_on_a_character_edge() {
+        assert_eq!(cap_text("short".into(), 10), "short");
+        let long = "é".repeat(5000);
+        let cut = cap_text(long, BODY_MAX);
+        assert_eq!(cut.chars().count(), BODY_MAX + 1);
+        assert!(cut.ends_with('…'));
+        assert_eq!(cap_text("abcdef".into(), 3), "abc…");
+    }
+
+    #[test]
+    fn a_pipe_named_as_an_image_is_refused_at_once() {
+        let d = scratch("pipe");
+        let pipe = d.join("a.png");
+        let c = std::ffi::CString::new(pipe.to_str().expect("utf-8")).expect("no NUL");
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "mkfifo");
+        let t0 = std::time::Instant::now();
+        assert!(load_image_file(pipe.to_str().expect("utf-8")).is_none());
+        assert!(t0.elapsed() < std::time::Duration::from_secs(1), "it waited on the pipe");
+        std::fs::remove_dir_all(&d).expect("clean up");
+    }
+
+    #[test]
+    fn a_real_picture_is_still_read() {
+        let d = scratch("png");
+        let png = d.join("b.png");
+        image::RgbaImage::from_pixel(4, 3, image::Rgba([10, 20, 30, 255])).save(&png).expect("a png");
+        let (rgba, size) = load_image_file(&format!("file://{}", png.display())).expect("read");
+        assert_eq!(size, (4, 3));
+        assert_eq!(&rgba[..4], &[10, 20, 30, 255]);
+        std::fs::remove_dir_all(&d).expect("clean up");
+    }
+
+    #[test]
+    fn grey_image_data_is_refused_not_a_panic() {
+        use zbus::zvariant::{OwnedValue, Value};
+        // (w, h, rowstride, has_alpha, bits, channels, data) — one grey pixel.
+        let v: OwnedValue = Value::from((1i32, 1i32, 1i32, false, 8i32, 1i32, vec![0u8])).try_into().expect("a value");
+        assert!(parse_image(&v).is_none());
+        let v: OwnedValue = Value::from((1i32, 1i32, 2i32, true, 8i32, 2i32, vec![0u8, 255])).try_into().expect("a value");
+        assert!(parse_image(&v).is_none());
+        let v: OwnedValue = Value::from((1i32, 1i32, 3i32, false, 8i32, 3i32, vec![1u8, 2, 3])).try_into().expect("a value");
+        assert_eq!(parse_image(&v), Some((vec![1, 2, 3, 255], (1, 1))));
+    }
 
     #[test]
     fn actions_split_into_pairs() {

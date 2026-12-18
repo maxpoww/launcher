@@ -471,30 +471,26 @@ impl App {
 /// systemd, so it exists on every Golem machine; failure is logged, never
 /// fatal.
 fn notify(body: &str) {
-    let r = std::process::Command::new("busctl")
-        .args([
-            "--user",
-            "call",
-            "org.freedesktop.Notifications",
-            "/org/freedesktop/Notifications",
-            "org.freedesktop.Notifications",
-            "Notify",
-            "susssasa{sv}i",
-            "waverunner",
-            "0",
-            "battery-caution",
-            crate::i18n::tr("Battery low"),
-            body,
-            "0",
-            "0",
-            "10000",
-        ])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
-    if let Err(e) = r {
-        warn!("battery: notification failed to spawn: {e}");
-    }
+    // (Waited for on a thread: a `busctl` spawned and dropped here stayed a
+    // zombie for every notice — the night audit, 2026-12-18.)
+    let args = [
+        "--user",
+        "call",
+        "org.freedesktop.Notifications",
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+        "Notify",
+        "susssasa{sv}i",
+        "waverunner",
+        "0",
+        "battery-caution",
+        crate::i18n::tr("Battery low"),
+        body,
+        "0",
+        "0",
+        "10000",
+    ];
+    crate::launch::run_detached("busctl", args.iter().map(|a| a.to_string()).collect());
 }
 
 /// The lock screen's two lines (Pango markup, as its labels read it): the

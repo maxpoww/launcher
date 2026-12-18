@@ -1410,6 +1410,7 @@ name = "options-notify"
 version = "0.1.0"
 dependencies = [
  "image",
+ "libc",
  "serde",
  "tokio",
  "tracing",

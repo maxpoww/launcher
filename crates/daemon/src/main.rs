@@ -4909,15 +4909,10 @@ impl App {
             warn!("cava: nothing with a transport is playing ({verb} ignored)");
             return;
         };
-        match std::process::Command::new("playerctl")
-            .args(["-p", &player, verb])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-        {
-            Ok(_) => info!("cava: {verb} → {player}"),
-            Err(e) => warn!("cava: {verb} failed: {e}"),
-        }
+        // (Waited for on a thread: a `playerctl` spawned and dropped here
+        // stayed a zombie for every click — the night audit, 2026-12-18.)
+        info!("cava: {verb} → {player}");
+        crate::launch::run_detached("playerctl", vec!["-p".into(), player, verb.into()]);
     }
 
     fn sync_shell_state(&mut self) {

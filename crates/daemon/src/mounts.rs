@@ -681,8 +681,9 @@ pub(crate) fn spawn(results: Sender<Vec<Mounted>>) {
                         now.extend(closed(&volumes, &refused, &on_bus, &runtime_dir));
                         if last.as_ref() != Some(&now) {
                             if results.send(now.clone()).is_err() {
-                                let _ = child.kill();
-                                return; // the loop is gone
+                                // the loop is gone: end the watcher, and reap it
+                                crate::launch::end_child(&mut child, "mounts: gio mount -o");
+                                return;
                             }
                             last = Some(now);
                         }
