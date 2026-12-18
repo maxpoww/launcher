@@ -217,6 +217,9 @@ pub fn snapshot_reset() {
     PARSED.with(|p| p.borrow_mut().clear());
 }
 
+/// The longest the dock waits for one answer of the compositor's.
+const HYPR_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// One-shot request over Hyprland's control socket (`j/` = JSON reply).
 fn request(cmd: &str) -> anyhow::Result<String> {
     let read_only = cmd.starts_with("j/");
@@ -233,6 +236,13 @@ fn request(cmd: &str) -> anyhow::Result<String> {
     let asked = std::time::Instant::now();
     let mut stream = UnixStream::connect(instance_dir()?.join(".socket.sock"))
         .context("connecting to Hyprland control socket")?;
+    // A bound on the wait (the night audit, 2026-12-18, LC-6): this mostly runs
+    // on the event loop, and a compositor stuck in a long reload or a DRM
+    // commit held the whole shell — and every `waverunner-ctl` — for as long as
+    // it took. Past it the call fails as any IPC error does: every caller is
+    // best effort.
+    stream.set_read_timeout(Some(HYPR_WAIT))?;
+    stream.set_write_timeout(Some(HYPR_WAIT))?;
     stream.write_all(cmd.as_bytes())?;
     // Room up front: a reply read into an empty String arrives 32 bytes at a
     // time (50 reads for one monitor list).

@@ -333,6 +333,13 @@ fn main() -> anyhow::Result<()> {
     // returning to the OS: the single biggest RAM lever for the 4 GB target.
     tune_allocator();
 
+    // One dock at a time, asked before ANYTHING touches what the live one owns
+    // (its log, the camera node, the workers): `ipc::already_running`.
+    let socket_path = waverunner_proto::socket_path();
+    if ipc::already_running(&socket_path) {
+        anyhow::bail!("another waverunner daemon is already running on {}", socket_path.display());
+    }
+
     // The compositor's "open this where it was started" ticket must not ride
     // into every app we launch (see `launch::WORKSPACE_TICKET`). Dropped
     // before any thread exists — the environment is not safe to change later.
@@ -1283,7 +1290,6 @@ fn main() -> anyhow::Result<()> {
     // A sleep timer set before the dock started (`sleep_timer.rs`).
     app.sleep_timer_restore();
 
-    let socket_path = waverunner_proto::socket_path();
     let _socket_guard = ipc::listen(&event_loop.handle(), &socket_path)?;
 
     event_loop

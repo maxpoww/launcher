@@ -80,6 +80,15 @@ fn install_signal_cleanup(path: &Path) {
     }
 }
 
+/// Is a dock already answering on `path`? Asked FIRST thing in `main` (the
+/// night audit, 2026-12-18, LC-5): the refusal in [`listen`] came after the
+/// logger had rotated the live dock's log, the phone camera's node had been
+/// withdrawn and the workers started — a wrapper retrying every few seconds
+/// did that to the live dock for hours (2026-11-13).
+pub fn already_running(path: &Path) -> bool {
+    UnixStream::connect(path).is_ok()
+}
+
 /// Bind the control socket at `path` and register it with the event loop.
 ///
 /// A pre-existing socket file is probed with a `connect()` first: if a
@@ -234,4 +243,27 @@ fn read_command(stream: &UnixStream) -> anyhow::Result<Command> {
         .read_line(&mut line)
         .context("client sent no command")?;
     line.parse::<Command>().map_err(Into::into)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_live_dock_is_told_from_a_stale_socket_and_from_none() {
+        let d = std::env::temp_dir().join(format!("waverunner-ipc-test-{}", std::process::id()));
+        if d.exists() {
+            std::fs::remove_dir_all(&d).expect("an old scratch dir");
+        }
+        std::fs::create_dir_all(&d).expect("a scratch dir");
+        let path = d.join("waverunner.sock");
+        assert!(!already_running(&path), "no socket: nobody");
+        let live = std::os::unix::net::UnixListener::bind(&path).expect("bind");
+        assert!(already_running(&path), "a listener answers");
+        drop(live);
+        // The file is left behind, as a killed daemon leaves it: refused, so not running.
+        assert!(path.exists());
+        assert!(!already_running(&path), "a stale socket is nobody");
+        std::fs::remove_dir_all(&d).expect("clean up");
+    }
 }
