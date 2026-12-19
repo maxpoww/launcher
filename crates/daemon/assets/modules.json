@@ -1,5 +1,5 @@
 {
- "_about": "Golem's module catalog: what each module offers and what 'Install recommended' takes. Golem manages it; the dock only draws it. Each program: pkg (a nixpkgs attribute) or web (a webapp URL); recommended (in 'Install recommended'); needs (gpu | virt | ram: hidden where the machine lacks it); placement (editorial by default; 'Install recommended' only ever takes editorial entries).",
+ "_about": "Golem's module catalog: what each module offers and what 'Install recommended' takes. Golem manages it; the dock only draws it. Each program: pkg (a nixpkgs attribute) or web (a webapp URL); recommended (in 'Install recommended'); needs (gpu | virt | ram: hidden where the machine lacks it). Every entry is editorial: nothing in the catalog is paid for.",
  "version": 1,
  "modules": [
   {

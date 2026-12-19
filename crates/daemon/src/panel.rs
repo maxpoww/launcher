@@ -3668,7 +3668,7 @@ impl Panel {
             match l.kind {
                 ModButton::InstallRecommended => {
                     // Switch our picks on so they show, then ask.
-                    self.mods.want = m.programs().filter(|p| p.in_recommended()).map(|p| p.name.as_str()).collect();
+                    self.mods.want = m.programs().filter(|p| p.recommended).map(|p| p.name.as_str()).collect();
                     self.mods.sure = true;
                 }
                 ModButton::Uninstall | ModButton::Apply => self.mods.sure = true,

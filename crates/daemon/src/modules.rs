@@ -1,8 +1,10 @@
 //! MODULES' catalog (Max, 2026-10-03): what each module offers, read from
 //! data, not code. Golem manages the catalog — the order, the groups, which
 //! programs "Install recommended" takes — and the dock only draws it, so
-//! changing a default (or, one day, a placement) is an edit to
-//! `assets/modules.json`, never to the dock. A machine may carry its own
+//! changing a default is an edit to `assets/modules.json`, never to the
+//! dock. Every entry is editorial: the catalog has no paid placement, and
+//! the dock no way to show one (the "sponsored" kind it once had, never
+//! used, was taken out on 2026-12-19). A machine may carry its own
 //! copy at `/etc/golem/modules.json` (shipped with Golem's updates), which
 //! wins over the built-in one.
 //!
@@ -65,10 +67,6 @@ pub(crate) struct Program {
     /// What the machine must have for it to be offered at all.
     #[serde(default)]
     pub needs: Option<Need>,
-    /// Editorial by default. "Install recommended" only ever takes
-    /// editorial entries, whatever else the catalog holds.
-    #[serde(default)]
-    pub placement: Placement,
 }
 
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -82,14 +80,6 @@ pub(crate) enum Need {
     Ram,
 }
 
-#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum Placement {
-    #[default]
-    Editorial,
-    Sponsored,
-}
-
 impl Program {
     /// Its line in the selection file: what the system side installs.
     pub fn source(&self) -> String {
@@ -98,11 +88,6 @@ impl Program {
             (None, Some(w)) => format!("web:{w}"),
             _ => format!("name:{}", self.name),
         }
-    }
-
-    /// Whether "Install recommended" takes it.
-    pub fn in_recommended(&self) -> bool {
-        self.recommended && self.placement == Placement::Editorial
     }
 
     /// Whether the Modules page offers it at all: the machine can run it,
@@ -574,7 +559,7 @@ impl crate::App {
         let have = self.modules_installed();
         let here = |p: &&'static Program| have.contains(&p.name.to_lowercase());
         let (add, remove): (Vec<&'static Program>, Vec<&'static Program>) = if install {
-            (m.programs().filter(|p| p.in_recommended() && !here(p)).collect(), Vec::new())
+            (m.programs().filter(|p| p.recommended && !here(p)).collect(), Vec::new())
         } else {
             (Vec::new(), m.programs().filter(here).collect())
         };
@@ -745,11 +730,23 @@ mod tests {
     }
 
     #[test]
-    fn recommended_never_takes_a_sponsored_entry() {
-        let p: Program = serde_json::from_str(r#"{"name":"X","what":"x","pkg":"x","recommended":true,"placement":"sponsored"}"#).unwrap();
-        assert!(!p.in_recommended());
+    fn a_program_reads_its_source_and_recommendation() {
         let p: Program = serde_json::from_str(r#"{"name":"Y","what":"y","web":"https://y","recommended":true}"#).unwrap();
-        assert!(p.in_recommended());
+        assert!(p.recommended);
         assert_eq!(p.source(), "web:https://y");
+        let p: Program = serde_json::from_str(r#"{"name":"X","what":"x","pkg":"x"}"#).unwrap();
+        assert!(!p.recommended, "not recommended unless the catalog says so");
+        assert_eq!(p.source(), "pkg:x");
+    }
+
+    /// Nothing in the catalog is paid for (Max, 2026-12-19: the "sponsored"
+    /// placement is gone, so the product cannot show a paid recommendation):
+    /// the built-in catalog carries no placement of any kind.
+    #[test]
+    fn the_catalog_has_no_paid_placement() {
+        let text = BUILT_IN.to_lowercase();
+        for word in ["\"placement\"", "sponsor", "promoted", "advert"] {
+            assert!(!text.contains(word), "modules.json speaks of {word}");
+        }
     }
 }
