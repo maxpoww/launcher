@@ -111,6 +111,7 @@ impl Notifications {
         hints: HashMap<String, OwnedValue>,
         expire_timeout: i32,
         #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> u32 {
         // Id resolution, in priority order: an explicit `replaces_id`; else a
         // synchronous notification replacing a prior one with the same tag
@@ -150,7 +151,13 @@ impl Notifications {
         } else {
             self.store.push(event);
         }
+        let gone = evict_oldest(&mut self.store, STORE_MAX);
         self.publish();
+        for old in gone {
+            if let Err(e) = emitter.notification_closed(old, 1).await {
+                tracing::warn!("notification {old} closed for room: {e}");
+            }
+        }
         // Arm the auto-expiry off the interface loop: after the delay it reaches
         // back through the object server to remove the notification (if still the
         // same one) and emit `NotificationClosed` reason 1.
@@ -378,13 +385,18 @@ fn hint_truthy(v: &OwnedValue) -> bool {
         .is_some_and(|n| n != 0)
 }
 
-/// Split the flat `[key, label, key, label, …]` actions array into pairs.
+/// Split the flat `[key, label, key, label, …]` actions array into pairs —
+/// [`ACTIONS_MAX`] of them at most, a key of [`ACTION_KEY_MAX`] bytes at most
+/// (a longer one is left out: it goes back to the app as it came), a label
+/// cut to [`ACTION_LABEL_MAX`] characters. Nothing bounded them (NOTIFY-3).
 fn parse_actions(actions: &[String]) -> Vec<NotificationAction> {
     actions
         .chunks_exact(2)
+        .filter(|pair| pair[0].len() <= ACTION_KEY_MAX)
+        .take(ACTIONS_MAX)
         .map(|pair| NotificationAction {
             key: pair[0].clone(),
-            label: pair[1].clone(),
+            label: cap_text(pair[1].clone(), ACTION_LABEL_MAX),
         })
         .collect()
 }
@@ -419,7 +431,7 @@ fn parse_image(v: &OwnedValue) -> Option<(Vec<u8>, (u32, u32))> {
     }
     let ch = channels as usize;
     let rs = (rowstride.max(0) as usize).max(w * ch);
-    if w == 0 || h == 0 || data.len() < h * rs {
+    if w == 0 || h == 0 || w.saturating_mul(h) > MAX_PIXELS || data.len() < h * rs {
         return None;
     }
     let mut rgba = Vec::with_capacity(w * h * 4);
@@ -431,7 +443,40 @@ fn parse_image(v: &OwnedValue) -> Option<(Vec<u8>, (u32, u32))> {
             rgba.extend_from_slice(&[px[0], px[1], px[2], a]);
         }
     }
-    Some((rgba, (w as u32, h as u32)))
+    // Made as small as a file's picture is (`load_image_file`): the raw
+    // pixels went to the dock whole, and again with every change of the
+    // active list — 64 MB a time for an app's 4000-pixel picture (the night
+    // audit, 2026-12-18, NOTIFY-3).
+    let img = image::RgbaImage::from_raw(w as u32, h as u32, rgba)?;
+    let img = if img.width().max(img.height()) > IMAGE_EDGE {
+        image::DynamicImage::ImageRgba8(img).thumbnail(IMAGE_EDGE, IMAGE_EDGE).to_rgba8()
+    } else {
+        img
+    };
+    let (w, h) = img.dimensions();
+    Some((img.into_raw(), (w, h)))
+}
+
+/// The long edge of a notification's picture as it is kept and sent: the
+/// card's tile is small, and every `ActiveChanged` re-sends the whole list.
+const IMAGE_EDGE: u32 = 96;
+/// The most pixels a raw picture may have to be read at all (16 MP).
+const MAX_PIXELS: usize = 4096 * 4096;
+/// The most notifications kept active at once; past it the oldest go, as
+/// expired (the night audit, NOTIFY-3: an app posting in a loop grew the
+/// list — sent whole with every change — without end).
+const STORE_MAX: usize = 100;
+/// The most action buttons a notification keeps, and how long a key may be
+/// (a key goes back to the app as it came: a longer one is left out, not cut).
+const ACTIONS_MAX: usize = 8;
+const ACTION_KEY_MAX: usize = 256;
+const ACTION_LABEL_MAX: usize = 64;
+
+/// The oldest notifications past `max`, taken out of `store` (its order is
+/// the order they came in); their ids, to be closed.
+fn evict_oldest(store: &mut Vec<NotificationEvent>, max: usize) -> Vec<u32> {
+    let over = store.len().saturating_sub(max);
+    store.drain(..over).map(|n| n.id).collect()
 }
 
 /// The most a notification's summary and body carry, in characters (the
@@ -497,9 +542,8 @@ fn load_image_file(reference: &str) -> Option<(Vec<u8>, (u32, u32))> {
     let img = image::load_from_memory(&bytes).ok()?;
     // Cap the long edge: the card tile is small, and this bounds the D-Bus
     // payload (every `ActiveChanged` re-sends the whole active list).
-    const MAX_EDGE: u32 = 96;
-    let img = if img.width().max(img.height()) > MAX_EDGE {
-        img.thumbnail(MAX_EDGE, MAX_EDGE)
+    let img = if img.width().max(img.height()) > IMAGE_EDGE {
+        img.thumbnail(IMAGE_EDGE, IMAGE_EDGE)
     } else {
         img
     };
@@ -697,5 +741,55 @@ mod tests {
             effective_expire(-1, UrgencyLevel::Low).unwrap()
                 < effective_expire(-1, UrgencyLevel::Normal).unwrap()
         );
+    }
+
+    // ── NOTIFY-3: sizes (the night audit, 2026-12-18) ──────────────────────
+
+    #[test]
+    fn a_big_raw_picture_is_made_small() {
+        use zbus::zvariant::{OwnedValue, Value};
+        let (w, h) = (400i32, 300i32);
+        let data = vec![200u8; (w * h * 4) as usize];
+        let v: OwnedValue = Value::from((w, h, w * 4, true, 8i32, 4i32, data)).try_into().expect("a value");
+        let (rgba, (pw, ph)) = parse_image(&v).expect("read");
+        assert_eq!((pw, ph), (96, 72), "the long edge is the card's, the shape kept");
+        assert_eq!(rgba.len(), (pw * ph * 4) as usize);
+        assert_eq!(&rgba[..4], &[200, 200, 200, 200]);
+    }
+
+    #[test]
+    fn a_raw_picture_past_sixteen_megapixels_is_not_read() {
+        use zbus::zvariant::{OwnedValue, Value};
+        // (Three channels: 50 MB of pixels, the whole of them sent.)
+        let (w, h) = (4097i32, 4097i32);
+        let data = vec![0u8; (w as usize) * (h as usize) * 3];
+        let v: OwnedValue = Value::from((w, h, w * 3, false, 8i32, 3i32, data)).try_into().expect("a value");
+        assert!(parse_image(&v).is_none());
+    }
+
+    #[test]
+    fn the_actions_are_bounded() {
+        let mut flat: Vec<String> = Vec::new();
+        flat.push("k".repeat(ACTION_KEY_MAX + 1));
+        flat.push("too long a key".into());
+        for i in 0..20 {
+            flat.push(format!("key{i}"));
+            flat.push(if i == 0 { "L".repeat(500) } else { format!("Label {i}") });
+        }
+        let acts = parse_actions(&flat);
+        assert_eq!(acts.len(), ACTIONS_MAX, "eight at most");
+        assert_eq!(acts[0].key, "key0", "a key too long is left out, not cut");
+        assert_eq!(acts[0].label.chars().count(), ACTION_LABEL_MAX + 1, "a label cut, with its ellipsis");
+        assert_eq!(acts[7].key, "key7");
+    }
+
+    #[test]
+    fn the_active_list_keeps_the_newest() {
+        let mut store: Vec<NotificationEvent> = (1..=5).map(|id| ev(id, None)).collect();
+        assert!(evict_oldest(&mut store, 5).is_empty(), "nothing goes at the cap");
+        store.push(ev(6, None));
+        store.push(ev(7, None));
+        assert_eq!(evict_oldest(&mut store, 5), vec![1, 2], "the oldest go, in order");
+        assert_eq!(store.iter().map(|n| n.id).collect::<Vec<_>>(), vec![3, 4, 5, 6, 7]);
     }
 }
