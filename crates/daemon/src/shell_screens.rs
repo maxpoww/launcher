@@ -24,7 +24,9 @@
 //! used to end it).
 
 use std::collections::{HashMap, HashSet};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+use calloop::timer::{TimeoutAction, Timer};
 
 use smithay_client_toolkit::shell::wlr_layer::LayerSurface;
 use smithay_client_toolkit::shell::WaylandSurface;
@@ -107,6 +109,18 @@ struct Remake {
     /// Nothing of it is drawn until it is up (the card: drawn where it was,
     /// it would show at the other screen's place on this one).
     hide: bool,
+    /// Which remake this is (its give-up timer looks for it).
+    seq: u64,
+}
+
+/// How long a part's remake may take to come before it is given up, the first
+/// time; then twice, three times… that, up to [`REMAKE_ARRIVE_MAX`].
+const REMAKE_ARRIVE_BY: Duration = Duration::from_secs(2);
+const REMAKE_ARRIVE_MAX: Duration = Duration::from_secs(30);
+
+/// The wait for a remake after `gave_up` give-ups of that part in a row.
+fn remake_wait(gave_up: u32) -> Duration {
+    REMAKE_ARRIVE_BY.saturating_mul(gave_up.saturating_add(1)).min(REMAKE_ARRIVE_MAX)
 }
 
 #[derive(Default)]
@@ -122,6 +136,10 @@ pub(crate) struct ShellScreens {
     /// When each part lost its surface and was made again, and how many
     /// times in a row (`renderer::remake_now`).
     remade: HashMap<Part, crate::renderer::Remade>,
+    /// The remakes asked so far (each one's `seq`).
+    remake_seq: u64,
+    /// Remakes of each part given up in a row (`remake_wait`).
+    gave_up: HashMap<Part, u32>,
 }
 
 /// Let a surface go: its scale and visible-region objects first, then the
@@ -348,7 +366,22 @@ impl App {
         let visible = (part != Part::Veil)
             .then(|| kit.visible.as_ref().map(|v| v.attach(made.surface(), qh)))
             .flatten();
-        self.shell_screens.remakes.push(Remake { part, made, fscale, visible, output: output.clone(), then, hide });
+        self.shell_screens.remake_seq += 1;
+        let seq = self.shell_screens.remake_seq;
+        self.shell_screens.remakes.push(Remake { part, made, fscale, visible, output: output.clone(), then, hide, seq });
+        // A REMAKE HAS A DEADLINE (the night audit, 2026-12-18, LC-3), as the
+        // dock's own moves have (`dock_screen::ARRIVE_BY`): one the compositor
+        // never sizes — its screen gone just as it was asked — kept the part
+        // lost for the session (the bar drew nothing, a later loss of it was
+        // "on its way" and let be).
+        let wait = remake_wait(self.shell_screens.gave_up.get(&part).copied().unwrap_or(0));
+        let armed = self.loop_handle.insert_source(Timer::from_duration(wait), move |_, _, app: &mut App| {
+            app.part_remake_given_up(part, seq);
+            TimeoutAction::Drop
+        });
+        if let Err(e) = armed {
+            warn!("{}: no timer to give its remake up ({e})", part.name());
+        }
         // A veil made anew stacks over the desktop's icons: the desktop is
         // made again after it, on the same screen.
         if part == Part::Veil && self.desktop_layer.is_some() {
@@ -433,12 +466,33 @@ impl App {
             _ => {}
         }
         self.shell_screens.lost.remove(&part);
+        self.shell_screens.gave_up.remove(&part);
         if let Some(output) = output {
             self.shell_screens.on.insert(part, output);
             self.shell_screens.placed.insert(part);
         }
         info!("{}: made again on its screen", part.name());
         then
+    }
+
+    /// A remake that never came (see `remake_wait`): let go; a part with no
+    /// surface left is made again on the main screen (asked anew: the screen
+    /// it was asked for may be the one that went), one it still has stays.
+    fn part_remake_given_up(&mut self, part: Part, seq: u64) {
+        let Some(i) = self.shell_screens.remakes.iter().position(|r| r.part == part && r.seq == seq) else {
+            return; // it came (or was replaced) in time
+        };
+        let Remake { made, fscale, visible, then, .. } = self.shell_screens.remakes.remove(i);
+        let_go(made, fscale, visible);
+        let n = self.shell_screens.gave_up.entry(part).or_insert(0);
+        *n += 1;
+        warn!("{}: its remake never came; given up ({} in a row)", part.name(), *n);
+        if self.shell_screens.lost.contains(&part) {
+            let home = self.main_output();
+            self.remake_part(part, home, then, false);
+        } else if let Some(then) = then {
+            then(self);
+        }
     }
 
     /// A surface of the shell closed by the compositor (its screen went):
@@ -672,5 +726,16 @@ impl App {
             return true;
         }
         self.remake_part(Part::Card, Some(target), Some(Box::new(|app: &mut App| app.sync_card())), true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_remake_waits_longer_after_each_give_up_up_to_thirty_seconds() {
+        let secs: Vec<u64> = [0, 1, 2, 5, 14, 15, 1000].iter().map(|&n| remake_wait(n).as_secs()).collect();
+        assert_eq!(secs, [2, 4, 6, 12, 30, 30, 30]);
     }
 }
