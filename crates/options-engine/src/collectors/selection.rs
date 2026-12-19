@@ -14,10 +14,11 @@
 //! (`SNIPPET_CAP`) and this is clipboard only — not the primary/highlight
 //! selection, which is far higher-frequency and more sensitive.
 
+use std::hash::Hasher;
 use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{mpsc, watch};
 
@@ -27,6 +28,10 @@ use crate::state::{ContextState, Layer, TextSelection};
 
 /// Max characters of clipboard text retained in the snapshot.
 const SNIPPET_CAP: usize = 512;
+/// The most of one clipboard record ever held, in bytes: what the snippet can
+/// need (SNIPPET_CAP characters of four bytes each) and more. The rest is
+/// counted and hashed as it streams by, never kept (SEL-1).
+const KEEP: usize = 4 * SNIPPET_CAP * 2;
 const RESPAWN: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
@@ -84,26 +89,19 @@ async fn watch_clipboard(tx: &mpsc::Sender<Update>) -> anyhow::Result<()> {
     tx.send(Update::Health(Layer::Selection, true)).await?;
 
     let mut reader = BufReader::new(stdout);
-    let mut buf = Vec::new();
-    let mut last = String::new();
-    loop {
-        buf.clear();
-        let n = reader.read_until(0, &mut buf).await?;
-        if n == 0 {
-            break; // wl-paste exited
-        }
-        if buf.last() == Some(&0) {
-            buf.pop();
-        }
-        let content = String::from_utf8_lossy(&buf).into_owned();
-        if content == last {
+    // (The same content again is no change: told by its hash and length, not
+    // by a copy of it — SEL-1.)
+    let mut last: Option<(u64, usize)> = None;
+    while let Some(rec) = read_record(&mut reader).await? {
+        if last == Some((rec.hash, rec.len)) {
             continue;
         }
-        last = content.clone();
+        last = Some((rec.hash, rec.len));
+        let head = String::from_utf8_lossy(&rec.head);
         if tx
             .send(Update::Delta(
                 Layer::Selection,
-                ContextDelta::Selection(classify(&content)),
+                ContextDelta::Selection(classify_head(&head, rec.chars)),
             ))
             .await
             .is_err()
@@ -115,12 +113,66 @@ async fn watch_clipboard(tx: &mpsc::Sender<Update>) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// One clipboard record as it streamed by (up to its NUL): its first
+/// [`KEEP`] bytes, how many characters it held, its length and a hash of the
+/// whole of it. THE WHOLE OF IT IS NEVER HELD (the night audit, 2026-12-18,
+/// SEL-1): `read_until` kept a copied file's megabytes — twice, with the copy
+/// kept to compare — and turned them all into a String, for a snippet of 512
+/// characters.
+struct Record {
+    head: Vec<u8>,
+    chars: usize,
+    len: usize,
+    hash: u64,
+}
+
+/// The next record from `r`, or `None` at its end with nothing pending.
+async fn read_record<R: AsyncBufRead + Unpin>(r: &mut R) -> std::io::Result<Option<Record>> {
+    let mut rec = Record { head: Vec::new(), chars: 0, len: 0, hash: 0 };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut any = false;
+    loop {
+        let buf = r.fill_buf().await?;
+        if buf.is_empty() {
+            // The writer ended; a record cut short by it is a record still.
+            if !any {
+                return Ok(None);
+            }
+            rec.hash = hasher.finish();
+            return Ok(Some(rec));
+        }
+        any = true;
+        let end = buf.iter().position(|&b| b == 0);
+        let part = &buf[..end.unwrap_or(buf.len())];
+        // (A character is every byte that does not continue one.)
+        rec.chars += part.iter().filter(|&&b| (b & 0xC0) != 0x80).count();
+        rec.len += part.len();
+        hasher.write(part);
+        if rec.head.len() < KEEP {
+            let take = (KEEP - rec.head.len()).min(part.len());
+            rec.head.extend_from_slice(&part[..take]);
+        }
+        let used = part.len() + usize::from(end.is_some());
+        r.consume(used);
+        if end.is_some() {
+            rec.hash = hasher.finish();
+            return Ok(Some(rec));
+        }
+    }
+}
+
 /// Classify clipboard text into a [`TextSelection`] with a bounded snippet.
+#[cfg(test)]
 fn classify(content: &str) -> TextSelection {
+    classify_head(content, content.chars().count())
+}
+
+/// [`classify`] from the start of the text and how many characters the
+/// whole of it holds (all a record keeps of it: [`read_record`]).
+fn classify_head(content: &str, char_count: usize) -> TextSelection {
     if content.trim().is_empty() {
         return TextSelection::default();
     }
-    let char_count = content.chars().count();
     let snippet: String = content.chars().take(SNIPPET_CAP).collect();
     // Classify from the bounded snippet, not the whole clipboard: a multi-MB
     // paste must not trigger a dozen full-content substring scans on every
@@ -443,5 +495,45 @@ mod tests {
         assert_eq!(percent_decode("a%20b"), "a b");
         assert_eq!(percent_decode("%zz%2"), "%zz%2"); // malformed passes through
         assert_eq!(percent_decode("%C3%A9"), "é"); // multi-byte UTF-8
+    }
+
+    // ── SEL-1: a record streams by; only its start is kept ────────────────
+
+    async fn records(bytes: Vec<u8>) -> Vec<Record> {
+        // (A small buffer: the records cross many reads, as a big paste does.)
+        let mut r = tokio::io::BufReader::with_capacity(64, std::io::Cursor::new(bytes));
+        let mut out = Vec::new();
+        while let Some(rec) = read_record(&mut r).await.expect("read") {
+            out.push(rec);
+        }
+        out
+    }
+
+    #[tokio::test]
+    async fn a_big_paste_is_counted_not_kept() {
+        let mut bytes = b"abc\0".to_vec();
+        bytes.extend(std::iter::repeat_n(b'x', 3_000_000));
+        bytes.push(0);
+        bytes.extend("ñé🙂".as_bytes());
+        bytes.push(0);
+        let recs = records(bytes).await;
+        assert_eq!(recs.len(), 3);
+        assert_eq!((recs[0].head.as_slice(), recs[0].chars), (b"abc".as_slice(), 3));
+        assert_eq!(recs[1].head.len(), KEEP, "the start only");
+        assert_eq!((recs[1].chars, recs[1].len), (3_000_000, 3_000_000), "the whole counted");
+        assert_eq!((recs[2].chars, recs[2].len), (3, 8), "characters, not bytes (2 + 2 + 4)");
+        let sel = classify_head(&String::from_utf8_lossy(&recs[1].head), recs[1].chars);
+        assert_eq!(sel.char_count, 3_000_000);
+        assert_eq!(sel.highlighted_text.map(|t| t.chars().count()), Some(SNIPPET_CAP));
+    }
+
+    #[tokio::test]
+    async fn the_same_paste_hashes_the_same_and_a_cut_one_still_counts() {
+        let recs = records(b"same\0same\0other\0tail".to_vec()).await;
+        assert_eq!(recs.len(), 4);
+        assert_eq!(recs[0].hash, recs[1].hash);
+        assert_ne!(recs[0].hash, recs[2].hash);
+        assert_eq!((recs[3].head.as_slice(), recs[3].chars), (b"tail".as_slice(), 4), "a record the writer cut short is still one");
+        assert!(records(Vec::new()).await.is_empty(), "nothing: no record");
     }
 }
