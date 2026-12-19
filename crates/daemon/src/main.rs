@@ -3298,6 +3298,29 @@ pub(crate) fn desktop_send_notify(body: &str) {
 /// photo import opens the folder the photos went to (`notif.rs::notif_open`).
 pub(crate) const NOTIFY_OPEN: &str = "golem-open:";
 
+/// The `golem-open:` keys this dock posted itself, newest last (64 kept). The
+/// app name a notification carries is whatever its sender says: any app could
+/// post one as "waverunner" with `golem-open:<a file of its choice>`, and the
+/// owner's click opened that file with its default app (the night audit,
+/// 2026-12-18, NOTIF-2). A FILE opens only from a key in here; a folder (it
+/// opens in Golem Files, never runs anything) opens from any of ours.
+static NOTIFY_OPEN_POSTED: std::sync::Mutex<std::collections::VecDeque<String>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+
+pub(crate) fn notify_open_posted(key: &str) {
+    let mut posted = NOTIFY_OPEN_POSTED.lock().unwrap_or_else(|e| e.into_inner());
+    if !posted.iter().any(|k| k == key) {
+        posted.push_back(key.to_owned());
+        while posted.len() > 64 {
+            posted.pop_front();
+        }
+    }
+}
+
+pub(crate) fn notify_open_ours(key: &str) -> bool {
+    NOTIFY_OPEN_POSTED.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|k| k == key)
+}
+
 /// The same under a title of its own (a phone's name, for what was done
 /// with that phone), with a folder that a click on the notification opens.
 /// `icon` is a themed icon's name (`phone`: the one a phone has on the desktop).
@@ -3322,7 +3345,10 @@ pub(crate) fn desktop_send_notify_open(title: &str, icon: &str, body: &str, show
     ]);
     // The actions (pairs of key and label), the hints (none), the stay.
     match show {
-        Some(key) => cmd.arg("2").arg(key).arg(i18n::tr("View")),
+        Some(key) => {
+            notify_open_posted(key);
+            cmd.arg("2").arg(key).arg(i18n::tr("View"))
+        }
         None => cmd.arg("0"),
     };
     let sent = cmd

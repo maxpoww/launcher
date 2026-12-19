@@ -2763,12 +2763,15 @@ impl App {
         // One of the desktop's own outcomes that has something to show (a
         // finished photo import): the click opens its folder in the file
         // manager.
+        // (Only what this dock posted: a FILE only from a key it recorded, a
+        // folder from any of its own — `crate::notify_open_ours`.)
         let folder = n
             .actions
             .iter()
-            .find_map(|key| key.strip_prefix(crate::NOTIFY_OPEN))
+            .find_map(|key| key.strip_prefix(crate::NOTIFY_OPEN).map(|path| (key, path)))
             .filter(|_| n.app_name == "waverunner")
-            .map(std::path::PathBuf::from);
+            .filter(|(key, path)| std::path::Path::new(path).is_dir() || crate::notify_open_ours(key))
+            .map(|(_, path)| std::path::PathBuf::from(path));
         if let Some(folder) = folder {
             tracing::info!("notif: opening {}", folder.display());
             // (A file — a screenshot just taken — opens with its app.)
@@ -4184,6 +4187,18 @@ fn mk_line(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_open_key_the_dock_posted_is_ours() {
+        let key = format!("{}/tmp/notif-test-{}.png", crate::NOTIFY_OPEN, std::process::id());
+        assert!(!crate::notify_open_ours(&key), "never posted");
+        crate::notify_open_posted(&key);
+        assert!(crate::notify_open_ours(&key));
+        for i in 0..80 {
+            crate::notify_open_posted(&format!("{}/tmp/other-{i}", crate::NOTIFY_OPEN));
+        }
+        assert!(!crate::notify_open_ours(&key), "only the newest 64 are kept");
+    }
 
     /// The lock's bell, as its capture writes it: a fill drawn premultiplied,
     /// stored as sRGB bytes, then divided by its alpha (renderer `capture`).

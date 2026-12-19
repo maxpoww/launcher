@@ -680,7 +680,11 @@ pub(crate) fn notify_args(title: &str, body: &str, picture: Option<&Path>) -> Ve
         // (Its action, as a pair of key and label; its picture as a hint.)
         Some(file) => args.extend([
             "2".to_owned(),
-            format!("{}{file}", crate::NOTIFY_OPEN),
+            {
+                let key = format!("{}{file}", crate::NOTIFY_OPEN);
+                crate::notify_open_posted(&key);
+                key
+            },
             tr("Open").to_owned(),
             "1".to_owned(),
             "image-path".to_owned(),

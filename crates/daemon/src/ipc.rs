@@ -6,7 +6,7 @@
 //! single-threaded.
 
 use std::ffi::CString;
-use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -229,25 +229,95 @@ fn take_reply() -> Option<String> {
 }
 
 fn respond(mut stream: UnixStream, response: Response) {
+    // (A client that never reads its answer must not hold the loop once the
+    // answer is past the socket's buffer — the night audit, 2026-12-18.)
+    if let Err(e) = stream.set_write_timeout(Some(CLIENT_WRITE_TIMEOUT)) {
+        debug!("cannot set client write timeout: {e}");
+    }
     if let Err(e) = writeln!(stream, "{response}") {
         debug!("client went away before response: {e}");
     }
 }
 
+/// The longest a command line may be, and the longest its client may take to
+/// send all of it (the night audit, 2026-12-18, IPC-1): the per-read timeout
+/// alone let a client that dripped a byte every 150 ms hold the event loop as
+/// long as it liked, and a stream with no newline grew the line without end.
+const MAX_LINE: usize = 64 * 1024;
+const CLIENT_LINE_DEADLINE: Duration = Duration::from_secs(1);
+const CLIENT_WRITE_TIMEOUT: Duration = Duration::from_secs(1);
+
 fn read_command(stream: &UnixStream) -> anyhow::Result<Command> {
-    stream
-        .set_read_timeout(Some(CLIENT_READ_TIMEOUT))
-        .context("cannot set client read timeout")?;
-    let mut line = String::new();
-    BufReader::new(stream)
-        .read_line(&mut line)
-        .context("client sent no command")?;
+    let line = read_line_bounded(stream)?;
     line.parse::<Command>().map_err(Into::into)
+}
+
+/// One line from `stream`: [`MAX_LINE`] bytes and [`CLIENT_LINE_DEADLINE`] at most.
+fn read_line_bounded(stream: &UnixStream) -> anyhow::Result<String> {
+    let deadline = std::time::Instant::now() + CLIENT_LINE_DEADLINE;
+    let mut reader: &UnixStream = stream;
+    let mut line = Vec::with_capacity(256);
+    let mut chunk = [0u8; 4096];
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            anyhow::bail!("client took too long to send its command");
+        }
+        stream
+            .set_read_timeout(Some(left.min(CLIENT_READ_TIMEOUT)))
+            .context("cannot set client read timeout")?;
+        let n = reader.read(&mut chunk).context("client sent no command")?;
+        if n == 0 {
+            break;
+        }
+        line.extend_from_slice(&chunk[..n]);
+        if let Some(nl) = line.iter().position(|&b| b == b'\n') {
+            line.truncate(nl + 1);
+            break;
+        }
+        if line.len() > MAX_LINE {
+            anyhow::bail!("client's command is longer than {MAX_LINE} bytes");
+        }
+    }
+    String::from_utf8(line).context("client's command is not UTF-8")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_line_is_read_whole_and_with_bounds() {
+        let (mut client, server) = UnixStream::pair().expect("a pair");
+        client.write_all(b"toggle\n").expect("write");
+        assert_eq!(read_line_bounded(&server).expect("a line"), "toggle\n");
+
+        // No newline and more than a line may hold: refused, not grown for ever.
+        let (mut client, server) = UnixStream::pair().expect("a pair");
+        let writer = std::thread::spawn(move || {
+            let big = vec![b'a'; MAX_LINE + 8192];
+            client.write_all(&big).ok();
+            client
+        });
+        assert!(read_line_bounded(&server).is_err());
+        drop(writer.join());
+
+        // A byte every 150 ms, never a newline: refused within the deadline.
+        let (mut client, server) = UnixStream::pair().expect("a pair");
+        let dripping = std::thread::spawn(move || {
+            for _ in 0..20 {
+                if client.write_all(b"x").is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(150));
+            }
+        });
+        let t0 = Instant::now();
+        assert!(read_line_bounded(&server).is_err());
+        assert!(t0.elapsed() < CLIENT_LINE_DEADLINE + Duration::from_millis(400), "it waited past its deadline");
+        drop(server);
+        drop(dripping.join());
+    }
 
     #[test]
     fn a_live_dock_is_told_from_a_stale_socket_and_from_none() {

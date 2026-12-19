@@ -62,6 +62,9 @@ pub struct Turn {
     pub finish: Option<String>,
 }
 
+/// The most tool calls one answer may hold.
+const MAX_CALLS: usize = 16;
+
 impl Turn {
     /// Fold one streamed chunk in; the words of it, if any, are returned
     /// so they can be shown at once.
@@ -75,6 +78,12 @@ impl Turn {
         if let Some(calls) = delta.get("tool_calls").and_then(Value::as_array) {
             for (n, c) in calls.iter().enumerate() {
                 let index = c.get("index").and_then(Value::as_u64).map_or(n, |i| i as usize);
+                // (A bound: the index comes from the model's server, and
+                // `"index": 4294967295` pushed calls until memory ran out —
+                // the night audit, 2026-12-18. No model asks for more.)
+                if index >= MAX_CALLS {
+                    continue;
+                }
                 while self.calls.len() <= index {
                     self.calls.push(Call::default());
                 }
@@ -200,6 +209,14 @@ pub fn ask(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_huge_tool_call_index_from_the_server_is_ignored() {
+        let mut turn = Turn::default();
+        let chunk = serde_json::json!({"choices":[{"delta":{"tool_calls":[{"index":4294967295u64,"function":{"name":"x"}}]}}]});
+        turn.take(&chunk);
+        assert!(turn.calls.len() <= MAX_CALLS);
+    }
     use std::collections::VecDeque;
 
     #[test]

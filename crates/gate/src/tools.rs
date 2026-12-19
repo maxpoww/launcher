@@ -584,9 +584,15 @@ pub fn read_diary(file: &Path, limit: usize) -> Value {
     };
     let len = f.metadata().map_or(0, |m| m.len());
     let from = len.saturating_sub(128 * 1024);
-    let _ = f.seek(SeekFrom::Start(from));
-    let mut text = String::new();
-    let _ = f.read_to_string(&mut text);
+    // (Bytes, then lossy: the 128 KiB cut can land inside a character, and
+    // `read_to_string` then failed — and its error was dropped — leaving the
+    // diary EMPTY; the night audit, 2026-12-18. The first, cut line is
+    // skipped below anyway.)
+    let mut raw = Vec::new();
+    if let Err(e) = f.seek(SeekFrom::Start(from)).and_then(|_| f.read_to_end(&mut raw)) {
+        return json!({ "lines": [], "note": format!("Golem's diary could not be read: {e}") });
+    }
+    let text = String::from_utf8_lossy(&raw);
     let lines: Vec<Value> = text
         .lines()
         .skip(usize::from(from > 0))
@@ -751,6 +757,32 @@ pub fn search_apps(_root: &Path, home: &Path, query: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_diary_tail_is_read_even_when_the_cut_lands_inside_a_character() {
+        let dir = std::env::temp_dir().join(format!("gate-diary-test-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).expect("an old scratch dir");
+        }
+        std::fs::create_dir_all(&dir).expect("a scratch dir");
+        let file = dir.join("diary.jsonl");
+        let line = r#"{"what":"Removed old system versions — ééééééé","values":[]}"#;
+        let mut text = String::new();
+        while text.len() < 200 * 1024 {
+            text.push_str(line);
+            text.push('\n');
+        }
+        // The cut is 128 KiB from the END: one more newline at the end moves it a
+        // byte on — until it lands inside a character (a UTF-8 continuation byte).
+        while text.as_bytes()[text.len() - 128 * 1024] & 0xC0 != 0x80 {
+            text.push('\n');
+        }
+        std::fs::write(&file, &text).expect("write");
+        let got = read_diary(&file, 5);
+        // (The old read gave `[]` here: `read_to_string` failed on the cut.)
+        assert_eq!(got.as_array().map(|l| l.len()), Some(5), "{got}");
+        std::fs::remove_dir_all(&dir).expect("clean up");
+    }
     use crate::rig::Rig;
 
     #[test]

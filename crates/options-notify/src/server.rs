@@ -42,13 +42,22 @@ impl Notifications {
         }
     }
 
-    /// Next non-zero id (0 is reserved by the spec for "server allocates").
+    /// Next non-zero id (0 is reserved by the spec for "server allocates")
+    /// that no notification in the store has (the night audit, 2026-12-18,
+    /// NOTIFY-4): after a restart the counter starts again at 1, and a
+    /// notification still kept under a client's own `replaces_id` was
+    /// silently overwritten by the next one given that number — its actions
+    /// and closings then reached both apps.
     fn alloc_id(&mut self) -> u32 {
-        self.next_id = self.next_id.wrapping_add(1);
-        if self.next_id == 0 {
-            self.next_id = 1;
+        loop {
+            self.next_id = self.next_id.wrapping_add(1);
+            if self.next_id == 0 {
+                self.next_id = 1;
+            }
+            if !self.store.iter().any(|n| n.id == self.next_id) {
+                return self.next_id;
+            }
         }
-        self.next_id
     }
 
     fn publish(&self) {
@@ -510,6 +519,18 @@ mod tests {
         }
         std::fs::create_dir_all(&d).expect("a scratch dir");
         d
+    }
+
+    #[test]
+    fn a_fresh_id_is_never_one_in_use() {
+        let (tx, _rx) = watch::channel(Vec::new());
+        let mut n = Notifications::new(tx);
+        // Kept under a client's own number (a `replaces_id` from before a restart).
+        let mut kept = build_event(2, 2, "a".into(), String::new(), "s".into(), "b".into(), &[], &HashMap::new());
+        kept.id = 2;
+        n.store.push(kept);
+        assert_eq!(n.alloc_id(), 1);
+        assert_eq!(n.alloc_id(), 3, "2 is in use");
     }
 
     #[test]
