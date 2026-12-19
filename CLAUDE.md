@@ -724,7 +724,13 @@ The big daemon files are cohesive but long — go straight to the function:
   The machine pages (this computer, storage, processor, memory, graphics, battery) are views on
   the same engine in `gear_pages.rs`, fed by `sys.rs` (`/proc`, `/sys`, `lsblk`, `udisksctl`,
   `powerprofilesctl`; folder sizes on a thread of their own). A row exists only where the
-  machine can answer. Things that cannot be undone are asked once (`gear_arm`: the footer says
+  machine can answer. Processor/Memory list the apps by their windows; an app the owner
+  started that has NO window (its window never opened; 2026-12-19) is listed with them, "No
+  window", with Force quit only — the rule is `sys::app_scope`: the owner's process, in a
+  `.scope` of the owner's own `app.slice/app-graphical.slice` (the dock's `golem-app-*`, uwsm's
+  `app-*`), not the night light's helper, and no window anywhere in that scope; Force quit
+  ends what is in the scope then. Everything else is "Part of the system": behind "Show
+  system tasks", never Force quit. Things that cannot be undone are asked once (`gear_arm`: the footer says
   what a second click does). Standing choices: idle times are a copy of Golem's hypridle config
   with the owner's numbers plus a unit drop-in (`apply_idle`); "lid does nothing" is an inhibitor
   the dock holds; apps on the fast card get NVIDIA's offload variables at launch (`gpu_exec`).

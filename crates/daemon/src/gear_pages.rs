@@ -763,14 +763,17 @@ impl App {
 
     /// Give every window class the name the dock shows for that app.
     fn resolve_app_names(&mut self) {
-        let missing: Vec<String> = self
+        // (Its key, what to find it by.)
+        let missing: Vec<(String, String)> = self
             .gear
             .pages
             .live
             .apps
             .iter()
             .filter(|a| !a.system && !self.gear.pages.names.contains_key(&a.key))
-            .map(|a| a.key.clone())
+            // (An app with no window has no class: it is looked up by what
+            // its first process is called, as its Exec names it.)
+            .map(|a| (a.key.clone(), if a.scope.is_some() { a.name.clone() } else { a.key.clone() }))
             .collect();
         if missing.is_empty() {
             return;
@@ -781,11 +784,11 @@ impl App {
                 by_class.entry(key).or_insert(entry.name.as_str());
             }
         }
-        for class in missing {
+        for (key, find) in missing {
             let name = by_class
-                .get(&class.to_lowercase())
-                .map_or_else(|| class.clone(), |n| (*n).to_owned());
-            self.gear.pages.names.insert(class, name);
+                .get(&find.to_lowercase())
+                .map_or_else(|| find.clone(), |n| (*n).to_owned());
+            self.gear.pages.names.insert(key, name);
         }
     }
 
@@ -975,18 +978,10 @@ impl App {
             .take(cap)
             .map(|a| {
                 let name = self.app_name(a);
-                let sub = if a.system {
-                    tr("Part of the system").to_owned()
-                } else {
-                    match a.windows.len() {
-                        0 | 1 => tr("1 window").to_owned(),
-                        n => crate::i18n::fill(tr("{n} windows"), &[("n", &n)]),
-                    }
-                };
                 row_with(
-                    row(Some(monogram(&name)), name, sub),
+                    row(Some(monogram(&name)), name, app_sub(a)),
                     sys(SysHit::App(a.key.clone())),
-                    (!a.system).then(|| (sys(SysHit::AppClose(a.key.clone())), G_TIMES)),
+                    app_row_action(a),
                     Trail::Text(label(a)),
                     Tone::Normal,
                 )
@@ -1101,7 +1096,7 @@ impl App {
             ));
         }
         if tight {
-            if let Some(big) = l.apps.iter().filter(|a| !a.system).max_by_key(|a| a.mem) {
+            if let Some(big) = l.apps.iter().filter(|a| !a.system && a.scope.is_none()).max_by_key(|a| a.mem) {
                 items.push(row_with(
                     row(
                         Some(G_BOLT),
@@ -1333,36 +1328,36 @@ impl App {
         let name = self.app_name(a);
         let mut strip = vec![btn(Hit::Back, G_BACK)];
         if !a.system {
-            strip.push(btn(sys(SysHit::AppClose(a.key.clone())), G_TIMES));
+            // (An app with no window has nothing to close: Force quit only.)
+            if a.scope.is_none() {
+                strip.push(btn(sys(SysHit::AppClose(a.key.clone())), G_TIMES));
+            }
             strip.push(btn(sys(SysHit::AskKill(a.key.clone())), G_BOLT));
+        }
+        let mut items = vec![
+            Item::Card {
+                glyph: monogram(&name),
+                title: name,
+                sub: app_sub(a),
+                extra: Extra::None,
+                rename: None,
+            },
+            kv(tr("Processor"), format!("{:.0}%", a.cpu)),
+            kv(tr("Memory"), size_text(a.mem)),
+            kv(
+                tr("Made of"),
+                match a.pids.len() {
+                    1 => tr("1 process").to_owned(),
+                    n => crate::i18n::fill(tr("{n} processes"), &[("n", &n)]),
+                },
+            ),
+        ];
+        if a.scope.is_some() {
+            items.push(Item::Note(tr("It is running but has no window. If it is stuck, force quit it.").into()));
         }
         View {
             strip,
-            items: vec![
-                Item::Card {
-                    glyph: monogram(&name),
-                    title: name,
-                    sub: if a.system {
-                        tr("Part of the system").into()
-                    } else {
-                        match a.windows.len() {
-                            0 | 1 => tr("1 window").into(),
-                            n => crate::i18n::fill(tr("{n} windows"), &[("n", &n)]),
-                        }
-                    },
-                    extra: Extra::None,
-                    rename: None,
-                },
-                kv(tr("Processor"), format!("{:.0}%", a.cpu)),
-                kv(tr("Memory"), size_text(a.mem)),
-                kv(
-                    tr("Made of"),
-                    match a.pids.len() {
-                        1 => tr("1 process").to_owned(),
-                        n => crate::i18n::fill(tr("{n} processes"), &[("n", &n)]),
-                    },
-                ),
-            ],
+            items,
             sheet_from: Some(1),
             ..View::default()
         }
@@ -2134,8 +2129,11 @@ impl App {
                 );
             }
             SysHit::DoKill(key) => {
-                if let Some(pids) = self.app(&key).filter(|a| !a.system).map(|a| a.pids.clone()) {
-                    self.sys_send(SysCommand::Kill(pids));
+                // (Never a system task: it is offered none, and is refused
+                // here too. An app with no window: its scope, read again.)
+                if let Some(a) = self.app(&key).filter(|a| !a.system) {
+                    let cmd = SysCommand::Kill { pids: a.pids.clone(), scope: a.scope.clone() };
+                    self.sys_send(cmd);
                 }
                 self.page_view(PView::List);
             }
@@ -2555,6 +2553,35 @@ impl App {
         };
         self.page_view(v);
         true
+    }
+}
+
+/// What an app's row and card say under its name: its windows; for an app
+/// the owner started that has none (`sys::app_scope`), that it has none;
+/// for a system task, that it is the system's.
+fn app_sub(a: &AppUse) -> String {
+    if a.system {
+        tr("Part of the system").to_owned()
+    } else if a.scope.is_some() {
+        tr("No window").to_owned()
+    } else {
+        match a.windows.len() {
+            0 | 1 => tr("1 window").to_owned(),
+            n => crate::i18n::fill(tr("{n} windows"), &[("n", &n)]),
+        }
+    }
+}
+
+/// An app row's button: Close for an app with windows, Force quit (asked
+/// once more in the footer) for one with none — there is nothing to close —
+/// and nothing at all for a system task.
+fn app_row_action(a: &AppUse) -> Option<(Hit, &'static str)> {
+    if a.system {
+        None
+    } else if a.scope.is_some() {
+        Some((sys(SysHit::AskKill(a.key.clone())), G_BOLT))
+    } else {
+        Some((sys(SysHit::AppClose(a.key.clone())), G_TIMES))
     }
 }
 
@@ -3182,6 +3209,30 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An app with no window is in the list with the apps, says so, and
+    /// offers Force quit; a system task offers nothing; an app with a
+    /// window, Close.
+    #[test]
+    fn an_app_with_no_window_says_so_and_offers_force_quit() {
+        let stuck = AppUse {
+            key: "golem-app-steam-1.scope".into(),
+            name: "steam".into(),
+            pids: vec![101],
+            scope: Some("golem-app-steam-1.scope".into()),
+            ..AppUse::default()
+        };
+        assert_eq!(app_sub(&stuck), "No window");
+        assert_eq!(app_row_action(&stuck), Some((sys(SysHit::AskKill(stuck.key.clone())), G_BOLT)));
+
+        let task = AppUse { key: "pipewire".into(), system: true, ..AppUse::default() };
+        assert_eq!(app_sub(&task), "Part of the system");
+        assert_eq!(app_row_action(&task), None, "never Force quit for the system's own");
+
+        let gimp = AppUse { key: "gimp".into(), windows: vec!["0xa".into(), "0xb".into()], ..AppUse::default() };
+        assert_eq!(app_sub(&gimp), "2 windows");
+        assert_eq!(app_row_action(&gimp), Some((sys(SysHit::AppClose("gimp".into())), G_TIMES)));
+    }
 
     #[test]
     fn a_label_of_nothing_fat_can_take_is_none() {

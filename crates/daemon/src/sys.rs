@@ -74,17 +74,26 @@ pub(crate) struct Card {
     pub(crate) awake: bool,
 }
 
-/// One app (every process under its windows), or one system task.
+/// One app (every process under its windows), one app the owner started
+/// that has no window (every process of its scope, [`app_scope`]), or one
+/// system task.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct AppUse {
-    /// The window class, or the process name for a system task.
+    /// The window class; for an app with no window its scope's unit; the
+    /// process name for a system task.
     pub(crate) key: String,
+    /// An app with no window: what its first process is called — the name
+    /// the pages look its app up by (empty otherwise).
+    pub(crate) name: String,
     pub(crate) windows: Vec<String>,
     pub(crate) pids: Vec<i32>,
     /// Share of the whole processor, 0–100.
     pub(crate) cpu: f32,
     pub(crate) mem: u64,
     pub(crate) system: bool,
+    /// An app the owner started that has no window: the app scope it runs
+    /// in. Force quit ends what is in that scope at that moment.
+    pub(crate) scope: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -234,7 +243,9 @@ pub(crate) enum SysCommand {
     /// `(class, address, pid)` of every window, sent by the UI thread (the
     /// compositor is asked there) so processes can be grouped into apps.
     Windows(Vec<(String, String, i32)>),
-    Kill(Vec<i32>),
+    /// Force quit. `scope`: an app with no window — then what is in that
+    /// scope NOW is ended (read again, by the same rule), not `pids`.
+    Kill { pids: Vec<i32>, scope: Option<String> },
     /// A power mode set; `picked`: by the owner (kept as their choice for
     /// this source), else by Golem itself (the low-battery saver).
     Profile { mode: String, picked: bool },
@@ -331,7 +342,18 @@ fn run(events: &Sender<SysEvent>, rx: &mpsc::Receiver<SysCommand>) {
                 windows = w;
                 continue;
             }
-            Some(SysCommand::Kill(pids)) => {
+            Some(SysCommand::Kill { pids, scope }) => {
+                // An app with no window: its scope as it is now — what it
+                // started since the reading goes too, and a number the
+                // kernel has given to another process since is never hit.
+                let pids = match scope {
+                    Some(scope) => processes()
+                        .into_iter()
+                        .filter(|p| p.scope.as_deref() == Some(scope.as_str()))
+                        .map(|p| p.pid)
+                        .collect(),
+                    None => pids,
+                };
                 for pid in pids {
                     // SAFETY: plain signal delivery; a pid that is gone is an
                     // error return, nothing more.
@@ -687,30 +709,123 @@ struct Proc {
     cpu: u64,
     rss: u64,
     name: String,
+    /// The app scope it runs in, when it is one ([`app_scope`]; only a
+    /// process of the owner's is asked).
+    scope: Option<String>,
 }
 
 fn processes() -> Vec<Proc> {
     let Ok(dir) = std::fs::read_dir("/proc") else {
         return Vec::new();
     };
+    // SAFETY: getuid has no failure and touches no memory of ours.
+    let owner = unsafe { libc::getuid() };
     dir.filter_map(|e| e.ok())
         .filter_map(|e| {
             let pid: i32 = e.file_name().to_str()?.parse().ok()?;
-            let (ppid, cpu, rss, name) = parse_stat(&read(e.path().join("stat"))?)?;
+            let path = e.path();
+            let (ppid, cpu, rss, name) = parse_stat(&read(path.join("stat"))?)?;
+            // `/proc/<pid>` belongs to the process's user (to root when the
+            // kernel will not show it: a set-uid program).
+            let scope = std::fs::metadata(&path)
+                .ok()
+                .filter(|m| m.uid() == owner)
+                .and_then(|_| read(path.join("cgroup")))
+                .and_then(|cgroup| app_scope(&cgroup, owner));
             Some(Proc {
                 pid,
                 ppid,
                 cpu,
                 rss,
                 name,
+                scope,
             })
         })
         .collect()
 }
 
+/// The dock's own helpers that are started the way an app is (in a
+/// `golem-app-<what>-<n>.scope`, `launch::scoped`) but are the system's:
+/// the night light (`screen.rs`: `hyprctl hyprsunset … || hyprsunset …`).
+const HELPER_SCOPES: &[&str] = &["hyprctl", "hyprsunset"];
+
+/// AN APP WITH NO WINDOW (Max, 2026-12-19: Force quit for an app the owner
+/// started whose window never opened — never for the system's own
+/// services). A process no window owns is the owner's APP — shown in the
+/// list with the apps, with Force quit — only when ALL of this holds:
+///
+/// 1. It runs as the owner: `/proc/<pid>` is the dock's own user's
+///    (`processes`; a process of root's or another user's, or a set-uid
+///    one, never is — and the dock could not end it anyway).
+/// 2. It lives in a SCOPE of the owner's own user manager's app slice:
+///    `…/user@<uid>.service/app.slice/app-graphical.slice/<unit>.scope[/…]`
+///    (its own folders under it too: Seam keeps `fg`/`bg`). That is where
+///    an app is started, one scope a launch: the dock starts every app in
+///    `golem-app-<what>-<n>.scope` (`launch::scoped`), and a launcher that
+///    keeps uwsm's convention in `app-<…>.scope`. The session's own
+///    services are never there: the compositor and what it starts (this
+///    dock too, Xwayland, the wallpaper) are in its `wayland-wm@….service`,
+///    the sound, the portals and the bus in `session.slice`, helpers in
+///    `app.slice/<name>.service`, what starts with the session (XDG
+///    autostart) in `app-graphical.slice/app-<id>@autostart.service` — a
+///    SERVICE, not a scope. All of those stay "Part of the system".
+/// 3. It is not one of the dock's own helpers started the way an app is
+///    ([`HELPER_SCOPES`]: the night light).
+/// 4. (`group_apps`) No process of its scope has a window: a scope with a
+///    window is that app's, and what of it no window owns stays as it was.
+///
+/// The scope's unit is returned: what Force quit ends.
+pub(crate) fn app_scope(cgroup: &str, uid: u32) -> Option<String> {
+    // The unified hierarchy's line (`0::<path>`).
+    let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
+    let user = format!("user@{uid}.service");
+    let parts: Vec<&str> = path.split('/').collect();
+    let unit = parts.windows(4).find_map(|w| {
+        (w[0] == user && w[1] == "app.slice" && w[2] == "app-graphical.slice").then_some(w[3])
+    })?;
+    let name = unit.strip_suffix(".scope")?;
+    let what = if let Some(rest) = name.strip_prefix("golem-app-") {
+        // `golem-app-<what>-<when>`: what was started, by its first word.
+        rest.rsplit_once('-').map_or(rest, |(what, _)| what)
+    } else if name.starts_with("app-") {
+        name
+    } else {
+        return None;
+    };
+    (!HELPER_SCOPES.contains(&what)).then(|| unit.to_owned())
+}
+
+/// What an app with no window is called: among its processes, the one
+/// nearest the top of its scope that is not a shell (`sh -c` starts most
+/// launches), the oldest first.
+fn scope_app_name(pids: &[i32], procs: &HashMap<i32, &Proc>) -> String {
+    let depth = |pid: i32| {
+        let mut at = pid;
+        let mut n = 0;
+        while let Some(&up) = procs.get(&at).map(|p| &p.ppid) {
+            if n >= 64 || !pids.contains(&up) {
+                break;
+            }
+            at = up;
+            n += 1;
+        }
+        n
+    };
+    pids.iter()
+        .filter_map(|pid| procs.get(pid))
+        .map(|p| (task_name(&p.name), depth(p.pid), p.pid))
+        .min_by_key(|(name, depth, pid)| {
+            (matches!(name.as_str(), "sh" | "bash" | "dash" | "zsh" | "fish"), *depth, *pid)
+        })
+        .map(|(name, _, _)| name)
+        .unwrap_or_default()
+}
+
 /// Group processes into apps: every process under a window's process belongs
 /// to that window's app (a terminal owns what runs in it, a browser its
-/// helpers). What is left is the system's own, grouped by name.
+/// helpers). An app scope none of whose processes has a window is the owner's
+/// app with no window ([`app_scope`]). What is left is the system's own,
+/// grouped by name.
 fn group_apps(
     procs: &[Proc],
     windows: &[(String, String, i32)],
@@ -724,28 +839,38 @@ fn group_apps(
     for (class, _, pid) in windows {
         root.entry(*pid).or_insert(class.as_str());
     }
-    let mut out: HashMap<String, AppUse> = HashMap::new();
-    for p in procs {
-        // Walk up to the nearest window-owning ancestor.
-        let mut at = p.pid;
-        let mut owner = None;
+    // Walk up to the nearest window-owning ancestor.
+    let owner_of = |pid: i32| {
+        let mut at = pid;
         for _ in 0..64 {
             if let Some(class) = root.get(&at) {
-                owner = Some(*class);
-                break;
+                return Some(*class);
             }
             match parent.get(&at) {
                 Some(&up) if up > 1 => at = up,
                 _ => break,
             }
         }
+        None
+    };
+    let owners: Vec<Option<&str>> = procs.iter().map(|p| owner_of(p.pid)).collect();
+    // The app scopes that have a window somewhere: not apps with none.
+    let windowed: std::collections::HashSet<&str> = procs
+        .iter()
+        .zip(&owners)
+        .filter(|(_, owner)| owner.is_some())
+        .filter_map(|(p, _)| p.scope.as_deref())
+        .collect();
+    let mut out: HashMap<String, AppUse> = HashMap::new();
+    for (p, owner) in procs.iter().zip(&owners) {
         // Kernel threads have no memory of their own and are nobody's task.
         if owner.is_none() && p.rss == 0 {
             continue;
         }
-        let (key, system) = match owner {
-            Some(class) => (class.to_owned(), false),
-            None => (task_name(&p.name), true),
+        let (key, system, scope) = match (owner, p.scope.as_deref()) {
+            (Some(class), _) => ((*class).to_owned(), false, None),
+            (None, Some(scope)) if !windowed.contains(scope) => (scope.to_owned(), false, Some(scope.to_owned())),
+            (None, _) => (task_name(&p.name), true, None),
         };
         let delta = p
             .cpu
@@ -753,6 +878,7 @@ fn group_apps(
         let app = out.entry(key.clone()).or_insert_with(|| AppUse {
             key,
             system,
+            scope,
             ..AppUse::default()
         });
         app.pids.push(p.pid);
@@ -765,6 +891,10 @@ fn group_apps(
         if let Some(app) = out.get_mut(class) {
             app.windows.push(addr.clone());
         }
+    }
+    let by_pid: HashMap<i32, &Proc> = procs.iter().map(|p| (p.pid, p)).collect();
+    for app in out.values_mut().filter(|a| a.scope.is_some()) {
+        app.name = scope_app_name(&app.pids, &by_pid);
     }
     let mut apps: Vec<AppUse> = out.into_values().collect();
     apps.sort_by(|a, b| b.mem.cmp(&a.mem).then_with(|| a.key.cmp(&b.key)));
@@ -1457,6 +1587,7 @@ mod tests {
             cpu,
             rss,
             name: name.into(),
+            scope: None,
         };
         let procs = vec![
             p(10, 1, 100, 50, "seam"),
@@ -1499,6 +1630,139 @@ mod tests {
             apps.iter().all(|a| a.key != "webapp-mail"),
             "one process, one app"
         );
+        assert!(apps.iter().all(|a| a.scope.is_none()), "no app scope here: nothing is an app with no window");
+    }
+
+    /// The cgroup line of a process of uid 1000's, under its user manager.
+    fn cg(tail: &str) -> String {
+        format!("0::/user.slice/user-1000.slice/user@1000.service/{tail}\n")
+    }
+
+    /// THE RULE's cgroup half: only a scope of the owner's own app slice
+    /// is an app's; every place the session's own services live is not.
+    #[test]
+    fn only_an_app_scope_of_the_owner_is_an_app() {
+        let dock = "golem-app-steam-1734567890123.scope";
+        // What the dock started (`launch::scoped`), and its own folders.
+        assert_eq!(app_scope(&cg(&format!("app.slice/app-graphical.slice/{dock}")), 1000).as_deref(), Some(dock));
+        assert_eq!(
+            app_scope(&cg("app.slice/app-graphical.slice/golem-app-seam-1734567890123.scope/fg"), 1000).as_deref(),
+            Some("golem-app-seam-1734567890123.scope"),
+            "Seam's fg/bg folders are its scope's"
+        );
+        // A launcher that keeps uwsm's convention.
+        assert_eq!(
+            app_scope(&cg("app.slice/app-graphical.slice/app-Hyprland-org.gnome.Nautilus-1a2b.scope"), 1000).as_deref(),
+            Some("app-Hyprland-org.gnome.Nautilus-1a2b.scope")
+        );
+        // cgroup v1 lines before the unified one are passed over.
+        let mixed = format!("1:name=systemd:/x\n{}", cg(&format!("app.slice/app-graphical.slice/{dock}")));
+        assert_eq!(app_scope(&mixed, 1000).as_deref(), Some(dock));
+
+        // The session's own services: never.
+        for system in [
+            // The compositor and all it starts (the dock itself, Xwayland).
+            "session.slice/wayland-wm@hyprland\\x2duwsm.desktop.service",
+            "session.slice/pipewire.service",
+            "session.slice/dbus-broker.service",
+            "session.slice/xdg-desktop-portal.service",
+            "app.slice/hypridle.service",
+            "app.slice/options-notify.service",
+            "app.slice/dconf.service",
+            // XDG autostart: a service, even in the graphical app slice.
+            "app.slice/app-graphical.slice/app-org.kde.kdeconnect.daemon@autostart.service",
+            "background.slice/wayland-session-bindpid@1.service",
+            "init.scope",
+            // A scope in the slice that is not an app launch.
+            "app.slice/app-graphical.slice/seam-selftest-42.scope",
+            // The night light the dock starts the way it starts an app.
+            "app.slice/app-graphical.slice/golem-app-hyprctl-1734567890123.scope",
+            "app.slice/app-graphical.slice/golem-app-hyprsunset-1734567890123.scope",
+        ] {
+            assert_eq!(app_scope(&cg(system), 1000), None, "{system} is the system's");
+        }
+        // Another user's manager (root's, a second account): never.
+        assert_eq!(
+            app_scope(&format!("0::/user.slice/user-0.slice/user@0.service/app.slice/app-graphical.slice/{dock}\n"), 1000),
+            None
+        );
+        assert_eq!(app_scope(&cg(&format!("app.slice/app-graphical.slice/{dock}")), 1001), None);
+        // The system's own services and a login session.
+        assert_eq!(app_scope("0::/system.slice/NetworkManager.service\n", 1000), None);
+        assert_eq!(app_scope("0::/user.slice/user-1000.slice/session-1.scope\n", 1000), None);
+        // No unified line, or a path seen from inside a container.
+        assert_eq!(app_scope("1:name=systemd:/user.slice\n", 1000), None);
+        assert_eq!(app_scope(&format!("0::/../../../app.slice/app-graphical.slice/{dock}\n"), 1000), None);
+        assert_eq!(app_scope("", 1000), None);
+    }
+
+    /// THE RULE's other half: an app scope with no window anywhere in it is
+    /// an app with no window — not a system task, its own row, named after
+    /// what was started; a scope with a window stays that window's app, and
+    /// what no scope holds stays the system's.
+    #[test]
+    fn an_app_scope_with_no_window_is_an_app() {
+        let p = |pid, ppid, rss, name: &str, scope: Option<&str>| Proc {
+            pid,
+            ppid,
+            cpu: 0,
+            rss,
+            name: name.into(),
+            scope: scope.map(str::to_owned),
+        };
+        let stuck = "golem-app-steam-1.scope";
+        let fine = "golem-app-gimp-2.scope";
+        let procs = vec![
+            // Steam, started from the dock, whose window never opened: the
+            // `sh -c` of the launch, Steam, and its helper.
+            p(100, 1, 1, "sh", Some(stuck)),
+            p(101, 100, 30, "steam", Some(stuck)),
+            p(102, 101, 70, "steamwebhelper", Some(stuck)),
+            // GIMP, with its window, and the launch's shell above it.
+            p(200, 1, 1, "sh", Some(fine)),
+            p(201, 200, 90, ".gimp-wrapped", Some(fine)),
+            // The session's own: no app scope.
+            p(300, 1, 10, "pipewire", None),
+            p(301, 1, 40, ".Hyprland-wrapp", None),
+        ];
+        let windows = vec![("gimp".to_owned(), "0xg".to_owned(), 201)];
+        let apps = group_apps(&procs, &windows, &HashMap::new(), 1000);
+        let get = |k: &str| apps.iter().find(|a| a.key == k).expect(k);
+
+        let steam = get(stuck);
+        assert!(!steam.system, "an app the owner started, in the list with the apps");
+        assert_eq!(steam.scope.as_deref(), Some(stuck), "Force quit ends its scope");
+        assert!(steam.windows.is_empty());
+        assert_eq!(steam.pids, vec![100, 101, 102], "every process of the scope");
+        assert_eq!(steam.mem, 101 * 4096);
+        assert_eq!(steam.name, "steam", "named after what was started, not the shell");
+
+        let gimp = get("gimp");
+        assert!(!gimp.system && gimp.scope.is_none(), "an app with a window is as before");
+        assert_eq!(gimp.pids, vec![201]);
+        assert!(get("sh").system, "a scope with a window is not an app with none: its shell stays the system's");
+        assert!(apps.iter().all(|a| a.key != fine));
+
+        assert!(get("pipewire").system && get("pipewire").scope.is_none());
+        assert!(get("Hyprland").system && get("Hyprland").scope.is_none());
+
+        // The window opens at last: the same scope is that app's now.
+        let windows = vec![("gimp".to_owned(), "0xg".to_owned(), 201), ("steam".to_owned(), "0xs".to_owned(), 101)];
+        let apps = group_apps(&procs, &windows, &HashMap::new(), 1000);
+        assert!(apps.iter().all(|a| a.scope.is_none()), "no app with no window left");
+        assert_eq!(apps.iter().find(|a| a.key == "steam").map(|a| a.pids.clone()), Some(vec![101, 102]));
+    }
+
+    #[test]
+    fn an_app_with_no_window_is_named_after_its_top_process() {
+        let p = |pid, ppid, name: &str| Proc { pid, ppid, cpu: 0, rss: 1, name: name.into(), scope: None };
+        let procs = [p(5, 1, "bash"), p(6, 5, ".orca-wrapped"), p(7, 6, "speech-dispatch"), p(9, 1, "sleep")];
+        let by_pid: HashMap<i32, &Proc> = procs.iter().map(|p| (p.pid, p)).collect();
+        assert_eq!(scope_app_name(&[5, 6, 7], &by_pid), "orca", "the shell is passed over, the packaging's mark too");
+        assert_eq!(scope_app_name(&[7, 6], &by_pid), "orca", "the top of the scope, whatever the order");
+        assert_eq!(scope_app_name(&[5], &by_pid), "bash", "a shell alone is still named");
+        assert_eq!(scope_app_name(&[9, 6], &by_pid), "orca", "two tops: the oldest");
+        assert_eq!(scope_app_name(&[], &by_pid), "");
     }
 
     #[test]
