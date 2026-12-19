@@ -1380,6 +1380,27 @@ fn held_text(until: u64, now: u64) -> String {
 /// crashed. The owner may start it; nobody else. A system without the unit
 /// shows no button.
 const GO_BACK_UNIT: &str = "golem-go-back.service";
+/// The system asks for the owner's password before going back (Golem's
+/// `desktop/crash-recovery.nix`, the night audit's NX-2: any program of the
+/// owner's could have pressed this, and held the newest version): its
+/// dialog waits for a hand, so systemctl is waited for on a thread of its
+/// own, for as long as a person takes to type — the controls' own [`finish`]
+/// gives a program 4 s, and ended it in the middle of the question.
+const GO_BACK_PATIENCE: std::time::Duration = std::time::Duration::from_secs(300);
+
+fn go_back_start() {
+    let spawned = std::thread::Builder::new().name("go-back".into()).spawn(|| {
+        let mut cmd = Command::new("systemctl");
+        cmd.args(["start", "--no-block", GO_BACK_UNIT]);
+        if finish_within(cmd, false, GO_BACK_PATIENCE).is_none() {
+            tracing::warn!("controls: going back was not started (no password given, or the system said no)");
+        }
+    });
+    if let Err(e) = spawned {
+        tracing::warn!("controls: cannot ask to go back: {e}");
+    }
+}
+
 /// When "Go back to it" was clicked: the question stands this long.
 static GOING_BACK: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 const GO_BACK_ASKED_FOR: std::time::Duration = std::time::Duration::from_secs(60);
@@ -3546,7 +3567,7 @@ pub(crate) fn apply(key: &str, value: &str, zone: &mut ZonePick) -> Applied {
                         info!("controls: a rig — would go back to the previous version");
                     } else {
                         info!("controls: going back to the previous version");
-                        run("systemctl", &["start", "--no-block", GO_BACK_UNIT]);
+                        go_back_start();
                     }
                 }
                 _ => {}
