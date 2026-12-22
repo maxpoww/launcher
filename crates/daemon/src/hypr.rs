@@ -1697,6 +1697,10 @@ pub fn subscribe(handle: &LoopHandle<'static, App>) -> anyhow::Result<()> {
                         if name == "monitorremoved" || name == "configreloaded" {
                             app.monitors_lid();
                         }
+                        // The stage's own screen gone: the stage ends (LC-7).
+                        if name == "monitorremoved" {
+                            app.stage_screen_gone();
+                        }
                         // (A config read again puts the saved rate back,
                         // a screen plugged in comes at its own: on the
                         // battery each goes to the battery's.)
@@ -3327,6 +3331,22 @@ pub fn set_plugin_stage(on: bool, screen: &str) {
     eval(&format!("hl.plugin.waveview.set_stage({on}, \"{screen}\")"));
 }
 
+/// The screens on, by connector (Hyprland's stand-in for "no screen" not
+/// counted); `None` when the compositor did not answer.
+pub fn screens_on_named() -> Option<Vec<String>> {
+    let list = reply_json("j/monitors")?.as_array()?.clone();
+    Some(screen_names(&list))
+}
+
+fn screen_names(list: &[serde_json::Value]) -> Vec<String> {
+    list.iter()
+        .filter(|m| !m["disabled"].as_bool().unwrap_or(false))
+        .filter_map(|m| m["name"].as_str())
+        .filter(|n| *n != "FALLBACK")
+        .map(str::to_owned)
+        .collect()
+}
+
 /// How many screens are on (Hyprland's stand-in for "no screen" not counted).
 /// One screen: the stage may take the whole compositor's keyboard and
 /// animation, as it always did; more: only its own screen's.
@@ -4123,5 +4143,20 @@ mod live_instance_tests {
         assert_eq!(live_instance(&r, Some("old"), Some("wayland-1"), &alive), None);
         assert_eq!(live_instance(&r, Some("old"), Some("wayland-9"), &alive), None);
         assert_eq!(live_instance(&root("empty"), Some("old"), Some("wayland-1"), &alive), None);
+    }
+}
+
+#[cfg(test)]
+mod screens_tests {
+    use super::*;
+
+    /// LC-7: the screens on, by name — not one turned off, not the stand-in.
+    #[test]
+    fn the_screens_on_are_named() {
+        let list: Vec<serde_json::Value> = serde_json::from_str(
+            r#"[{"name":"eDP-1","disabled":false},{"name":"HDMI-A-1","disabled":true},{"name":"FALLBACK"},{"name":"DP-2"}]"#,
+        )
+        .unwrap();
+        assert_eq!(screen_names(&list), ["eDP-1", "DP-2"]);
     }
 }

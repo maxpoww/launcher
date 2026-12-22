@@ -3902,64 +3902,7 @@ impl App {
                         hypr::focus_screen(&here);
                     }
                 }
-                self.stage.toggle();
-                self.sync_shell_state();
-                if self.stage.is_on() {
-                    // Only the window, the deck and the OPTIONS bar. Tuck the
-                    // dock away (its edge-reveal strip lives exactly where the
-                    // tiles now are) when it is on the stage's screen — on
-                    // another screen it goes on as it was —, and close the
-                    // overview if it is up.
-                    if self.overview_active {
-                        hypr::close_overview();
-                    }
-                    if self.dock_on_stage_screen() {
-                        self.handle_command(Command::Hide);
-                    }
-                }
-                // The deck goes to the stage's screen, and home after.
-                self.stage_deck_follow();
-                // The deck follows the mode: tiles on entering, empty and
-                // click-through on leaving. So do the speaker badges.
-                if !self.stage.is_on() {
-                    self.deck_audio_map.clear();
-                }
-                self.rebuild_deck();
-                // The opening is left animated and the silence follows it (see
-                // `Stage::silence`), so entering reads as the task being carried
-                // into the stage rather than cut to it. Armed here because the
-                // stage has no timer of its own; firing late, or after the mode
-                // has already closed, is a no-op by construction.
-                if self.stage.is_on() {
-                    let timer = calloop::timer::Timer::from_duration(stage::ANIM_SETTLE);
-                    let _ = self
-                        .loop_handle
-                        .insert_source(timer, |_, _, app: &mut App| {
-                            app.stage.silence();
-                            calloop::timer::TimeoutAction::Drop
-                        });
-                }
-                self.sync_input_region();
-                // Leaving gives the dock back. Entering tucked it away, and
-                // nothing else would return it: the desktop comes out of the
-                // mode exactly as it went in, so the intellihide watcher sees no
-                // change to react to and the dock would sit hidden until an edge
-                // touch. Asked the same way the overview's close asks it —
-                // re-read the zone, and show only if nothing is covering it, so
-                // a window that was dodging the dock before the stage is still
-                // dodging it after.
-                if !self.stage.is_on() {
-                    self.on_layout_changed();
-                    if self.zone_free && self.ui.target() == Target::Hidden {
-                        self.handle_command(Command::Show);
-                    }
-                }
-                // And so does the bar's (and dock's) colour-match: suspended
-                // while the mode owns the screen, back the moment it lets go —
-                // decided here rather than left to whatever layout event
-                // happens to fire.
-                self.reeval_options_bar();
-                self.reeval_dock_bar();
+                self.stage_toggle_here();
                 return;
             }
             Command::StageShow(addr) => {
@@ -5128,9 +5071,86 @@ impl App {
         }
     }
 
-    /// A fresh context snapshot from the Brain. Store it and let the
-    /// surfaces that read it react; the window pill is the first (its
-    /// refresh short-circuits when nothing it shows changed).
+    /// The stage on or off where it stands — what Super+Enter does once the
+    /// stage is on the screen it was called on (and what a screen unplugged
+    /// under it does: `stage_screen_gone`).
+    fn stage_toggle_here(&mut self) {
+        self.stage.toggle();
+        self.sync_shell_state();
+        if self.stage.is_on() {
+            // Only the window, the deck and the OPTIONS bar. Tuck the
+            // dock away (its edge-reveal strip lives exactly where the
+            // tiles now are) when it is on the stage's screen — on
+            // another screen it goes on as it was —, and close the
+            // overview if it is up.
+            if self.overview_active {
+                hypr::close_overview();
+            }
+            if self.dock_on_stage_screen() {
+                self.handle_command(Command::Hide);
+            }
+        }
+        // The deck goes to the stage's screen, and home after.
+        self.stage_deck_follow();
+        // The deck follows the mode: tiles on entering, empty and
+        // click-through on leaving. So do the speaker badges.
+        if !self.stage.is_on() {
+            self.deck_audio_map.clear();
+        }
+        self.rebuild_deck();
+        // The opening is left animated and the silence follows it (see
+        // `Stage::silence`), so entering reads as the task being carried
+        // into the stage rather than cut to it. Armed here because the
+        // stage has no timer of its own; firing late, or after the mode
+        // has already closed, is a no-op by construction.
+        if self.stage.is_on() {
+            let timer = calloop::timer::Timer::from_duration(stage::ANIM_SETTLE);
+            let _ = self
+                .loop_handle
+                .insert_source(timer, |_, _, app: &mut App| {
+                    app.stage.silence();
+                    calloop::timer::TimeoutAction::Drop
+                });
+        }
+        self.sync_input_region();
+        // Leaving gives the dock back. Entering tucked it away, and
+        // nothing else would return it: the desktop comes out of the
+        // mode exactly as it went in, so the intellihide watcher sees no
+        // change to react to and the dock would sit hidden until an edge
+        // touch. Asked the same way the overview's close asks it —
+        // re-read the zone, and show only if nothing is covering it, so
+        // a window that was dodging the dock before the stage is still
+        // dodging it after.
+        if !self.stage.is_on() {
+            self.on_layout_changed();
+            if self.zone_free && self.ui.target() == Target::Hidden {
+                self.handle_command(Command::Show);
+            }
+        }
+        // And so does the bar's (and dock's) colour-match: suspended
+        // while the mode owns the screen, back the moment it lets go —
+        // decided here rather than left to whatever layout event
+        // happens to fire.
+        self.reeval_options_bar();
+        self.reeval_dock_bar();
+    }
+
+    /// The stage's screen was unplugged (LC-7, the night audit): its deck
+    /// emptied (its tasks are that screen's), while its gaps, quiet tags and
+    /// keys stayed until it was toggled. It ends, as Super+Enter ends it.
+    pub(crate) fn stage_screen_gone(&mut self) {
+        let Some(screen) = self.stage.screen().map(str::to_owned) else {
+            return;
+        };
+        let Some(on) = hypr::screens_on_named() else {
+            return;
+        };
+        if !on.iter().any(|n| *n == screen) {
+            info!("stage: its screen {screen} is gone; it ends");
+            self.stage_toggle_here();
+        }
+    }
+
     /// Fold the newest Brain snapshot next turn: a backlog after a stall is
     /// one `on_brain`, not one per change (LC-8).
     fn brain_inbox_arm(&mut self) {
@@ -5147,6 +5167,9 @@ impl App {
         }
     }
 
+    /// A fresh context snapshot from the Brain. Store it and let the
+    /// surfaces that read it react; the window pill is the first (its
+    /// refresh short-circuits when nothing it shows changed).
     fn on_brain(&mut self, ctx: options_engine::ContextState) {
         if self.brain.is_none() {
             info!(
