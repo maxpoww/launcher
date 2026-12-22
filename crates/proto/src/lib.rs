@@ -603,27 +603,103 @@ impl FromStr for Response {
 /// Path of the daemon's control socket.
 ///
 /// `$XDG_RUNTIME_DIR/waverunner.sock`, falling back to
-/// `/tmp/waverunner-$UID.sock` when `XDG_RUNTIME_DIR` is unset.
+/// `/tmp/waverunner-$UID/waverunner.sock` when `XDG_RUNTIME_DIR` is unset —
+/// a folder of the user's own, which [`socket_dir_ready`] makes or checks
+/// before the socket is used. (It was `/tmp/waverunner-$UID.sock`, a name
+/// any other user could bind first: the dock then refused to start and
+/// `waverunner-ctl` talked to theirs — the night audit, IPC-2.)
 pub fn socket_path() -> PathBuf {
     if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
         return PathBuf::from(dir).join("waverunner.sock");
     }
-    PathBuf::from(format!("/tmp/waverunner-{}.sock", uid_fallback()))
+    fallback_dir(own_uid().unwrap_or(u32::MAX)).join("waverunner.sock")
 }
 
-/// Minimal `getuid` without a libc dependency: read it from /proc.
-///
-/// Only used on the `XDG_RUNTIME_DIR`-less fallback path, which should not
-/// happen in a real Wayland session.
-fn uid_fallback() -> u32 {
+fn fallback_dir(uid: u32) -> PathBuf {
+    PathBuf::from(format!("/tmp/waverunner-{uid}"))
+}
+
+/// Is the socket's folder safe to use? With `XDG_RUNTIME_DIR` set it is the
+/// session's own (the system made it, 0700): yes. Without it, the fallback
+/// folder in `/tmp` must be this user's, a real folder (not a link), closed
+/// to everyone else; `create` (the daemon) makes it when it is not there.
+pub fn socket_dir_ready(create: bool) -> Result<(), String> {
+    if std::env::var_os("XDG_RUNTIME_DIR").is_some() {
+        return Ok(());
+    }
+    let uid = own_uid().ok_or("XDG_RUNTIME_DIR is unset and this user's id cannot be read")?;
+    private_dir(&fallback_dir(uid), uid, create)
+}
+
+/// `dir` exists (or, with `create`, is made) as a folder owned by `uid` that
+/// no one else may enter.
+fn private_dir(dir: &std::path::Path, uid: u32, create: bool) -> Result<(), String> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    if create {
+        match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("cannot make {}: {e}", dir.display())),
+        }
+    }
+    // (Not followed: a link to a folder elsewhere is not this folder.)
+    let meta = std::fs::symlink_metadata(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    if !meta.file_type().is_dir() {
+        return Err(format!("{} is not a folder", dir.display()));
+    }
+    if meta.uid() != uid {
+        return Err(format!("{} belongs to another user ({})", dir.display(), meta.uid()));
+    }
+    if meta.mode() & 0o077 != 0 {
+        return Err(format!("{} is open to other users (mode {:o})", dir.display(), meta.mode() & 0o777));
+    }
+    Ok(())
+}
+
+/// This process's user id without a libc dependency: the owner of
+/// `/proc/self`. `None` when it cannot be read (never a guess: it was 0).
+fn own_uid() -> Option<u32> {
     std::fs::metadata("/proc/self")
         .map(|m| std::os::unix::fs::MetadataExt::uid(&m))
-        .unwrap_or(0)
+        .ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// IPC-2: the fallback folder is used only when it is ours and closed.
+    #[test]
+    fn the_fallback_folder_must_be_our_own_and_closed() {
+        use std::os::unix::fs::PermissionsExt;
+        let uid = own_uid().expect("tests run with /proc");
+        let base = std::env::temp_dir().join(format!("wr-proto-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+
+        // Made when missing, 0700.
+        let dir = base.join("made");
+        assert_eq!(private_dir(&dir, uid, true), Ok(()));
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
+        // Not made by a client.
+        assert!(private_dir(&base.join("missing"), uid, false).is_err());
+        // Someone else's (another uid asked for): refused.
+        assert!(private_dir(&dir, uid.wrapping_add(1), false).unwrap_err().contains("another user"));
+        // Open to others: refused.
+        let open = base.join("open");
+        std::fs::create_dir(&open).unwrap();
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(private_dir(&open, uid, true).unwrap_err().contains("open to other users"));
+        // A link to our own good folder: refused.
+        let link = base.join("link");
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        assert!(private_dir(&link, uid, false).unwrap_err().contains("not a folder"));
+        // A file where the folder should be: refused.
+        std::fs::write(base.join("file"), b"").unwrap();
+        assert!(private_dir(&base.join("file"), uid, true).is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     /// One instance of EVERY command variant. The inner match is the
     /// exhaustiveness tripwire: adding a `Command` variant breaks this

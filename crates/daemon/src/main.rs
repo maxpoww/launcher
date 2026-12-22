@@ -336,6 +336,9 @@ fn main() -> anyhow::Result<()> {
     // One dock at a time, asked before ANYTHING touches what the live one owns
     // (its log, the camera node, the workers): `ipc::already_running`.
     let socket_path = waverunner_proto::socket_path();
+    if let Err(why) = waverunner_proto::socket_dir_ready(true) {
+        anyhow::bail!("the control socket's folder is not safe to use: {why}");
+    }
     if ipc::already_running(&socket_path) {
         anyhow::bail!("another waverunner daemon is already running on {}", socket_path.display());
     }

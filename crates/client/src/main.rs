@@ -38,6 +38,9 @@ fn main() -> anyhow::Result<()> {
     let cmd: Command = args.join(" ").parse().with_context(usage)?;
 
     let path = waverunner_proto::socket_path();
+    if let Err(why) = waverunner_proto::socket_dir_ready(false) {
+        bail!("not talking to {}: {why}", path.display());
+    }
     // The daemon handles the command — including rendering and committing
     // the first frame — before it writes the response, so this round-trip
     // covers command-to-first-frame-submitted (presentation then lands on
