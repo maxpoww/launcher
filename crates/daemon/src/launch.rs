@@ -498,7 +498,19 @@ mod tests {
                 .join()
                 .expect("the thread ends");
         }
-        assert_eq!(our_zombies("sh"), Vec::<u32>::new(), "run_detached left zombies");
+        // Other tests of this binary run `sh` children in parallel, and one of
+        // theirs can be a zombie for a moment before its own test reaps it. A
+        // child run_detached failed to reap stays a zombie for good, so only a
+        // zombie still there after two seconds counts.
+        let mut left = our_zombies("sh");
+        for _ in 0..200 {
+            if left.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            left = our_zombies("sh");
+        }
+        assert_eq!(left, Vec::<u32>::new(), "run_detached left zombies");
     }
 
     #[test]
