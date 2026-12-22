@@ -86,6 +86,32 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
 /// `path` with `suffix` APPENDED to its file name (`foo.json` →
 /// `foo.json<suffix>`) — unlike `with_extension`, which would substitute
 /// the extension and let two stores differing only by extension collide.
+/// `.<pid>-<n>.tmp`: no two writes of this process, on any thread, nor two
+/// processes, share a temp file. Ends in `.tmp`, which a folder's sweep
+/// leaves alone while it is fresh (`is_fresh_tmp`).
+fn tmp_suffix() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    format!(".{}-{n}.tmp", std::process::id())
+}
+
+/// A write still on its way: a `.tmp` file younger than `TMP_FRESH`. A sweep
+/// that deletes what nothing names must leave these alone (the rename that
+/// names them has not happened yet); an older one is a write that died.
+pub fn is_fresh_tmp(entry: &std::fs::DirEntry) -> bool {
+    const TMP_FRESH: std::time::Duration = std::time::Duration::from_secs(60);
+    if !entry.file_name().to_string_lossy().ends_with(".tmp") {
+        return false;
+    }
+    entry
+        .metadata()
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_none_or(|age| age < TMP_FRESH)
+}
+
 fn sibling(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(suffix);
@@ -115,10 +141,13 @@ pub fn write_bytes(tag: &str, path: &Path, bytes: &[u8]) {
             return;
         }
     }
-    // Appended, not substituted (`foo.json` → `foo.json.tmp`): with
+    // Appended, not substituted (`foo.json` → `foo.json.<n>.tmp`): with
     // `with_extension`, stores differing only by extension would share
-    // one temp name.
-    let tmp = sibling(path, ".tmp");
+    // one temp name. And a name of its own for each write (NOTIF-6,
+    // 2026-12-20): the loop and a worker wrote the same notification
+    // picture at once through one `.tmp`, and the first rename took the
+    // second's file away ("cannot write … No such file or directory").
+    let tmp = sibling(path, &tmp_suffix());
     let write = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path));
     if let Err(e) = write {
         warn!("{tag}: cannot write {path:?}: {e}");
@@ -160,6 +189,69 @@ mod tests {
         );
         // A missing store stays quiet (no rescue spawned).
         assert_eq!(read_json::<Vec<String>>(&path), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_write_has_a_temp_name_of_its_own() {
+        let (a, b) = (tmp_suffix(), tmp_suffix());
+        assert_ne!(a, b);
+        for s in [&a, &b] {
+            assert!(s.starts_with(&format!(".{}-", std::process::id())), "{s}");
+            assert!(s.ends_with(".tmp"), "{s}");
+        }
+    }
+
+    /// NOTIF-6: two threads writing the same file at once each land their
+    /// bytes; neither loses its temp file to the other's rename.
+    #[test]
+    fn two_writers_of_one_file_both_succeed() {
+        let dir = std::env::temp_dir().join(format!("waverunner-persist-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("same.raw");
+        let bytes = vec![7u8; 256 * 1024];
+        for _ in 0..50 {
+            let _ = std::fs::remove_file(&path);
+            std::thread::scope(|s| {
+                for _ in 0..4 {
+                    s.spawn(|| {
+                        let tmp = sibling(&path, &tmp_suffix());
+                        std::fs::create_dir_all(&dir).unwrap();
+                        std::fs::write(&tmp, &bytes).unwrap();
+                        std::fs::rename(&tmp, &path).expect("each writer renames its own temp file");
+                    });
+                }
+            });
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        }
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left.len(), 1, "no temp file left behind: {left:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_fresh_temp_file_is_spared_and_an_old_one_is_not() {
+        let dir = std::env::temp_dir().join(format!("waverunner-persist-fresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.raw.1-2.tmp"), b"x").unwrap();
+        std::fs::write(dir.join("old.raw.1-3.tmp"), b"x").unwrap();
+        std::fs::write(dir.join("b.raw"), b"x").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+        std::fs::File::options()
+            .write(true)
+            .open(dir.join("old.raw.1-3.tmp"))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        let mut spared: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(is_fresh_tmp)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        spared.sort();
+        assert_eq!(spared, ["a.raw.1-2.tmp"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

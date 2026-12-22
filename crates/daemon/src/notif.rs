@@ -3483,6 +3483,12 @@ fn sweep_orphan_images(stored: &[StoredNotification]) {
         return; // no cache dir yet — nothing to sweep
     };
     for entry in entries.flatten() {
+        // (A picture being written right now — the loop's save and the
+        // picture worker both write — is a temp file nothing names yet:
+        // NOTIF-6, its rename failed when this took it away.)
+        if crate::persist::is_fresh_tmp(&entry) {
+            continue;
+        }
         let name = entry.file_name();
         if let Some(name) = name.to_str() {
             if !referenced.contains(name) {
