@@ -483,11 +483,15 @@ fn translate(text: &str, from: &str, to: &str) -> String {
 }
 
 fn translate_pair(text: &str, from: &str, to: &str) -> String {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
     let Some(engine) = voice::tool("WAVERUNNER_TRANSLATE", "translateLocally") else {
         return tr("(No translation engine on this computer yet)").to_owned();
     };
+    translate_with(&engine, text, from, to)
+}
+
+fn translate_with(engine: &std::path::Path, text: &str, from: &str, to: &str) -> String {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
     let child = Command::new(engine)
         .args(["-m", &format!("{from}-{to}-tiny")])
         .env("LC_ALL", "C.UTF-8")
@@ -498,11 +502,21 @@ fn translate_pair(text: &str, from: &str, to: &str) -> String {
     let Ok(mut child) = child else {
         return tr("(The translation engine did not start)").to_owned();
     };
-    if let Some(mut input) = child.stdin.take() {
-        let _ = input.write_all(text.as_bytes());
-        let _ = input.write_all(b"\n");
+    // The text goes in on a thread of its own while the answer is read
+    // (PROC-2: written whole first, a text longer than a pipe holds stopped
+    // both sides — the engine's answer filled its pipe, unread).
+    let writer = child.stdin.take().map(|mut input| {
+        let text = text.to_owned();
+        std::thread::spawn(move || {
+            let _ = input.write_all(text.as_bytes());
+            let _ = input.write_all(b"\n");
+        })
+    });
+    let answer = child.wait_with_output();
+    if let Some(w) = writer {
+        let _ = w.join();
     }
-    match child.wait_with_output() {
+    match answer {
         Ok(out) if out.status.success() => {
             let said = String::from_utf8_lossy(&out.stdout).trim().to_owned();
             if said.is_empty() {
@@ -6928,6 +6942,28 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PROC-2: a text longer than a pipe holds goes through the engine.
+    #[test]
+    fn a_long_text_goes_through_the_translation_engine() {
+        let dir = std::env::temp_dir().join(format!("wr-translate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let engine = dir.join("engine");
+        std::fs::write(&engine, "#!/bin/sh\ncat\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let text = "una frase de prueba bastante larga ".repeat(8000); // ~280 KB
+        let (done, got) = std::sync::mpsc::channel();
+        {
+            let (engine, text) = (engine.clone(), text.clone());
+            std::thread::spawn(move || {
+                let _ = done.send(translate_with(&engine, &text, "es", "en"));
+            });
+        }
+        let said = got.recv_timeout(std::time::Duration::from_secs(20)).expect("the engine's answer came back");
+        assert_eq!(said, text.trim());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn each_window_keeps_its_own_width_and_place_until_it_closes() {

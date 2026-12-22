@@ -47,10 +47,24 @@ fn run(cmd: &mut Command, patience: Duration) -> Result<String, String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
+    // Both pipes read while it runs (PROC-2: read only after it ended, a
+    // program that printed more than a pipe holds — 64 KiB — waited on it
+    // forever and was ended as "it took too long").
+    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+        pipe.map(|mut p| {
+            std::thread::spawn(move || {
+                let mut bytes = Vec::new();
+                let _ = p.read_to_end(&mut bytes);
+                bytes
+            })
+        })
+    };
+    let out = drain(child.stdout.take().map(|p| Box::new(p) as _));
+    let err = drain(child.stderr.take().map(|p| Box::new(p) as _));
     let start = Instant::now();
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) => break status,
             Ok(None) if start.elapsed() < patience => {
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -60,15 +74,16 @@ fn run(cmd: &mut Command, patience: Duration) -> Result<String, String> {
                 return Err(tr("it took too long").to_owned());
             }
         }
-    }
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    };
+    let gather = |h: Option<std::thread::JoinHandle<Vec<u8>>>| h.and_then(|h| h.join().ok()).unwrap_or_default();
+    let (stdout, stderr) = (gather(out), gather(err));
     let said = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
-    if out.status.success() {
-        Ok(said(&out.stdout))
+    if status.success() {
+        Ok(said(&stdout))
     } else {
         // (Its first line, without the program's name: "lp: The printer
         // or class does not exist." → "The printer or class does not exist.")
-        let why = said(&out.stderr);
+        let why = said(&stderr);
         let line = why.lines().next().unwrap_or_default();
         let line = line.split_once(": ").map_or(line, |(_, rest)| rest);
         Err(line.to_owned())
@@ -275,6 +290,18 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PROC-2: a program that prints more than a pipe holds still ends.
+    #[test]
+    fn a_long_answer_is_read_while_the_program_runs() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "i=0; while [ $i -lt 4000 ]; do echo 'printer line of some length here'; i=$((i+1)); done; echo done >&2"]);
+        let out = run(&mut cmd, Duration::from_secs(10)).expect("it ends");
+        assert_eq!(out.lines().count(), 4000, "every line read");
+        let mut failing = Command::new("/bin/sh");
+        failing.args(["-c", "echo 'lp: The printer or class does not exist.' >&2; exit 1"]);
+        assert_eq!(run(&mut failing, Duration::from_secs(10)).unwrap_err(), "The printer or class does not exist.");
+    }
 
     #[test]
     fn cups_words_are_read() {
