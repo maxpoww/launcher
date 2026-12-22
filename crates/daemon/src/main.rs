@@ -5145,7 +5145,7 @@ impl App {
         let Some(on) = hypr::screens_on_named() else {
             return;
         };
-        if !on.iter().any(|n| *n == screen) {
+        if !on.contains(&screen) {
             info!("stage: its screen {screen} is gone; it ends");
             self.stage_toggle_here();
         }
