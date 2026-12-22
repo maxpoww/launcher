@@ -109,8 +109,17 @@ async fn session_loop(
     commands: &mut mpsc::UnboundedReceiver<NotifCommand>,
 ) -> zbus::Result<()> {
     let conn = zbus::Connection::session().await?;
-    let ctl = OptionsControlProxy::new(&conn).await?;
-    let std = StandardNotificationsProxy::new(&conn).await?;
+    session_on(&conn, events, commands).await
+}
+
+/// [`session_loop`] on a connection already made (a test's private bus).
+async fn session_on(
+    conn: &zbus::Connection,
+    events: &Sender<NotifEvent>,
+    commands: &mut mpsc::UnboundedReceiver<NotifCommand>,
+) -> zbus::Result<()> {
+    let ctl = OptionsControlProxy::new(conn).await?;
+    let std = StandardNotificationsProxy::new(conn).await?;
 
     // Hydrate the UI with the current list.
     match ctl.list_active().await {
@@ -122,6 +131,21 @@ async fn session_loop(
 
     let mut changed = ctl.receive_active_changed().await?;
     let mut closed = std.receive_notification_closed().await?;
+
+    // The UI's commands go to the daemon on a task of their own, in order
+    // (NOTIF-5): awaited here, inside the select, the two signal streams went
+    // unread while a reply was awaited — a burst of more changes than a stream
+    // holds (64) arriving meanwhile stopped zbus's reader, the reply was never
+    // read, and the bell stopped updating for good.
+    let (to_send, mut sending) = mpsc::unbounded_channel::<NotifCommand>();
+    let _sender = AbortOnDrop(tokio::spawn({
+        let (ctl, std) = (ctl.clone(), std.clone());
+        async move {
+            while let Some(cmd) = sending.recv().await {
+                dispatch(&ctl, &std, cmd).await;
+            }
+        }
+    }));
 
     loop {
         tokio::select! {
@@ -146,9 +170,18 @@ async fn session_loop(
             // UI intents → dispatch to the daemon.
             cmd = commands.recv() => {
                 let Some(cmd) = cmd else { return Ok(()); }; // UI gone → stop
-                dispatch(&ctl, &std, cmd).await;
+                let _ = to_send.send(cmd);
             }
         }
+    }
+}
+
+/// A task that ends with the session that started it.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -167,5 +200,137 @@ async fn dispatch(
     };
     if let Err(e) = res {
         tracing::warn!("notifications: command {cmd:?} failed: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use zbus::object_server::SignalEmitter;
+
+    /// A private session bus (`dbus-daemon` on PATH, else the test is skipped).
+    struct Bus {
+        child: Child,
+        address: String,
+    }
+
+    impl Bus {
+        fn up() -> Option<Bus> {
+            let config = std::env::temp_dir().join(format!("notif-bus-{}.conf", std::process::id()));
+            std::fs::write(
+                &config,
+                "<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><policy context=\"default\">\
+                 <allow send_destination=\"*\" eavesdrop=\"true\"/><allow eavesdrop=\"true\"/><allow own=\"*\"/>\
+                 </policy></busconfig>",
+            )
+            .ok()?;
+            let mut child = Command::new("dbus-daemon")
+                .arg(format!("--config-file={}", config.display()))
+                .args(["--nofork", "--nopidfile", "--print-address"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok()?;
+            let mut address = String::new();
+            BufReader::new(child.stdout.take()?).read_line(&mut address).ok()?;
+            Some(Bus { child, address: address.trim().to_owned() })
+        }
+    }
+
+    impl Drop for Bus {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
+    /// The control interface of a made-up options-notify: its action 1 sends
+    /// the whole list `FLOOD` times before it answers, as a burst of cards
+    /// arriving while the dock's click is on its way does.
+    struct FakeControl {
+        calls: Arc<AtomicUsize>,
+    }
+
+    const FLOOD: usize = 200;
+
+    #[zbus::interface(name = "org.options.Notifications")]
+    impl FakeControl {
+        fn list_active(&self) -> Vec<ActiveNotification> {
+            Vec::new()
+        }
+
+        async fn invoke_action(
+            &self,
+            id: u32,
+            _key: String,
+            #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        ) -> zbus::fdo::Result<()> {
+            if id == 1 {
+                for _ in 0..FLOOD {
+                    Self::active_changed(&emitter, Vec::new()).await?;
+                }
+            }
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+
+        #[zbus(signal)]
+        async fn active_changed(emitter: &SignalEmitter<'_>, notifications: Vec<ActiveNotification>) -> zbus::Result<()>;
+    }
+
+    struct FakeStandard;
+
+    #[zbus::interface(name = "org.freedesktop.Notifications")]
+    impl FakeStandard {
+        fn close_notification(&self, _id: u32) {}
+
+        #[zbus(signal)]
+        async fn notification_closed(emitter: &SignalEmitter<'_>, id: u32, reason: u32) -> zbus::Result<()>;
+    }
+
+    /// NOTIF-5: a burst of more list changes than a signal stream holds (64),
+    /// sent while the dock waits for the answer to its click, must not hang
+    /// the worker: the next command still reaches the server.
+    #[test]
+    fn a_burst_during_a_command_does_not_hang_the_worker() {
+        let Some(bus) = Bus::up() else {
+            eprintln!("no dbus-daemon on PATH: skipped");
+            return;
+        };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let reached = rt.block_on(async {
+            let path = "/org/freedesktop/Notifications";
+            let _server = zbus::connection::Builder::address(bus.address.as_str())
+                .unwrap()
+                .name("org.freedesktop.Notifications")
+                .unwrap()
+                .serve_at(path, FakeControl { calls: calls.clone() })
+                .unwrap()
+                .serve_at(path, FakeStandard)
+                .unwrap()
+                .build()
+                .await
+                .unwrap();
+            let client = zbus::connection::Builder::address(bus.address.as_str()).unwrap().build().await.unwrap();
+            let (events, _inbox) = calloop::channel::channel::<NotifEvent>();
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            tx.send(NotifCommand::Invoke { id: 1, key: "default".into() }).unwrap();
+            tx.send(NotifCommand::Invoke { id: 2, key: "default".into() }).unwrap();
+            let worker = tokio::spawn(async move {
+                let _ = session_on(&client, &events, &mut rx).await;
+            });
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+            while calls.load(Ordering::SeqCst) < 2 && tokio::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            worker.abort();
+            calls.load(Ordering::SeqCst)
+        });
+        assert_eq!(reached, 2, "the second command never reached the server: the worker hung on the burst");
     }
 }
