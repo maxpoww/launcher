@@ -36,6 +36,11 @@ use crate::tools::{self, Tools};
 
 /// The longest a question may take, tools and all.
 const TIMEOUT: Duration = Duration::from_secs(180);
+/// How long Claude Code may stay after its output ended, and how long what it
+/// said on stderr is waited for then (GATE-3: a `wait()` with no end hung the
+/// gate until the dock's three-minute watchdog when it closed its output but
+/// stayed, or a child of it kept stderr open).
+const AFTER_OUTPUT: Duration = Duration::from_secs(3);
 /// Rounds of tool calls Claude may make before it must answer.
 const MAX_TURNS: u32 = 8;
 /// How hard it thinks: these are short answers.
@@ -320,19 +325,27 @@ fn run(
         });
     }
     let errors = child.stderr.take().map(|mut err| {
+        let (said, heard) = mpsc::channel();
         std::thread::spawn(move || {
             let mut text = String::new();
             let _ = (&mut err).take(64 * 1024).read_to_string(&mut text);
-            text
-        })
+            let _ = said.send(text);
+        });
+        heard
     });
     drop(tx);
     let mut outcome = Outcome::default();
     let mut shown = String::new();
     let mut ended: Option<Result<String, String>> = None;
     let deadline = Instant::now() + TIMEOUT;
+    // Once its answer is in, the end of its output is waited for only so long
+    // (GATE-3: a child of it holding the pipe kept the gate to the timeout).
+    let mut stop_at = deadline;
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
+        let left = stop_at.saturating_duration_since(Instant::now());
+        if left.is_zero() && ended.is_some() {
+            break;
+        }
         if left.is_zero() {
             let _ = child.kill();
             let _ = child.wait();
@@ -355,15 +368,18 @@ fn run(
                     shown.push_str(&t);
                     events(Event::Text(t));
                 }
-                Said::Done(d) => ended = Some(d),
+                Said::Done(d) => {
+                    ended = Some(d);
+                    stop_at = stop_at.min(Instant::now() + AFTER_OUTPUT);
+                }
                 Said::Nothing => {}
             },
             Ok(Msg::Eof) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
-    let status = child.wait();
-    let said = errors.and_then(|h| h.join().ok()).unwrap_or_default();
+    let status = wait_until(&mut child, (Instant::now() + AFTER_OUTPUT).min(deadline));
+    let said = errors.and_then(|heard| heard.recv_timeout(AFTER_OUTPUT).ok()).unwrap_or_default();
     match ended {
         Some(Ok(answer)) => {
             // (Streamed pieces are what the owner saw; with none, the whole.)
@@ -382,6 +398,21 @@ fn run(
             let last = said.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
             Err(Fail::Failed(tools::cut(&format!("Claude Code ended ({code}) {last}"), 300)))
         }
+    }
+}
+
+/// The child's end, waited for until `deadline`; one still there then is
+/// ended (GATE-3).
+fn wait_until(child: &mut std::process::Child, deadline: Instant) -> std::io::Result<std::process::ExitStatus> {
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            return child.wait();
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -590,6 +621,23 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"whole"}'
         let _ = std::fs::remove_file(dir.join("claude"));
         let out = stand_in(&dir, "#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"Not logged in · Please run /login\"}'\n");
         assert!(matches!(ask(&out, &mut vec![]), Err(Fail::SignedOut(_))));
+
+        // GATE-3: it answers, closes its output and stays; or it leaves a
+        // child holding stderr. Either way the answer comes in seconds.
+        for lingers in [
+            "exec >&-\nexec sleep 30\n",
+            "sleep 20 &\n",
+        ] {
+            let _ = std::fs::remove_file(dir.join("claude"));
+            let body = format!(
+                "#!/bin/sh\ncat >/dev/null\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"done\"}}'\n{lingers}"
+            );
+            let stays = stand_in(&dir, &body);
+            let t = Instant::now();
+            let out = ask(&stays, &mut vec![]).unwrap();
+            assert_eq!(out.answer, "done");
+            assert!(t.elapsed() < AFTER_OUTPUT * 3, "{lingers:?}: waited {:?}", t.elapsed());
+        }
 
         let _ = std::fs::remove_file(dir.join("claude"));
         let broken = stand_in(&dir, "#!/bin/sh\ncat >/dev/null\necho 'it broke' >&2\nexit 3\n");

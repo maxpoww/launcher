@@ -217,17 +217,37 @@ fn record(question: &str, selection: bool, calls: &[(String, String)], answer_ch
         "answer_chars": answer_chars,
         "ok": ok,
     });
-    if std::fs::metadata(&file).is_ok_and(|m| m.len() > 1_000_000) {
-        if let Ok(text) = std::fs::read_to_string(&file) {
+    append_activity(&file, &line.to_string(), ACTIVITY_MAX);
+}
+
+/// About how big the activity record grows before its older half goes.
+const ACTIVITY_MAX: u64 = 1_000_000;
+
+/// `line` at the end of the record, its older half dropped past `max` bytes —
+/// one writer at a time (GATE-3: two gates at once, the Ask card's and the
+/// card's hand, each read the whole file, wrote half back and appended, and
+/// lines of the other were lost).
+fn append_activity(file: &Path, line: &str, max: u64) {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let Ok(mut f) = std::fs::OpenOptions::new().create(true).read(true).append(true).mode(0o600).open(file) else {
+        return;
+    };
+    // (Released when `f` closes.)
+    if f.lock().is_err() {
+        return;
+    }
+    if f.metadata().is_ok_and(|m| m.len() > max) {
+        let mut text = String::new();
+        if f.read_to_string(&mut text).is_ok() {
             let keep: Vec<&str> = text.lines().collect();
             let half = keep[keep.len() / 2..].join("\n") + "\n";
-            let _ = std::fs::write(&file, half);
+            if f.set_len(0).is_err() || f.write_all(half.as_bytes()).is_err() {
+                return;
+            }
         }
     }
-    use std::os::unix::fs::OpenOptionsExt;
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(&file) {
-        let _ = writeln!(f, "{line}");
-    }
+    let _ = writeln!(f, "{line}");
 }
 
 fn ask(args: &[String]) -> Result<ExitCode> {
@@ -492,6 +512,39 @@ mod tests {
     use super::*;
     use std::io::{BufRead, BufReader};
     use std::os::unix::net::UnixListener;
+
+    /// GATE-3: gates writing the record at once, one of them rotating it,
+    /// lose none of each other's lines.
+    #[test]
+    fn gates_at_once_keep_every_line_of_the_record() {
+        let dir = std::env::temp_dir().join(format!("gg-activity-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("ai-activity.jsonl");
+        // Just past the limit: the first writer rotates.
+        let max = 64 * 1024;
+        let old: String = (0..max / 16 + 10).map(|i| format!("old line {i:06}\n")).collect();
+        std::fs::write(&file, old).unwrap();
+        std::thread::scope(|s| {
+            for t in 0..8 {
+                let file = &file;
+                s.spawn(move || {
+                    for i in 0..40 {
+                        append_activity(file, &format!("gate {t} line {i}"), max);
+                    }
+                });
+            }
+        });
+        let text = std::fs::read_to_string(&file).unwrap();
+        for t in 0..8 {
+            for i in 0..40 {
+                let want = format!("gate {t} line {i}");
+                assert!(text.lines().any(|l| l == want), "lost: {want}");
+            }
+        }
+        assert!(text.len() < (max as usize) * 3 / 4, "it was rotated once: {} bytes", text.len());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A made-up model server on a Unix socket: it reads each request whole
     /// and answers with the next canned SSE body, chunked.
