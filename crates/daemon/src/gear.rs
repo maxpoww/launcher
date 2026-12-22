@@ -1291,8 +1291,8 @@ impl App {
             }
             // BlueZ withdrew its question: the page goes back to its list
             // (a stale code had held the box open until ×).
-            BtEvent::PairEnd => {
-                if matches!(self.gear.bt_view, BtView::Pair(_)) {
+            BtEvent::PairEnd { path } => {
+                if self.gear.bt_view == BtView::Pair(path) {
                     self.gear.bt_view = BtView::List;
                     self.gear.pair = None;
                     self.gear_show_view();
@@ -4448,7 +4448,9 @@ impl App {
                 }
             }
             Hit::PairYes => {
-                self.bt_send(BtCommand::PairAnswer(true));
+                if let BtView::Pair(path) = &self.gear.bt_view {
+                    self.bt_send(BtCommand::PairAnswer { path: path.clone(), yes: true });
+                }
                 // A pairing the OTHER device began has no call of ours to end
                 // it: the question is answered, so it goes (it stayed up, box
                 // held open, on the MacBook that accepted, 2026-10-06).
@@ -4460,7 +4462,9 @@ impl App {
                 }
             }
             Hit::PairNo => {
-                self.bt_send(BtCommand::PairAnswer(false));
+                if let BtView::Pair(path) = &self.gear.bt_view {
+                    self.bt_send(BtCommand::PairAnswer { path: path.clone(), yes: false });
+                }
                 // A pairing the owner started is stopped in BlueZ too (it had
                 // gone on after "No").
                 if let (Some(busy), BtView::Pair(asked)) = (self.gear.bt_busy.clone(), &self.gear.bt_view) {

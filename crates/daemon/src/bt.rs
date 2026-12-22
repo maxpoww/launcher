@@ -171,8 +171,9 @@ pub(crate) enum BtCommand {
     Trust(String, bool),
     Rename(String, String),
     AdapterAlias(String),
-    /// The answer to a [`BtEvent::PairConfirm`].
-    PairAnswer(bool),
+    /// The answer to the [`BtEvent::PairConfirm`] about the device at `path`
+    /// (an answer meant for another device's question is dropped: BT-1).
+    PairAnswer { path: String, yes: bool },
     /// Stop a pairing the owner started (they said no).
     CancelPairing(String),
     Audio(String),
@@ -205,8 +206,9 @@ pub(crate) enum BtEvent {
         code: String,
         ask: Ask,
     },
-    /// BlueZ withdrew its question (the other side gave up, or it timed out).
-    PairEnd,
+    /// BlueZ withdrew its question about the device at `path` (the other side
+    /// gave up, or it timed out). The page leaves only THAT device's question.
+    PairEnd { path: String },
     /// `code` must be typed on the other device (a keyboard).
     PairShow {
         path: String,
@@ -274,8 +276,9 @@ fn run_worker(events: &Sender<BtEvent>, mut commands: mpsc::UnboundedReceiver<Bt
 /// pairing the owner started, the devices just paired here.
 #[derive(Default)]
 struct Known {
-    /// The question waiting for the owner's answer, if one is open.
-    pending: Mutex<Option<oneshot::Sender<bool>>>,
+    /// The question waiting for the owner's answer, if one is open, with the
+    /// device it is about.
+    pending: Mutex<Option<(String, oneshot::Sender<bool>)>>,
     ours: Mutex<Option<String>>,
     paired_at: Mutex<HashMap<String, Instant>>,
 }
@@ -287,6 +290,16 @@ impl Known {
     fn just_paired(&self, device: &str) -> bool {
         self.is_ours(device)
             || self.paired_at.lock().is_ok_and(|m| m.get(device).is_some_and(|t| t.elapsed() < JUST_PAIRED))
+    }
+    /// The waiting question's answer channel, taken only when the question is
+    /// about `device` (BT-1: an answer and a question about two devices).
+    fn take_pending_for(&self, device: &str) -> Option<oneshot::Sender<bool>> {
+        let mut p = self.pending.lock().ok()?;
+        if p.as_ref().is_some_and(|(d, _)| d == device) {
+            p.take().map(|(_, tx)| tx)
+        } else {
+            None
+        }
     }
     fn paired_now(&self, device: &str) {
         if let Ok(mut m) = self.paired_at.lock() {
@@ -315,18 +328,21 @@ fn rejected(why: &str) -> zbus::fdo::Error {
 impl Agent {
     async fn ask(&self, device: &ObjectPath<'_>, code: String, ask: Ask) -> zbus::fdo::Result<()> {
         let (tx, rx) = oneshot::channel();
+        let path = device.to_string();
         if let Ok(mut p) = self.known.pending.lock() {
-            *p = Some(tx);
+            *p = Some((path.clone(), tx));
         }
         let _ = self.events.send(BtEvent::PairConfirm {
-            path: device.to_string(),
+            path: path.clone(),
             code,
             ask,
         });
         match tokio::time::timeout(CONFIRM_WAIT, rx).await {
             Ok(Ok(true)) => Ok(()),
             _ => {
-                let _ = self.events.send(BtEvent::PairEnd);
+                // (Named: after BlueZ's Cancel this comes late, and a question
+                // about another device may be on the page by then — BT-1.)
+                let _ = self.events.send(BtEvent::PairEnd { path });
                 Err(rejected("the owner did not say yes"))
             }
         }
@@ -421,10 +437,10 @@ impl Agent {
     }
 
     fn cancel(&self) {
-        if let Ok(mut p) = self.known.pending.lock() {
-            p.take();
+        let gone = self.known.pending.lock().ok().and_then(|mut p| p.take());
+        if let Some((path, _)) = gone {
+            let _ = self.events.send(BtEvent::PairEnd { path });
         }
-        let _ = self.events.send(BtEvent::PairEnd);
     }
 }
 
@@ -683,11 +699,12 @@ async fn dispatch(
                 }
             }
         }
-        BtCommand::PairAnswer(yes) => {
-            if let Some(tx) = known.pending.lock().ok().and_then(|mut p| p.take()) {
+        BtCommand::PairAnswer { path, yes } => match known.take_pending_for(&path) {
+            Some(tx) => {
                 let _ = tx.send(yes);
             }
-        }
+            None => debug!("bt: an answer about {path}, but no question about it is waiting"),
+        },
         BtCommand::Audio(address) => {
             let events = events.clone();
             tokio::task::spawn_blocking(move || {
@@ -990,6 +1007,51 @@ fn codec_of(description: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// BT-1: the owner's answer goes only to the question about its device.
+    #[test]
+    fn an_answer_reaches_only_the_question_about_its_device() {
+        let known = Known::default();
+        let (tx, mut rx) = oneshot::channel();
+        *known.pending.lock().unwrap() = Some(("/org/bluez/hci0/dev_A".into(), tx));
+        // An answer about another device: nothing taken, A still waits.
+        assert!(known.take_pending_for("/org/bluez/hci0/dev_B").is_none());
+        assert!(known.pending.lock().unwrap().is_some());
+        // A's answer reaches A.
+        let tx = known.take_pending_for("/org/bluez/hci0/dev_A").expect("A's question");
+        tx.send(true).unwrap();
+        assert_eq!(rx.try_recv(), Ok(true));
+        assert!(known.pending.lock().unwrap().is_none());
+        // Nothing waiting: nothing taken.
+        assert!(known.take_pending_for("/org/bluez/hci0/dev_A").is_none());
+    }
+
+    /// BT-1: BlueZ's Cancel names the device it ends; with nothing waiting it
+    /// says nothing (the ask's own end already did).
+    #[test]
+    fn a_cancel_ends_the_question_about_its_device_once() {
+        let mut lp: calloop::EventLoop<Vec<BtEvent>> = calloop::EventLoop::try_new().unwrap();
+        let (events, inbox) = calloop::channel::channel();
+        lp.handle()
+            .insert_source(inbox, |e, _, got: &mut Vec<BtEvent>| {
+                if let calloop::channel::Event::Msg(m) = e {
+                    got.push(m);
+                }
+            })
+            .unwrap();
+        let agent = Agent { events, known: Arc::new(Known::default()) };
+        let (tx, _rx) = oneshot::channel();
+        *agent.known.pending.lock().unwrap() = Some(("/org/bluez/hci0/dev_A".into(), tx));
+        agent.cancel();
+        agent.cancel();
+        let mut got = Vec::new();
+        lp.dispatch(Some(Duration::ZERO), &mut got).unwrap();
+        assert_eq!(got.len(), 1, "one end, and nothing from the second cancel: {got:?}");
+        match &got[0] {
+            BtEvent::PairEnd { path } => assert_eq!(path, "/org/bluez/hci0/dev_A"),
+            other => panic!("expected A's end, got {other:?}"),
+        }
+    }
 
     #[test]
     fn the_list_reads_connected_then_paired_then_strangers() {
