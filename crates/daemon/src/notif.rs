@@ -773,7 +773,7 @@ impl App {
                         }
                     } else if let Some(slot) = self.notif.history.iter_mut().find(|h| h.id == n.id)
                     {
-                        if slot != n {
+                        if slot != n && !same_card_stored(slot, n) {
                             *slot = n.clone(); // in-place update (replace/edit)
                             changed = true;
                         }
@@ -3415,6 +3415,51 @@ fn image_hash(n: &ActiveNotification) -> u64 {
     h.finish()
 }
 
+/// `slot` is the card `n` is, its picture's pixels gone to their file since
+/// (NOTIF-3, the night audit): every `ActiveChanged` brings each active card
+/// again WITH its pixels and no file, so `slot != n` held for every card with
+/// a picture on every event of any app — its pixels came back into RAM and
+/// the history was sorted, measured and saved on the loop each time. The
+/// picture is the same when its pixels name the file the card holds (the
+/// store is named by the pixels' hash). Every other field must be equal: the
+/// destructuring below stops the build when a field is added, so a new one
+/// is never left out of the comparison.
+fn same_card_stored(slot: &ActiveNotification, n: &ActiveNotification) -> bool {
+    let ActiveNotification {
+        id,
+        app_name,
+        app_icon,
+        desktop_entry,
+        summary,
+        body,
+        actions,
+        urgency,
+        timestamp_ms,
+        image_rgba,
+        image_width,
+        image_height,
+        image_file,
+        transient,
+    } = n;
+    slot.image_rgba.is_empty()
+        && !image_rgba.is_empty()
+        && image_file.is_none()
+        && slot.image_file.is_some()
+        && slot.image_file == image_file_of_key(&image_key(n))
+        && slot.id == *id
+        && slot.app_name == *app_name
+        && slot.app_icon == *app_icon
+        && slot.desktop_entry == *desktop_entry
+        && slot.summary == *summary
+        && slot.body == *body
+        && slot.actions == *actions
+        && slot.urgency == *urgency
+        && slot.timestamp_ms == *timestamp_ms
+        && slot.image_width == *image_width
+        && slot.image_height == *image_height
+        && slot.transient == *transient
+}
+
 /// Slot key for a notification's image: identical images (a contact's avatar
 /// across many messages) share one texture layer.
 fn image_key(n: &ActiveNotification) -> String {
@@ -4583,6 +4628,36 @@ mod tests {
             serde_json::from_str(&json).expect("deserialize history");
         let restored: Vec<ActiveNotification> = back.into_iter().map(Into::into).collect();
         assert_eq!(history, restored);
+    }
+
+    /// NOTIF-3: a card whose pixels went to their file is the same card when
+    /// the server sends it again with the pixels; any real change is a change.
+    #[test]
+    fn a_card_sent_again_after_its_picture_was_stored_is_unchanged() {
+        let mut sent = sample(7, 7000, "Ana");
+        sent.image_width = 2;
+        sent.image_height = 2;
+        sent.image_rgba = (0..16).collect();
+        // What the history holds once the picture is on the GPU.
+        let mut slot = sent.clone();
+        slot.image_file = image_file_of_key(&image_key(&sent));
+        slot.image_rgba = Vec::new();
+        assert_ne!(slot, sent, "the plain comparison is what counted every event as a change");
+        assert!(same_card_stored(&slot, &sent));
+        // Another picture: a change.
+        let mut other = sent.clone();
+        other.image_rgba[0] = 99;
+        assert!(!same_card_stored(&slot, &other));
+        // Words changed (an edit of the same id): a change.
+        let mut edited = sent.clone();
+        edited.body = "new words".into();
+        assert!(!same_card_stored(&slot, &edited));
+        // A card that never stored its picture is compared plainly.
+        assert!(!same_card_stored(&sent, &sent));
+        // A card whose picture was found not to be one (file None): a change.
+        let mut dropped = slot.clone();
+        dropped.image_file = None;
+        assert!(!same_card_stored(&dropped, &sent));
     }
 
     /// Transient notifications that have left the active set are reaped from
