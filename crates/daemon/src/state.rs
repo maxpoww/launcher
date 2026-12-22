@@ -205,6 +205,7 @@ impl UiState {
             | Command::Files(_)
             | Command::Card(_)
             | Command::FloatMode(_)
+            | Command::Airplane(_)
             | Command::ControlPanel
             | Command::Modules(_)
             | Command::Display(_)

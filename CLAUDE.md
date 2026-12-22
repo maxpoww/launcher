@@ -736,6 +736,14 @@ The big daemon files are cohesive but long — go straight to the function:
   the dock holds; apps on the fast card get NVIDIA's offload variables at launch (`gpu_exec`).
   Pointer-free: `waverunner-ctl debug-gear <open net|bt|gear|disk|cpu|ram|gpu|bat>`, then
   `detail|hotspot|files|page <about|health|clean|drive|folder|card|app|system>|close|…`.
+  AIRPLANE MODE (the quick settings' switch; `settings.airplane`) has a verb (2026-12-22, for Golem's airplane
+  key, `airplane-key`): `waverunner-ctl airplane [toggle|on|off|mark on|mark off|state]`, answering
+  `{"airplane":true|false}`. `toggle` = the click; `on`/`off` = the click when the switch stands the other way, else the
+  radios put that way again (the key goes by the RADIOS); `mark` moves only the switch, for radios the kernel's or the
+  firmware's own handling of the key already switched. One plan for the click and the verb (`airplane_plan`, tested);
+  how Bluetooth was is read by the worker as it turns it off (`BtCommand::AirplaneOff` → `BtEvent::WasPowered`), not
+  from the page's snapshot, which is empty until the Bluetooth page is first opened (the click from the quick settings
+  had left Bluetooth on that way).
 - `charge_limit.rs` — THE BATTERY'S CHARGE LIMIT (the Battery page's "Stop charging at 80%", Controls → Battery;
   2026-12-05, Max's Lenovo never showed the switch). Two kinds of battery: a stop threshold
   (`charge_control_end_threshold`: ThinkPad, ASUS, Framework) or charge types offering `Long_Life` (Lenovo IdeaPad/Yoga

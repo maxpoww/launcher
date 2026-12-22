@@ -162,6 +162,9 @@ pub(crate) enum BtCommand {
     /// "Always visible" turned on (visible with no end) or off (not visible).
     Visible(bool),
     Power(bool),
+    /// Airplane mode going on: `Power(false)`, and first, told back, whether
+    /// the radio was powered ([`BtEvent::WasPowered`]; no adapter = not).
+    AirplaneOff,
     /// A search of [`SEARCH`] ("Search again"), or the search stopped.
     Scan(bool),
     Connect(String),
@@ -220,6 +223,9 @@ pub(crate) enum BtEvent {
         ok: bool,
     },
     Audio(BtAudio),
+    /// The answer to [`BtCommand::AirplaneOff`]: whether the radio was
+    /// powered when it came.
+    WasPowered(bool),
 }
 
 pub(crate) struct BtHandle {
@@ -563,6 +569,19 @@ async fn discovery(conn: &Connection, adapter: &str, on: bool) {
     }
 }
 
+/// Bluetooth switched off is a BLOCK too, which systemd keeps across
+/// restarts (systemd-rfkill) and BlueZ never powers up by itself: off stays
+/// off after a reboot (R3).
+async fn block_radio() {
+    let blocked = tokio::process::Command::new("rfkill")
+        .args(["block", "bluetooth"])
+        .status()
+        .await;
+    if let Err(e) = blocked {
+        debug!("bt: rfkill block: {e}");
+    }
+}
+
 async fn dispatch(
     cmd: BtCommand,
     conn: &Connection,
@@ -609,17 +628,19 @@ async fn dispatch(
                 adapter_set("Discoverable", true).await;
             }
             if !on {
-                // Off is a BLOCK too, which systemd keeps across restarts
-                // (systemd-rfkill) and BlueZ never powers up by itself: off
-                // stays off after a reboot (R3).
-                let blocked = tokio::process::Command::new("rfkill")
-                    .args(["block", "bluetooth"])
-                    .status()
-                    .await;
-                if let Err(e) = blocked {
-                    debug!("bt: rfkill block: {e}");
+                block_radio().await;
+            }
+        }
+        BtCommand::AirplaneOff => {
+            let mut was = false;
+            if let Some(a) = adapter {
+                if let Ok(p) = Proxy::new(conn, DEST, a.to_owned(), ADAPTER).await {
+                    was = p.get_property::<bool>("Powered").await.unwrap_or(false);
                 }
             }
+            let _ = events.send(BtEvent::WasPowered(was));
+            adapter_set("Powered", false).await;
+            block_radio().await;
         }
         BtCommand::Visible(on) => {
             let Some(a) = adapter else { return };

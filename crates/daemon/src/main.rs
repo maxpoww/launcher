@@ -3983,6 +3983,13 @@ impl App {
                 info!("float-mode: {now}");
                 return;
             }
+            // The gear's Airplane mode switch, from the airplane key
+            // (Golem's `airplane-key`) or a terminal (`gear.rs`).
+            Command::Airplane(words) => {
+                let said = self.airplane_command(&words);
+                info!("airplane: {said}");
+                return;
+            }
             Command::WindowMode(mode) => {
                 let target = match mode.trim() {
                     "tiled" => Some(hypr::WindowMode::Tiled),

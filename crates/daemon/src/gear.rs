@@ -1257,6 +1257,16 @@ impl App {
 
     fn on_bt_event(&mut self, ev: BtEvent) {
         match ev {
+            // Airplane mode went on and the worker says how it found
+            // Bluetooth: ending airplane mode brings it back only if it was
+            // on (R3). (Ended again before the word came: nothing to keep.)
+            BtEvent::WasPowered(on) => {
+                if self.settings.airplane {
+                    self.settings.bt_off_before_airplane = !on;
+                    self.settings.save();
+                }
+                return;
+            }
             BtEvent::Snapshot(s) => {
                 if s == self.gear.bt_snap {
                     return;
@@ -4184,19 +4194,48 @@ impl App {
         }
     }
 
+    /// The Airplane mode switch turned `on` or off (a click on it, or
+    /// `waverunner-ctl airplane`): stored, the radios told (`airplane_plan`).
     fn set_airplane(&mut self, on: bool) {
-        // Bluetooth comes back after airplane mode only if it was on before
-        // it (it had always come back on — R3).
-        if on && self.gear.bt_snap.reachable {
-            self.settings.bt_off_before_airplane = !self.gear.bt_snap.powered;
+        for radio in airplane_plan(&mut self.settings, on) {
+            match radio {
+                AirRadio::Wifi(on) => self.net_send(NetCommand::Radio(on)),
+                AirRadio::BtOffNoting => self.bt_send(BtCommand::AirplaneOff),
+                AirRadio::Bt(on) => self.bt_send(BtCommand::Power(on)),
+            }
         }
-        self.settings.airplane = on;
         self.settings.save();
-        self.net_send(NetCommand::Radio(!on));
-        let bt_back = !on && !self.settings.bt_off_before_airplane;
-        if (self.gear.bt_snap.present || self.gear.bt.is_none()) && (on || bt_back) {
-            self.bt_send(BtCommand::Power(!on));
+    }
+
+    /// `waverunner-ctl airplane [toggle|on|off|mark on|mark off|state]` — the
+    /// gear's Airplane mode switch without a pointer (Golem's airplane key,
+    /// `airplane-key`, asks it). Answers where the switch stands
+    /// (`{"airplane":true}`), or what it could not make of the words.
+    pub(crate) fn airplane_command(&mut self, words: &str) -> String {
+        let Some(ask) = airplane_ask(words) else {
+            let why = format!("airplane: {words:?}? toggle, on, off, mark on, mark off or state");
+            crate::ipc::reply(serde_json::json!({ "error": why }).to_string());
+            return why;
+        };
+        match ask {
+            AirplaneAsk::Toggle => self.set_airplane(!self.settings.airplane),
+            AirplaneAsk::Set(on) => self.set_airplane(on),
+            AirplaneAsk::Mark(on) => {
+                if self.settings.airplane != on {
+                    self.settings.airplane = on;
+                    self.settings.save();
+                }
+            }
+            AirplaneAsk::State => {}
         }
+        // The switch, and the two radio pages, as it now stands (a page that
+        // is not up is drawn from the store when it comes).
+        if ask != AirplaneAsk::State {
+            self.gear_changed();
+        }
+        let on = self.settings.airplane;
+        crate::ipc::reply(serde_json::json!({ "airplane": on }).to_string());
+        format!("{ask:?}: {}", if on { "on" } else { "off" })
     }
 
     fn refresh_hotspot_qr(&mut self) {
@@ -4928,9 +4967,111 @@ fn field_eye_rect(fr: Rect) -> Rect {
 const QUIET_SHEET: f32 = 0.12;
 
 
+/// What `waverunner-ctl airplane …` asks of the gear's Airplane mode switch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AirplaneAsk {
+    /// A click on the switch: the other way from where it stands.
+    Toggle,
+    /// On or off as a click makes it; when it already is, the radios are
+    /// put that way again (the airplane key goes by the RADIOS, and the
+    /// switch may not have seen a radio come back by another hand).
+    Set(bool),
+    /// The radios were switched by another hand — the kernel's or the
+    /// firmware's own handling of the airplane key: only the switch moves,
+    /// and no radio is touched (never a second toggle).
+    Mark(bool),
+    /// Nothing changes; the answer says where the switch stands.
+    State,
+}
+
+/// The verb's words, or `None` for words it does not take.
+pub(crate) fn airplane_ask(words: &str) -> Option<AirplaneAsk> {
+    let words: Vec<&str> = words.split_whitespace().collect();
+    Some(match words.as_slice() {
+        [] | ["toggle"] => AirplaneAsk::Toggle,
+        ["on"] => AirplaneAsk::Set(true),
+        ["off"] => AirplaneAsk::Set(false),
+        ["mark", "on"] => AirplaneAsk::Mark(true),
+        ["mark", "off"] => AirplaneAsk::Mark(false),
+        ["state"] => AirplaneAsk::State,
+        _ => return None,
+    })
+}
+
+/// What a radio is told when airplane mode goes on or off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AirRadio {
+    /// Wi-Fi on or off (NetworkManager's switch).
+    Wifi(bool),
+    /// Bluetooth powered off and blocked, the worker telling back whether it
+    /// was on (`BtEvent::WasPowered`): read there and then, as the page's
+    /// snapshot is only as fresh as the page's last look, and empty until
+    /// the first (the switch is in the quick settings, not on that page).
+    BtOffNoting,
+    /// Bluetooth powered on (its block lifted first) or off (and blocked).
+    Bt(bool),
+}
+
+/// Airplane mode turned `on` or off: the switch stored in `s` (saved by the
+/// caller) and what the radios are told. Bluetooth comes back after airplane
+/// mode only if it was on before it (it had always come back on — R3); put
+/// "off" again with the switch already off (the radios all off by other
+/// hands), both come back, as the airplane key always brought them.
+pub(crate) fn airplane_plan(s: &mut crate::settings::Settings, on: bool) -> Vec<AirRadio> {
+    let was = s.airplane;
+    s.airplane = on;
+    match (was, on) {
+        (false, true) => vec![AirRadio::Wifi(false), AirRadio::BtOffNoting],
+        // Again: the record of how Bluetooth was is the first time's.
+        (true, true) => vec![AirRadio::Wifi(false), AirRadio::Bt(false)],
+        (true, false) if s.bt_off_before_airplane => vec![AirRadio::Wifi(true)],
+        (true, false) | (false, false) => vec![AirRadio::Wifi(true), AirRadio::Bt(true)],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_airplane_verb_takes_its_words_and_nothing_else() {
+        assert_eq!(airplane_ask(""), Some(AirplaneAsk::Toggle));
+        assert_eq!(airplane_ask("toggle"), Some(AirplaneAsk::Toggle));
+        assert_eq!(airplane_ask(" on "), Some(AirplaneAsk::Set(true)));
+        assert_eq!(airplane_ask("off"), Some(AirplaneAsk::Set(false)));
+        assert_eq!(airplane_ask("mark  on"), Some(AirplaneAsk::Mark(true)));
+        assert_eq!(airplane_ask("mark off"), Some(AirplaneAsk::Mark(false)));
+        assert_eq!(airplane_ask("state"), Some(AirplaneAsk::State));
+        for wrong in ["mark", "mark maybe", "on off", "ON", "flip"] {
+            assert_eq!(airplane_ask(wrong), None, "{wrong}");
+        }
+    }
+
+    /// The switch's click and the key's verb share one plan: what is stored,
+    /// and what each radio is told, from every place the switch can stand.
+    #[test]
+    fn airplane_mode_stores_the_switch_and_tells_the_radios() {
+        let mut s = crate::settings::Settings::default();
+        // On: Wi-Fi off, Bluetooth off with how it was noted.
+        assert_eq!(airplane_plan(&mut s, true), [AirRadio::Wifi(false), AirRadio::BtOffNoting]);
+        assert!(s.airplane);
+        // On again: the radios off again, the first note kept.
+        s.bt_off_before_airplane = true;
+        assert_eq!(airplane_plan(&mut s, true), [AirRadio::Wifi(false), AirRadio::Bt(false)]);
+        assert!(s.airplane && s.bt_off_before_airplane);
+        // Off, Bluetooth having been off before: only Wi-Fi comes back.
+        assert_eq!(airplane_plan(&mut s, false), [AirRadio::Wifi(true)]);
+        assert!(!s.airplane);
+        // Off, Bluetooth having been on: both come back.
+        s.airplane = true;
+        s.bt_off_before_airplane = false;
+        assert_eq!(airplane_plan(&mut s, false), [AirRadio::Wifi(true), AirRadio::Bt(true)]);
+        // Off with the switch already off: both come back, whatever an old
+        // note says.
+        s.bt_off_before_airplane = true;
+        assert_eq!(airplane_plan(&mut s, false), [AirRadio::Wifi(true), AirRadio::Bt(true)]);
+        assert!(!s.airplane);
+    }
 
     #[test]
     fn long_names_are_cut_with_an_ellipsis() {

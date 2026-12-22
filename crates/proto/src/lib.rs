@@ -124,6 +124,14 @@ pub enum Command {
     /// or `toggle` (empty = toggle). The gear's page-1 switch sends the same
     /// thing; a verb so it can be bound to a key and driven without a pointer.
     FloatMode(String),
+    /// The gear's AIRPLANE MODE switch without a pointer (Golem binds the
+    /// airplane key to it, `airplane-key`): `toggle` (alone: the same) is a
+    /// click on the switch; `on` / `off` make it so as a click would, and
+    /// when it already is, put the radios that way again; `mark on|off`
+    /// only moves the switch, for radios another hand already switched (the
+    /// kernel's or the firmware's own handling of the key); `state` changes
+    /// nothing. Each answers where the switch stands (`{"airplane":true}`).
+    Airplane(String),
     /// Open (or close) Golem's control panel, as a click on the dock's gear
     /// does: a key binding's way in (Super+Ctrl), and the pointer-free way
     /// to look at it. `settings` is accepted as its old name.
@@ -324,6 +332,8 @@ impl fmt::Display for Command {
             Command::Card(a) if a.is_empty() => f.write_str("card"),
             Command::Card(a) => write!(f, "card {a}"),
             Command::FloatMode(m) => write!(f, "float-mode {m}"),
+            Command::Airplane(w) if w.is_empty() => f.write_str("airplane"),
+            Command::Airplane(w) => write!(f, "airplane {w}"),
             Command::ControlPanel => f.write_str("control-panel"),
             Command::Modules(name) if name.is_empty() => f.write_str("modules"),
             Command::Modules(name) => write!(f, "modules {name}"),
@@ -417,6 +427,7 @@ impl FromStr for Command {
             ("stage-pick", Command::StagePick as fn(String) -> Command),
             ("window-mode", Command::WindowMode as fn(String) -> Command),
             ("float-mode", Command::FloatMode as fn(String) -> Command),
+            ("airplane", Command::Airplane as fn(String) -> Command),
             ("display", Command::Display as fn(String) -> Command),
             ("wallpaper", Command::Wallpaper as fn(String) -> Command),
             ("modules", Command::Modules as fn(String) -> Command),
@@ -548,6 +559,7 @@ pub const USAGE_VERBS: &[&str] = &[
     "stage-pick <n>",
     "window-mode <tiled|float|pseudo|fullscreen>",
     "float-mode <on|off|toggle>",
+    "airplane [toggle|on|off|mark on|mark off|state]",
     "display [scale <n>|mode <WxH[@Hz]>|keep|back|reset|show <scale|resolution>]",
     "wallpaper <hold|go> screen",
     "min-add <addr> <ws> <aspect> <class> <path> <title…>",
@@ -732,6 +744,7 @@ mod tests {
                 | Command::Files(_)
                 | Command::Card(_)
                 | Command::FloatMode(_)
+                | Command::Airplane(_)
                 | Command::ControlPanel
                 | Command::Modules(_)
                 | Command::Display(_)
@@ -804,6 +817,8 @@ mod tests {
         Command::Card(String::new()),
         Command::Card("add text hello there".into()),
         Command::FloatMode(String::new()),
+        Command::Airplane(String::new()),
+        Command::Airplane("mark on".into()),
         Command::ControlPanel,
         Command::Modules(String::new()),
         Command::Modules("Music Production".into()),
@@ -895,6 +910,19 @@ mod tests {
             "options-trigger".parse::<Command>().unwrap(),
             Command::OptionsTrigger(String::new())
         );
+    }
+
+    /// The airplane key's verb: alone it is the switch's click; what follows
+    /// rides along whole (`mark on` keeps its space), and a verb that merely
+    /// begins with the word is not this one.
+    #[test]
+    fn airplane_parses_with_and_without_its_words() {
+        assert_eq!("airplane".parse::<Command>().unwrap(), Command::Airplane(String::new()));
+        assert_eq!("airplane toggle\n".parse::<Command>().unwrap(), Command::Airplane("toggle".into()));
+        assert_eq!("airplane mark off".parse::<Command>().unwrap(), Command::Airplane("mark off".into()));
+        assert_eq!(Command::Airplane("on".into()).to_string(), "airplane on");
+        assert_eq!(Command::Airplane(String::new()).to_string(), "airplane");
+        assert!("airplanes".parse::<Command>().is_err());
     }
 
     #[test]
