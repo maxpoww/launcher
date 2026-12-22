@@ -17,8 +17,10 @@
 //!
 //! Rules of the seam:
 //! - Snapshots are whole and cheap to clone (strings + small structs); the
-//!   watch channel already coalesces bursts — the loop only ever sees the
-//!   latest state, never a backlog.
+//!   watch channel coalesces bursts while the BRAIN is the slow side, and
+//!   [`Latest`] on the loop's side while the LOOP is (LC-8: after a stall the
+//!   channel held every change and `on_brain` ran them all in one turn) —
+//!   the loop only ever folds the latest state, never a backlog.
 //! - The daemon NEVER blocks on the Brain. If the thread dies or a collector
 //!   goes dark, consumers see stale [`Health`] and fall back to their own
 //!   sensing (each surface keeps a degrade path until the Brain has earned
@@ -57,6 +59,30 @@ fn daemon_tuning() -> Tuning {
 /// collectors cannot sense it — STAGE and the overview are waverunner's own
 /// modes, invisible to the compositor. `send` is synchronous and needs no
 /// runtime, so the calloop thread can call it directly.
+/// The newest value waiting for the loop's next turn: what arrives while one
+/// waits takes its place (LC-8).
+pub(crate) struct Latest<T> {
+    slot: Option<T>,
+}
+
+impl<T> Default for Latest<T> {
+    fn default() -> Self {
+        Self { slot: None }
+    }
+}
+
+impl<T> Latest<T> {
+    /// Keep `v`, dropping one still waiting. True when nothing was waiting:
+    /// the caller arms the one drain of this turn.
+    pub(crate) fn put(&mut self, v: T) -> bool {
+        self.slot.replace(v).is_none()
+    }
+
+    pub(crate) fn take(&mut self) -> Option<T> {
+        self.slot.take()
+    }
+}
+
 pub fn start(ctx_tx: Sender<ContextState>, opt_tx: Sender<OptionSet>) -> watch::Sender<ShellState> {
     let (shell_tx, shell_rx) = watch::channel(ShellState::default());
     spawn_brain(ctx_tx, opt_tx, shell_rx);
@@ -143,4 +169,21 @@ fn spawn_brain(
 /// the compositor layer is alive. Consumers poll for themselves when not.
 pub fn hypr_alive(ctx: &ContextState) -> bool {
     ctx.health.compositor.alive
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// LC-8: a backlog folds into the newest, and one drain is armed for it.
+    #[test]
+    fn a_backlog_folds_into_its_newest() {
+        let mut inbox = Latest::default();
+        assert!(inbox.put(1), "the first arms the drain");
+        assert!(!inbox.put(2), "the rest wait for that drain");
+        assert!(!inbox.put(3));
+        assert_eq!(inbox.take(), Some(3));
+        assert_eq!(inbox.take(), None);
+        assert!(inbox.put(4), "after the drain, the next arms again");
+    }
 }

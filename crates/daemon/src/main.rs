@@ -1189,6 +1189,7 @@ fn main() -> anyhow::Result<()> {
         thumb_inbox_timer: false,
         apps_fingerprint: None,
         brain: None,
+        brain_inbox: brain::Latest::default(),
         options: Default::default(),
         options_sig: Vec::new(),
         module_shown: None,
@@ -1308,7 +1309,9 @@ fn main() -> anyhow::Result<()> {
         .handle()
         .insert_source(brain_rx, |event, _, app| {
             if let channel::Event::Msg(ctx) = event {
-                app.on_brain(ctx);
+                if app.brain_inbox.put(ctx) {
+                    app.brain_inbox_arm();
+                }
             }
         })
         .map_err(|e| anyhow::anyhow!("registering brain channel: {e}"))?;
@@ -2799,6 +2802,9 @@ pub struct App {
     /// Surfaces read it instead of sensing for themselves whenever its
     /// health says the relevant layer is alive (see `brain.rs`).
     brain: Option<options_engine::ContextState>,
+    /// The Brain's newest snapshot of this turn, folded once the turn's
+    /// messages are all in (`brain_inbox_arm`; LC-8).
+    brain_inbox: brain::Latest<options_engine::ContextState>,
     /// The Mind's latest ranked options — the source of the dynamic OPTION
     /// pills (context-aware controls) on the topbar. Empty until first light.
     options: options_engine::OptionSet,
@@ -5125,6 +5131,22 @@ impl App {
     /// A fresh context snapshot from the Brain. Store it and let the
     /// surfaces that read it react; the window pill is the first (its
     /// refresh short-circuits when nothing it shows changed).
+    /// Fold the newest Brain snapshot next turn: a backlog after a stall is
+    /// one `on_brain`, not one per change (LC-8).
+    fn brain_inbox_arm(&mut self) {
+        let armed = self.loop_handle.insert_source(Timer::immediate(), |_, _, app: &mut App| {
+            if let Some(ctx) = app.brain_inbox.take() {
+                app.on_brain(ctx);
+            }
+            calloop::timer::TimeoutAction::Drop
+        });
+        if armed.is_err() {
+            if let Some(ctx) = self.brain_inbox.take() {
+                self.on_brain(ctx);
+            }
+        }
+    }
+
     fn on_brain(&mut self, ctx: options_engine::ContextState) {
         if self.brain.is_none() {
             info!(
