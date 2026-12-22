@@ -1543,7 +1543,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    // The phones synced over Wi-Fi are looked for every minute
+    // The synced phones are looked for every minute, on their cable
     // (`desktop_config.rs`).
     if app.desktop_layer.is_some() {
         let every = calloop::timer::Timer::from_duration(desktop_config::SYNC_TICK);
@@ -1551,7 +1551,7 @@ fn main() -> anyhow::Result<()> {
             app.phone_sync_tick();
             calloop::timer::TimeoutAction::ToDuration(desktop_config::SYNC_TICK)
         }) {
-            warn!("phones cannot be synced over Wi-Fi: {e}");
+            warn!("phones cannot be synced: {e}");
         }
     }
 

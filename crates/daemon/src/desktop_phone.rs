@@ -197,6 +197,10 @@ pub(crate) struct Moved {
     pub failed: usize,
 }
 
+/// Whose turn it is with the phones: one copy at a time (`transfer`), and
+/// never a phone's adb restarted under a copy (`wifi_close`).
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Bring what the phone has of `kinds` to `folder`, only what is not here
 /// yet — and, with `remove`, take OFF the phone every file that is here
 /// whole (what came now, and what came before): a file leaves the phone only
@@ -208,7 +212,6 @@ pub(crate) fn transfer(target: &str, kinds: &[&Kind], folder: &Path, remove: boo
     // One at a time: a Clean, an import and the hourly sync of one phone
     // into one folder at once pulled the same files twice — one copy over
     // another's — and the first's list then took them off the phone.
-    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let items = list(target, kinds, folder)?;
     let wanted: Vec<&Item> = items.iter().filter(|i| !i.here()).collect();
@@ -500,93 +503,67 @@ fn import_from_folder(mount: &Path, dest: &Path, task: &TaskHandle) -> Option<(V
     any.then_some((came, failed))
 }
 
-// ── Over Wi-Fi ───────────────────────────────────────────────────────────
+// ── Its cable, and no Wi-Fi ──────────────────────────────────────────────
+//
+// Until 2026-12-22 a phone synced "over Wi-Fi" was let in with `adb tcpip
+// 5555`: from then until it restarted it took adb — a shell on it, its
+// files — from anyone on EVERY network it joined (a café, an airport). A
+// design review found it; Max: "Apagarlo hasta tener el enlace nuevo". The
+// dock never opens that door now, and closes it on a phone an older dock
+// opened (its stored `addr`) the next time it is on its cable. The new link
+// — encrypted, paired, and only at home — plugs in at `reach`.
 
-/// The port a phone answers `adb` on over Wi-Fi.
-const WIFI_PORT: u16 = 5555;
-
-/// Let a plugged-in phone answer over Wi-Fi from now on (until it restarts:
-/// that is the phone's rule): where it will answer (`192.168.1.82:5555`).
-/// `None` when it has no Wi-Fi address, or would not.
-pub(crate) fn wifi_allow(serial: &str) -> Option<String> {
-    let said = adb(serial, &["shell", "ip -f inet addr show wlan0"])?;
-    let ip = said.lines().find_map(|l| l.trim().strip_prefix("inet ")?.split('/').next().map(str::to_owned))?;
-    adb(serial, &["tcpip", &WIFI_PORT.to_string()])?;
-    Some(format!("{ip}:{WIFI_PORT}"))
+/// How to reach the phone now: by its cable, if it is on it and lets this
+/// computer in. What `adb -s` is told. (THE NEW LINK PLUGS IN HERE: when it
+/// exists, a phone that is not on its cable is reached through it — the
+/// sync, Clean and every look go through this one function.)
+pub(crate) fn reach(serial: &str) -> Option<String> {
+    ready(serial).then(|| serial.to_owned())
 }
 
-/// Whether something answers at `addr` (a plain knock, a second at most:
-/// asked every minute of a phone that is mostly not there).
-pub(crate) fn wifi_there(addr: &str) -> bool {
-    use std::net::ToSocketAddrs;
-    addr.to_socket_addrs()
-        .ok()
-        .and_then(|mut a| a.next())
-        .is_some_and(|a| std::net::TcpStream::connect_timeout(&a, std::time::Duration::from_secs(1)).is_ok())
+/// What `adb` is told to shut a phone's door on the network: its adb back
+/// to USB only (`adb usb`: it restarts and listens on no port), asked by
+/// its serial — of the phone on the cable, never of an address.
+fn wifi_close_args(serial: &str) -> [&str; 3] {
+    ["-s", serial, "usb"]
 }
 
-/// The phone over Wi-Fi and nothing else, with ten seconds' patience: it was
-/// allowed a moment ago and its own side is still restarting. What `adb -s`
-/// is told.
-pub(crate) fn reach_wifi(serial: &str, addr: Option<&str>) -> Option<String> {
-    let addr = addr?;
-    for _ in 0..20 {
-        if wifi_there(addr) {
-            let _ = Command::new("adb").args(["connect", addr]).stdout(Stdio::null()).stderr(Stdio::null()).status();
-            if ready(addr) {
-                return is_phone(addr, serial).then(|| addr.to_owned());
+/// Shut the adb door on the network that an older dock opened on this
+/// phone (it must be on its cable), and have this computer's adb stop
+/// reaching for it at `addr` (on another network that address is someone
+/// else's). The phone's adb restarts and is off the cable for a few seconds,
+/// so this waits, eight seconds at most, for it to be back: a sync begun at
+/// once would find nothing to sync by. Whether the phone took it — not while
+/// a copy runs (the restart would cut it): the next look tries again.
+pub(crate) fn wifi_close(serial: &str, addr: &str) -> bool {
+    let quiet = |args: &[&str]| {
+        Command::new("adb")
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    };
+    // (A copy that comes meanwhile — a Clean asked with the Apply that
+    // brought this look — waits for the phone to be back.)
+    let _turn = match ONE_AT_A_TIME.try_lock() {
+        Ok(turn) => turn,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return false,
+    };
+    let took = quiet(&wifi_close_args(serial));
+    if took {
+        info!("phone: {serial} takes adb over its cable only again");
+        quiet(&["disconnect", addr]);
+        for _ in 0..16 {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            if ready(serial) {
+                break;
             }
         }
-        std::thread::sleep(std::time::Duration::from_millis(500));
     }
-    None
-}
-
-/// Whether the machine at `addr` is THERE and says no: a phone on the Wi-Fi
-/// whose door for us is shut — it was restarted and has forgotten that this
-/// computer may come in (a phone that is away does not answer at all).
-pub(crate) fn wifi_shut(addr: &str) -> bool {
-    use std::net::ToSocketAddrs;
-    addr.to_socket_addrs().ok().and_then(|mut a| a.next()).is_some_and(|a| {
-        matches!(
-            std::net::TcpStream::connect_timeout(&a, std::time::Duration::from_secs(1)),
-            Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused
-        )
-    })
-}
-
-/// How to reach the phone now: by its cable if it is on it, else over Wi-Fi
-/// if it answers there. What `adb -s` is told.
-pub(crate) fn reach(serial: &str, addr: Option<&str>) -> Option<String> {
-    // The cable first, and with a little patience: right after Wi-Fi was
-    // allowed (`adb tcpip`) the phone's own side restarts and is off its
-    // cable for a few seconds — a sync begun then went the slow way round.
-    // (While it restarts it is not listed at all, so "is it plugged?" cannot
-    // be asked: with a Wi-Fi way to fall back on, the cable is simply given
-    // eight seconds to show up. A sync is background work; it can wait.)
-    for _ in 0..16 {
-        if ready(serial) {
-            return Some(serial.to_owned());
-        }
-        if addr.is_none() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(500));
-    }
-    let addr = addr?;
-    if !wifi_there(addr) {
-        return None;
-    }
-    let _ = Command::new("adb").args(["connect", addr]).stdout(Stdio::null()).stderr(Stdio::null()).status();
-    (ready(addr) && is_phone(addr, serial)).then(|| addr.to_owned())
-}
-
-/// Whether what answers at `target` is the phone `serial` — an address on
-/// the Wi-Fi is the router's to give, and another device that lets this
-/// computer in (a second phone, a tablet, a TV) may have this one's now: it
-/// would be synced into this phone's folder, and cleaned.
-pub(crate) fn is_phone(target: &str, serial: &str) -> bool {
-    target == serial || adb(target, &["shell", "getprop ro.serialno"]).is_some_and(|said| said.trim() == serial)
+    took
 }
 
 /// Whether the phone is on a charger (cable, dock or pad).
@@ -768,16 +745,36 @@ mod tests {
     }
 
     #[test]
-    fn a_shut_door_is_told_from_an_open_one() {
-        // A port nobody listens on, on a machine that is there: shut.
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap().to_string();
-        assert!(!super::wifi_shut(&addr), "something answers there");
-        assert!(super::wifi_there(&addr));
-        drop(listener);
-        assert!(super::wifi_shut(&addr), "the machine is there and says no");
-        assert!(!super::wifi_there(&addr));
-        assert!(!super::wifi_shut("not an address"));
+    fn a_phone_let_in_over_wifi_is_shut_by_its_cable() {
+        // adb back to USB only, asked of the phone on the cable by its
+        // serial — never of an address on the network.
+        assert_eq!(super::wifi_close_args("3A301FDJG000UW"), ["-s", "3A301FDJG000UW", "usb"]);
+    }
+
+    /// Max, 2026-12-22: no phone is let in over the network until the new
+    /// link (encrypted, paired, home only). `adb tcpip` opened a phone to
+    /// every network it joined; no source of the dock may ask for it.
+    #[test]
+    fn no_phone_is_ever_opened_to_the_network() {
+        fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+            for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    sources(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        assert!(files.len() > 50, "the daemon's sources were not found");
+        // (Made here, so this test's own source does not hold it.)
+        let asked = format!("\"{}{}\"", "tcp", "ip");
+        for file in files {
+            let src = std::fs::read_to_string(&file).unwrap_or_default();
+            assert!(!src.contains(&asked), "{} asks adb for {asked}", file.display());
+        }
     }
 
     use super::*;

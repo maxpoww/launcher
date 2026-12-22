@@ -941,13 +941,22 @@ The big daemon files are cohesive but long — go straight to the function:
   subfolder a KIND (`phones::KINDS`: Photos ← DCIM/Pictures/Movies, Music, Downloads, Documents,
   Recordings, WhatsApp; `phones::place`). The box: one `build()` places every part and its click
   rect (draw and pointer both walk it); the name is a field (the desktop takes the keyboard while
-  it is typed, as for an icon's name); a choice is a pill that a click turns. SYNC OVER WI-FI:
-  Apply allows the plugged-in phone over adb TCP (`desktop_phone::wifi_allow`: `adb tcpip 5555`,
-  its wlan0 address kept); every `SYNC_TICK` (60 s) `phone_sync_tick` knocks on each synced
-  phone (`wifi_there`, a 1 s TCP connect), and one that is there and due (`Every`, or just
-  arrived) and charging if asked is synced (`phone_sync` → `desktop_phone::transfer`, on the task
-  pill, a notification only if something came); on its cable and silent over Wi-Fi, it is allowed
-  again (a phone forgets at restart). CLEAN: asked once more in the box, then `transfer(…,
+  it is typed, as for an icon's name); a choice is a pill that a click turns. SYNC WHEN PLUGGED
+  IN — THE CABLE ONLY (2026-12-22, a security fix Max approved: "Apagarlo hasta tener el enlace
+  nuevo"; the old SYNC OVER WI-FI ran `adb tcpip 5555`, and the phone then took adb — a shell, its
+  files — from anyone on EVERY network it joined until it restarted): the dock NEVER runs `adb
+  tcpip` (`no_phone_is_ever_opened_to_the_network` scans the sources) and the box promises no
+  Wi-Fi (`the_box_promises_no_wifi`). Every `SYNC_TICK` (60 s) `phone_sync_tick` looks for each
+  synced phone on its cable (`desktop_phone::ready`: sysfs first, then `adb devices`), and one that
+  is there and due (`Every`, or just plugged in) and charging if asked is synced through
+  `desktop_phone::reach` (`phone_sync` → `desktop_phone::transfer`, on the task pill, a
+  notification only if something came). A phone an OLDER dock let in (its `addr` in
+  `phones.json`) is looked for too, synced or not, and SHUT the first time it is on its cable:
+  `desktop_phone::wifi_close` = `adb -s <serial> usb` (adbd back to USB only: it restarts, up to
+  8 s waited for; never while a copy holds `ONE_AT_A_TIME` — the next look then) and `adb
+  disconnect <addr>`, then the `addr` is forgotten. THE NEW LINK (encrypted, paired, home only;
+  not built) plugs in at `desktop_phone::reach`, the one way every sync and Clean reaches a phone.
+  CLEAN: asked once more in the box, then `transfer(…,
   remove = true)`: everything of the ticked kinds comes here and each file leaves the phone ONLY
   once its copy here is whole (`Item::here`, by size; `rm` a batch, names quoted) — run against a
   real phone by the ignored test `a_real_phone_is_copied_from_and_cleaned`

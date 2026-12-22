@@ -1,6 +1,6 @@
 //! The phones this computer knows: what its owner set for each in the
 //! Configure box (`desktop_config.rs`) — the name of its folder here, whether
-//! it is synced over Wi-Fi and what of it, whether a sync takes what it
+//! it is synced when plugged in and what of it, whether a sync takes what it
 //! copied off the phone.
 //!
 //! A phone is known by its SERIAL: two phones of one model are two phones
@@ -47,10 +47,10 @@ pub(crate) fn kind(key: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.key == key)
 }
 
-/// How often a phone on the Wi-Fi is synced.
+/// How often a phone on its cable is synced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub(crate) enum Every {
-    /// When it comes onto the Wi-Fi, then every hour.
+    /// When it is plugged in, then every hour.
     #[default]
     Hour,
     Quarter,
@@ -62,7 +62,7 @@ impl Every {
 
     pub fn label(self) -> &'static str {
         match self {
-            Every::Hour => crate::i18n::tr("When it joins the Wi-Fi, then hourly"),
+            Every::Hour => crate::i18n::tr("When it is plugged in, then hourly"),
             Every::Quarter => crate::i18n::tr("Every 15 minutes"),
             Every::Day => crate::i18n::tr("Once a day"),
         }
@@ -87,7 +87,7 @@ impl Every {
 pub(crate) struct Phone {
     /// Its folder's name under `~/Phones`.
     pub name: String,
-    /// Synced over Wi-Fi.
+    /// Synced while it is plugged in (over its cable only since 2026-12-22).
     #[serde(default)]
     pub sync: bool,
     /// The kinds synced and cleaned (`Kind::key`).
@@ -100,7 +100,11 @@ pub(crate) struct Phone {
     /// A sync takes what it copied off the phone ("keep it clean").
     #[serde(default)]
     pub remove_after_sync: bool,
-    /// Where it answers `adb` over Wi-Fi (`192.168.1.82:5555`), once allowed.
+    /// Where it answered `adb` over Wi-Fi (`192.168.1.82:5555`) since an
+    /// older dock let it in (`adb tcpip`, until 2026-12-22): open to every
+    /// network it joined. Never set now — kept so the next look that finds
+    /// it on its cable shuts that door (`desktop_phone::wifi_close`) and
+    /// forgets it.
     #[serde(default)]
     pub addr: Option<String>,
     /// When it was last synced (seconds since the epoch).

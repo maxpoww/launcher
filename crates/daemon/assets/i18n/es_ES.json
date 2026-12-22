@@ -41,7 +41,7 @@
   "Tick \"Always allow from this computer\"": "Marca «Permitir siempre desde este computador»",
   "Wants to connect to this computer": "Quiere conectarse a este computador",
   "Wants to pair with this computer": "Quiere emparejarse con este computador",
-  "When the phone is on the same Wi-Fi as this computer, new files on it are copied to its folder here, without the cable. It has to be plugged in once to allow it, and again after the phone restarts.": "Cuando el teléfono está en el mismo Wi-Fi que este computador, sus archivos nuevos se copian a su carpeta aquí, sin el cable. Hay que conectarlo una vez para permitirlo, y otra vez después de reiniciar el teléfono.",
+  "When the phone is plugged in to this computer, new files on it are copied to its folder here. USB debugging has to be on, and this computer allowed on the phone.": "Cuando el teléfono está conectado a este computador, sus archivos nuevos se copian a su carpeta aquí. Necesita la depuración USB activada y este computador permitido en el teléfono.",
   "allow USB debugging for this computer on the phone, then try again.": "permite la depuración USB para este computador en el teléfono, luego intenta de nuevo.",
   "connect to work computers": "conecta a computadores del trabajo",
   "daily time on the computer": "tiempo diario en el computador",

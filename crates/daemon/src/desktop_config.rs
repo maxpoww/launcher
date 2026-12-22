@@ -4,8 +4,9 @@
 //! then APPLIED or CANCELLED.
 //!
 //! Three parts, from the top: its FOLDER here (named by its owner — there may
-//! be two phones of one model), SYNC OVER WI-FI (on or off, what of the
-//! phone, how often, only while it charges), and CLEAN THE PHONE (its files
+//! be two phones of one model), SYNC WHEN PLUGGED IN (on or off, what of the
+//! phone, how often, only while it charges; over its cable only since
+//! 2026-12-22 — see `desktop_phone::reach`), and CLEAN THE PHONE (its files
 //! moved off it into that folder; asked once more before it starts, because
 //! it deletes from the phone).
 //!
@@ -310,12 +311,14 @@ impl Config {
         b.labels.push(text(&self.folder_text(), (x + VALUE_X + 10.0, y), w - VALUE_X - 10.0, FONT_PX, LINE_PX, false, at(0.92)));
         y += LINE_PX;
 
-        // ── Sync over Wi-Fi ──
+        // ── Sync when plugged in ──
+        // (Over its cable only: no Wi-Fi until the new link — Max,
+        // 2026-12-22. Nothing here may promise it.)
         rule(&mut b, &mut y);
-        b.labels.push(text(tr("Sync over Wi-Fi"), (x, y), w - 50.0, HEAD_PX, LINE_PX, true, at(1.0)));
+        b.labels.push(text(tr("Sync when plugged in"), (x, y), w - 50.0, HEAD_PX, LINE_PX, true, at(1.0)));
         switch(&mut b, y, self.phone.sync, Hit::Sync, true);
         y += LINE_PX + 4.0;
-        for line in wrapped(tr("When the phone is on the same Wi-Fi as this computer, new files on it are copied to its folder here, without the cable. It has to be plugged in once to allow it, and again after the phone restarts.")) {
+        for line in wrapped(tr("When the phone is plugged in to this computer, new files on it are copied to its folder here. USB debugging has to be on, and this computer allowed on the phone.")) {
             b.labels.push(text(&line, (x, y), w, FONT_PX, SAY_LINE, false, at(dim())));
             y += SAY_LINE;
         }
@@ -350,11 +353,10 @@ impl Config {
         b.labels.push(text(tr("Only while charging"), (x, y), w - 50.0, FONT_PX, LINE_PX, false, at(dim() * fade)));
         switch(&mut b, y, self.phone.charging_only, Hit::Charging, live);
         y += ROW_H;
-        let state = match (self.phone.sync, &self.phone.addr, self.phone.last_sync) {
-            (false, ..) => tr("Off.").to_owned(),
-            (true, None, _) => tr("Not allowed over Wi-Fi yet: Apply does it, with the phone plugged in.").to_owned(),
-            (true, Some(addr), None) => crate::i18n::fill(tr("Allowed at {addr}. Not synced yet."), &[("addr", &addr)]),
-            (true, Some(_), Some(at)) => {
+        let state = match (self.phone.sync, self.phone.last_sync) {
+            (false, _) => tr("Off.").to_owned(),
+            (true, None) => tr("Not synced yet.").to_owned(),
+            (true, Some(at)) => {
                 let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(at);
                 crate::i18n::fill(tr("Last sync: {0}."), &[("0", &(crate::desktop_props::date_text(Some(when)).unwrap_or_default()))])
             }
@@ -460,32 +462,25 @@ pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// How often the phones that are synced over Wi-Fi are looked for.
+/// How often the synced phones are looked for (on their cable).
 pub(crate) const SYNC_TICK: std::time::Duration = std::time::Duration::from_secs(60);
-/// A phone that has just come onto the Wi-Fi is synced at once — unless it
-/// was synced less than this ago (it left and came back).
+/// A phone that has just been plugged in is synced at once — unless it was
+/// synced less than this ago (it was unplugged and came back).
 const SYNC_AGAIN: u64 = 300;
 
 /// What a look for a synced phone found.
 struct Probe {
+    /// On its cable, letting this computer in.
     there: bool,
     /// How to reach it, if it is to be synced now.
     target: Option<String>,
-    /// Where it answers over Wi-Fi, if that was (re)allowed just now.
-    addr: Option<String>,
-    /// It is on the Wi-Fi, due, and will not let us in: restarted.
-    shut: bool,
-    /// It was to be synced at this look whatever the clock says (and over
-    /// Wi-Fi first), and was not to be found: at the next look, then.
-    again: (bool, bool),
+    /// Its door on the network, opened by an older dock, was shut just now:
+    /// its address is forgotten.
+    closed: bool,
+    /// It was to be synced at this look whatever the clock says, and was not
+    /// on its cable: at the next look, then.
+    again: bool,
 }
-
-/// A phone that has not been synced for this long (and three of its own
-/// periods) is said to need its cable, wherever it is.
-const SYNC_MISSED: u64 = 6 * 3600;
-
-/// How long the bar says that a phone can be synced again.
-const FIXED_SHOWN: std::time::Duration = std::time::Duration::from_secs(8);
 
 impl App {
     /// Open the Configure box of the phone that is desktop item `i`.
@@ -769,8 +764,8 @@ impl App {
     }
 
     /// Take what the box holds as the phone's settings from now on; the box
-    /// goes. Its folder is made, and with sync on the phone is allowed over
-    /// Wi-Fi (it must be on its cable for that).
+    /// goes. Its folder is made, and with sync on it is synced at once (on
+    /// its cable).
     pub(crate) fn desktop_config_apply(&mut self) -> Option<(String, crate::phones::Phone)> {
         self.desktop_config_edit(false);
         let config = self.desktop.config.take()?;
@@ -816,30 +811,9 @@ impl App {
                 }
                 let _ = std::fs::create_dir_all(&folder);
                 crate::desktop_phone::adopt_pictures(&model, &folder);
-                // Over Wi-Fi from now on (again at each Apply: the phone
-                // forgets it when it restarts, and its address can change).
-                let allowed = (set.sync && crate::desktop_phone::ready(&serial))
-                    .then(|| crate::desktop_phone::wifi_allow(&serial))
-                    .flatten();
-                if set.sync && allowed.is_none() && set.addr.is_none() {
-                    crate::desktop_send_notify_open(
-                        &set.name,
-                        "phone",
-                        crate::i18n::tr("It could not be allowed over Wi-Fi. Plug it in, connect it to the Wi-Fi, and Apply again."),
-                        None,
-                    );
-                }
-                (serial, allowed)
+                serial
             },
-            |app, (serial, allowed)| {
-                if let Some(addr) = allowed {
-                    let mut phones = Phones::load();
-                    if let Some(p) = phones.by_serial.get_mut(&serial) {
-                        info!("desktop: {serial} answers over Wi-Fi at {addr}");
-                        p.addr = Some(addr);
-                        phones.save();
-                    }
-                }
+            |app, serial| {
                 // Applied: what was just set is done NOW, not at the next
                 // hour (Max, 2026-10-10: ticked WhatsApp media, applied —
                 // "the phone should sync that right away").
@@ -864,7 +838,7 @@ impl App {
         std::thread::spawn(move || {
             use crate::i18n::tr;
             let folder = phone.folder();
-            let moved = crate::desktop_phone::reach(&serial, phone.addr.as_deref())
+            let moved = crate::desktop_phone::reach(&serial)
                 .and_then(|target| crate::desktop_phone::transfer(&target, &phone.its_kinds(), &folder, true, &task));
             let files = |n: usize| if n == 1 { format!("1 {}", tr("file")) } else { format!("{n} {}", tr("files")) };
             let said = match &moved {
@@ -888,85 +862,48 @@ impl App {
         });
     }
 
-    /// Every `SYNC_TICK`: look for the phones that are synced over Wi-Fi,
-    /// and sync the ones that are there and due.
+    /// Every `SYNC_TICK`: look for the synced phones, and sync the ones that
+    /// are on their cable and due. A phone an older dock let in over Wi-Fi
+    /// (`adb tcpip`: open to every network it joined) is looked for too,
+    /// synced or not, and shut again the first time it is on its cable
+    /// (`desktop_phone::wifi_close`; Max, 2026-12-22).
     pub(crate) fn phone_sync_tick(&mut self) {
-        // A "cannot be synced" that its owner cancelled is not said again
-        // (until that phone has been made right, or the dock starts anew).
-        let cancelled: Vec<String> =
-            self.desktop.sync_stuck.iter().filter(|(_, task)| task.cancelled()).map(|(s, _)| s.clone()).collect();
-        for serial in cancelled {
-            self.desktop.sync_stuck.remove(&serial);
-            self.desktop.sync_unasked.insert(serial);
-        }
         for (serial, phone) in Phones::load().by_serial {
-            if !phone.sync || self.desktop.syncing.contains(&serial) {
-                self.desktop.sync_stuck.remove(&serial);
+            if (!phone.sync && phone.addr.is_none()) || self.desktop.syncing.contains(&serial) {
                 continue;
             }
             let was_there = self.desktop.phones_there.get(&serial).copied().unwrap_or(false);
             // Asked for now (an Apply): due whatever the clock says, and
             // whether or not it is charging — its owner is at it.
             let now = self.desktop.sync_now.remove(&serial);
-            let wifi_first = self.desktop.sync_over_wifi.remove(&serial);
             let probed = serial.clone();
             self.desktop_off_loop(
                 move || {
                     let on_cable = crate::desktop_phone::ready(&probed);
-                    let on_wifi = phone.addr.as_deref().is_some_and(crate::desktop_phone::wifi_there);
-                    // On its cable and not answering over Wi-Fi: it restarted
-                    // (or was never allowed) — allowed again, for next time.
-                    let addr = (on_cable && !on_wifi).then(|| crate::desktop_phone::wifi_allow(&probed)).flatten();
+                    let closed = on_cable
+                        && phone.addr.as_deref().is_some_and(|addr| crate::desktop_phone::wifi_close(&probed, addr));
                     let since = now_secs().saturating_sub(phone.last_sync.unwrap_or(0));
-                    if !(on_cable || on_wifi) {
-                        // Not reachable. Away — or right here on the Wi-Fi
-                        // with its door shut, when a sync is due.
-                        // (Or nowhere to be found for a long while: a phone
-                        // that was restarted may come back at another
-                        // address, and then nothing refuses anything — Max's
-                        // Pixel did, 2026-10-11. A phone that is only away
-                        // is said too, then; it mends itself by answering.)
-                        let due = now || since >= phone.every.secs();
-                        let long = since >= (3 * phone.every.secs()).max(SYNC_MISSED);
-                        let shut = due
-                            && phone.addr.as_deref().is_some_and(|a| long || crate::desktop_phone::wifi_shut(a));
-                        return (probed, phone, Probe { there: false, target: None, addr, shut, again: (now, wifi_first) });
-                    }
-                    let due = now || since >= phone.every.secs() || (!was_there && since >= SYNC_AGAIN);
+                    let due = phone.sync
+                        && on_cable
+                        && (now || since >= phone.every.secs() || (!was_there && since >= SYNC_AGAIN));
                     let target = due
-                        .then(|| {
-                            wifi_first
-                                .then(|| crate::desktop_phone::reach_wifi(&probed, phone.addr.as_deref()))
-                                .flatten()
-                                .or_else(|| crate::desktop_phone::reach(&probed, phone.addr.as_deref()))
-                        })
+                        .then(|| crate::desktop_phone::reach(&probed))
                         .flatten()
                         .filter(|t| now || !phone.charging_only || crate::desktop_phone::charging(t));
-                    (probed, phone, Probe { there: true, target, addr, shut: false, again: (false, false) })
+                    (probed, phone, Probe { there: on_cable, target, closed, again: now && !on_cable })
                 },
                 |app, (serial, phone, probe)| {
                     app.desktop.phones_there.insert(serial.clone(), probe.there);
-                    if probe.again.0 {
+                    if probe.again {
                         app.desktop.sync_now.insert(serial.clone());
                     }
-                    if probe.again.1 {
-                        app.desktop.sync_over_wifi.insert(serial.clone());
-                    }
-                    let mended =
-                        app.phone_sync_stuck(&serial, &phone.name, probe.shut, probe.there, probe.addr.is_some());
-                    if let Some(addr) = probe.addr {
+                    if probe.closed {
                         let mut phones = Phones::load();
                         if let Some(p) = phones.by_serial.get_mut(&serial) {
-                            p.addr = Some(addr);
+                            info!("desktop: {} no longer takes adb over the network", phone.name);
+                            p.addr = None;
                             phones.save();
                         }
-                    }
-                    // Just mended: its sync is the next look's, over Wi-Fi —
-                    // one begun now on the cable would die with the cable
-                    // its owner has just been told to take out (Max's did,
-                    // six seconds in, 2026-10-11).
-                    if mended {
-                        return;
                     }
                     if let Some(target) = probe.target {
                         app.phone_sync(serial, phone, target);
@@ -974,54 +911,6 @@ impl App {
                 },
             );
         }
-    }
-
-    /// A phone that was restarted has forgotten that this computer may sync
-    /// it over Wi-Fi, and only its cable can tell it again (Max, 2026-10-10:
-    /// his Pixel, turned off and on, "does not sync any more — we need a
-    /// fallback"). While it is on the Wi-Fi with its door `shut`, the bar's
-    /// task pill says so — a task standing at nothing, with its Cancel as
-    /// always. Plugged in, it is `allowed` again by the look that finds it,
-    /// and the pill says that for a moment.
-    /// Whether it was mended just now (its sync follows, over Wi-Fi).
-    pub(crate) fn phone_sync_stuck(&mut self, serial: &str, name: &str, shut: bool, there: bool, allowed: bool) -> bool {
-        use crate::i18n::tr;
-        if allowed {
-            self.desktop.sync_unasked.remove(serial);
-            if self.desktop.sync_stuck.remove(serial).is_some() {
-                // What it missed comes now, whatever the clock and the
-                // charger say (its owner is at it), over Wi-Fi, once the
-                // phone's own side has restarted.
-                self.desktop.sync_now.insert(serial.to_owned());
-                self.desktop.sync_over_wifi.insert(serial.to_owned());
-                let soon = calloop::timer::Timer::from_duration(std::time::Duration::from_secs(8));
-                let _ = self.loop_handle.insert_source(soon, |_, _, app: &mut App| {
-                    app.phone_sync_tick();
-                    calloop::timer::TimeoutAction::Drop
-                });
-                info!("desktop: {name} can be synced over Wi-Fi again");
-                let said = self.task_begin(&format!("{name} {}", tr("is fixed — you can unplug it, it will keep syncing over Wi-Fi")));
-                said.set(1, 1);
-                self.desktop_off_loop(
-                    move || {
-                        std::thread::sleep(FIXED_SHOWN);
-                        said
-                    },
-                    |_, said| drop(said),
-                );
-                return true;
-            }
-        } else if shut {
-            if !self.desktop.sync_stuck.contains_key(serial) && !self.desktop.sync_unasked.contains(serial) {
-                info!("desktop: {name} is on the Wi-Fi but cannot be synced over it (restarted)");
-                let task = self.task_begin(&format!("{name} {}", tr("can't sync over Wi-Fi — plug it in to fix it")));
-                self.desktop.sync_stuck.insert(serial.to_owned(), task);
-            }
-        } else if there {
-            // It answers after all (it was let in some other way).
-            self.desktop.sync_stuck.remove(serial);
-        }
-        false
     }
 
     /// Sync one phone now: what it has that is not here comes here (and,
@@ -1123,5 +1012,24 @@ mod tests {
         assert_eq!(config.would_free(), Some(1010));
         assert_eq!(config.folder_text(), "~/Phones/Pixel 8 Pro");
         assert!(wrapped(&"word ".repeat(60)).iter().all(|l| l.chars().count() <= SAY_CHARS));
+    }
+
+    #[test]
+    fn the_box_promises_no_wifi() {
+        // Over its cable only until the new link (Max, 2026-12-22): not a
+        // word of the Wi-Fi, nor the address an older dock let it in at,
+        // whether sync is on or off.
+        let mut config = a_box();
+        config.phone.addr = Some("192.168.1.82:5555".to_owned());
+        for sync in [false, true] {
+            config.phone.sync = sync;
+            for label in config.build([1.0; 4], [1.0; 4]).labels {
+                assert!(!label.text.contains("Wi-Fi") && !label.text.contains("192.168"), "the box says {:?}", label.text);
+            }
+        }
+        let said: Vec<String> = config.build([1.0; 4], [1.0; 4]).labels.into_iter().map(|l| l.text).collect();
+        for words in ["Sync when plugged in", "When it is plugged in, then hourly", "Not synced yet."] {
+            assert!(said.iter().any(|t| t == words), "{words:?} is not in the box: {said:?}");
+        }
     }
 }
